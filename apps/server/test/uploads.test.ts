@@ -172,3 +172,87 @@ describe('bounded encrypted attachment uploads', () => {
     finally { await f.app.close(); }
   });
 });
+
+describe('company logo upload (up to 200 MB, served as an image)', () => {
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
+  const startLogo = (f: ReturnType<typeof fixture>, size: number, filename = 'logo.png') =>
+    f.app.inject({ method: 'POST', url: '/api/v2/uploads', payload: { purpose: 'company_logo', filename, mime_type: 'image/png', size_bytes: size } });
+  const uploadLogo = async (f: ReturnType<typeof fixture>, bytes: Buffer, filename = 'logo.png') => {
+    const id = (await startLogo(f, bytes.length, filename)).json().id;
+    expect((await f.chunk(id, 0, bytes)).statusCode).toBe(200);
+    return { id, complete: await f.app.inject({ method: 'POST', url: `/api/v2/uploads/${id}/complete` }) };
+  };
+  it('accepts exactly one target and caps the logo at 200 MB', async () => {
+    const base = { filename: 'logo.png', mime_type: 'image/png', size_bytes: 10 };
+    expect(uploadRequestSchema.safeParse({ ...base, purpose: 'company_logo' }).success).toBe(true);
+    expect(uploadRequestSchema.safeParse({ ...base, purpose: 'company_logo', ticket_id: ticketId }).success).toBe(false);
+    expect(uploadRequestSchema.safeParse({ ...base, purpose: 'other' }).success).toBe(false);
+    expect(uploadRequestSchema.safeParse(base).success).toBe(false);
+    const f = fixture(); f.session.role = 'superadmin';
+    try {
+      expect((await startLogo(f, 200 * 1024 * 1024)).statusCode).toBe(201);
+      const tooLarge = await startLogo(f, 200 * 1024 * 1024 + 1);
+      expect(tooLarge.statusCode).toBe(413);
+      expect(tooLarge.json()).toMatchObject({ error: 'file_too_large', max_bytes: 200 * 1024 * 1024 });
+    } finally { await f.app.close(); }
+  });
+  it('lets only people with the company settings right upload a logo', async () => {
+    const f = fixture();
+    try {
+      expect((await startLogo(f, png.length)).statusCode).toBe(403);
+      f.session.role = 'admin';
+      expect((await startLogo(f, png.length)).statusCode).toBe(403);
+      f.tables.users![0].permissions_json = JSON.stringify({ settingsCompany: true });
+      expect((await startLogo(f, png.length)).statusCode).toBe(201);
+    } finally { await f.app.close(); }
+  });
+  it('stores a real PNG without creating an attachment and serves it only through the branding route', async () => {
+    const f = fixture(); f.session.role = 'superadmin';
+    try {
+      const { id, complete } = await uploadLogo(f, png);
+      expect(complete.statusCode).toBe(201);
+      expect(complete.json().mime_type).toBe('image/png');
+      expect(f.tables.attachments).toHaveLength(0);
+      expect(f.tables.kb_article_attachments).toHaveLength(0);
+      expect((await f.app.inject({ method: 'GET', url: `/api/v2/uploads/${id}/content` })).statusCode).toBe(404);
+      // Erst nach dem Speichern in den Einstellungen ist es das Firmenlogo.
+      expect((await f.app.inject({ method: 'GET', url: '/api/v2/branding/logo' })).statusCode).toBe(404);
+      f.tables.app_settings = [{ id: 1, config_json: JSON.stringify({ companyBrandingConfig: { logoUploadId: id } }) }];
+      f.session.role = 'user';
+      const logo = await f.app.inject({ method: 'GET', url: `/api/v2/branding/logo?v=${id}` });
+      expect(logo.statusCode).toBe(200);
+      expect(logo.rawPayload.equals(png)).toBe(true);
+      expect(logo.headers['content-type']).toBe('image/png');
+      expect(logo.headers['content-disposition']).toBe('inline; filename="logo"');
+      expect(logo.headers['content-security-policy']).toBe("default-src 'none'; sandbox");
+      expect(logo.headers['cache-control']).toBe('private, max-age=86400');
+      expect((await f.app.inject({ method: 'GET', url: '/api/v2/branding/logo' })).headers['cache-control']).toBe('private, no-cache');
+      expect((await f.app.inject({ method: 'GET', url: '/api/v2/branding/logo', headers: { 'if-none-match': `"${id}"` } })).statusCode).toBe(304);
+      f.setAuthenticated(false);
+      expect((await f.app.inject({ method: 'GET', url: '/api/v2/branding/logo' })).statusCode).toBe(401);
+    } finally { await f.app.close(); }
+  });
+  it('rejects files that are not really PNG or JPEG images', async () => {
+    const f = fixture(); f.session.role = 'superadmin';
+    try {
+      for (const [bytes, name] of [[Buffer.from('just some text'), 'logo.png'], [Buffer.from('%PDF-1.4\n%fake'), 'logo.pdf'], [Buffer.from('<svg onload=alert(1)>'), 'logo.png']] as const) {
+        const { complete } = await uploadLogo(f, bytes, name);
+        expect(complete.statusCode).toBe(400);
+      }
+      expect(f.tables.file_uploads.filter(row => row.completed)).toHaveLength(0);
+    } finally { await f.app.close(); }
+  });
+  it('drops logos that were uploaded but never saved after a day, but keeps the current one', async () => {
+    const f = fixture(); f.session.role = 'superadmin';
+    try {
+      const current = (await uploadLogo(f, png)).id;
+      const orphan = (await uploadLogo(f, png)).id;
+      f.tables.file_uploads.forEach(row => { row.created_at = new Date(Date.now() - 2 * 86400000); });
+      f.tables.app_settings = [{ id: 1, config_json: JSON.stringify({ companyBrandingConfig: { logoUploadId: current } }) }];
+      await startLogo(f, png.length);
+      const ids = f.tables.file_uploads.map(row => row.id);
+      expect(ids).toContain(current);
+      expect(ids).not.toContain(orphan);
+    } finally { await f.app.close(); }
+  });
+});

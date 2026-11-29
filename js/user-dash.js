@@ -246,7 +246,7 @@ export const UserDash = {
 
         // ... Key listeners for Create Ticket ...
         q('#t-title').onkeydown = (e) => {
-            if (e.key === 'Enter') q('#btn-create-ticket').click();
+            if (e.key === 'Enter') { e.preventDefault(); q('#btn-create-ticket').click(); }
         };
         const addCreateFiles = files => {
             UserDash.createFiles.push(...files);

@@ -80,7 +80,7 @@ describe('form event regressions', () => {
     const modal = new Element();
     const context: any = { Icon: () => '', Utils: { esc: String }, Lang: language, window: {},
       Store: { getKbCategories: async () => [], uploadAccept: () => '.pdf', assertUploadAllowed: () => {} },
-      UI: { bindFileDrop: () => {}, bindPasteFiles: () => {} },
+      UI: { bindFileDrop: () => {}, bindPasteFiles: () => {}, createMultiSelect: () => {} },
       AdminBoard: { openDialog: () => modal, stagedFileChip: (file: any, onRemove: () => void) => ({ name: file.name, onRemove }) } };
     runInNewContext(source('kb-search.js', 'KbSearch'), context);
     await context.KbSearch.openEditor();

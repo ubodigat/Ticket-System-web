@@ -1,0 +1,10 @@
+# Office-Subdomain in der Betriebsart "proxy" (gleiche Regeln wie caddy-modes/proxy.caddy).
+http://{$OFFICE_DOMAIN} {
+	@outside not remote_ip {$UPSTREAM_PROXY_CIDR:127.0.0.1/32} 127.0.0.1/32
+	abort @outside
+	import office_routes
+	reverse_proxy documentserver:80 {
+		header_up X-Forwarded-For {client_ip}
+		header_up X-Forwarded-Proto https
+	}
+}

@@ -1,0 +1,8 @@
+# Office-Subdomain in der Betriebsart "direct" (eigenes Zertifikat wie die Hauptdomain).
+{$OFFICE_DOMAIN} {
+	tls {$TLS_POLICY:internal}
+	import office_routes
+	reverse_proxy documentserver:80 {
+		header_up X-Forwarded-Proto https
+	}
+}

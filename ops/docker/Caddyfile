@@ -4,14 +4,15 @@
 	default_sni {$PUBLIC_DOMAIN:localhost}
 	servers {
 		protocols h1 h2
+		# Betriebsart (install.sh --web-mode=…): "direct" = Caddy beantwortet HTTPS selbst; "proxy" =
+		# ein vorgeschalteter Reverse Proxy oder Zero-Trust-Tunnel beendet TLS. Nur im Proxy-Betrieb
+		# glaubt Caddy dem vorgeschalteten Dienst die Client-Adresse (caddy-modes/proxy.global).
+		import /etc/caddy/modes/{$CADDY_SITE_MODE:direct}.global
 	}
 }
 
-{$PUBLIC_DOMAIN:localhost} {
-	# TLS_MODE=internal also supports LAN-only DNS names (client CA trust required).
-	# TLS_MODE=acme sets TLS_POLICY to the validated ACME email. Public validation
-	# access is required; DNS-01 needs an additional issuer/provider configuration.
-	tls {$TLS_POLICY:internal}
+# Gemeinsame Regeln der Hauptdomain, unabhängig von der Betriebsart.
+(app_routes) {
 	encode gzip
 
 	# Security-Audit N13: /health war bisher öffentlich über denselben Origin erreichbar (verrät
@@ -25,7 +26,6 @@
 	# Source capabilities are usable only on the private app<->Office network.
 	@officeSource path /api/v2/office/source/*
 	respond @officeSource 404
-	reverse_proxy app:3000
 
 	header {
 		Alt-Svc "clear"
@@ -34,6 +34,25 @@
 		Referrer-Policy "no-referrer"
 	}
 }
+
+# Gemeinsame Regeln der Office-Subdomain (Security-Audit R-24).
+(office_routes) {
+	encode gzip
+
+	# Verwaltungs-, Beispiel- und Diagnosepfade sowie die interne Quelle der App sind nicht oeffentlich.
+	@blocked path /info* /example* /admin* /healthcheck* /api/v2/* /internal/*
+	respond @blocked 404
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "no-referrer"
+		-Server
+	}
+}
+
+# Hauptdomain in der gewählten Betriebsart (caddy-modes/direct.caddy oder caddy-modes/proxy.caddy).
+import /etc/caddy/modes/{$CADDY_SITE_MODE:direct}.caddy
 
 # Optionale, von install.sh abgelegte Sites (z.B. die eigene ONLYOFFICE-Subdomain, Security-Audit R-24).
 import /etc/caddy/sites/*.caddy

@@ -22,9 +22,12 @@ Das Skript (im Projektwurzelverzeichnis):
    Passphrase werden einmal angezeigt), bei bestehenden Installationen eine Datensicherung;
 4. baut den Stack und bringt die Datenbank auf das aktuelle Schema (`node dist/cli/schema.js`,
    vorhandene Daten bleiben erhalten);
-5. startet `mariadb`, `app`, `office`, `caddy`, richtet den täglichen Sicherungs-Timer ein und
-   wartet auf den Healthcheck;
+5. startet `mariadb`, `app`, `office`, `caddy` (mit `--web-mode=tunnel` zusätzlich `cloudflared`),
+   richtet den täglichen Sicherungs-Timer ein und wartet auf den Healthcheck;
 6. gibt die erreichbare URL aus.
+
+Caddy lädt seine Site-Blöcke je nach Betriebsart aus `caddy-modes/` (`direct` oder `proxy` für
+Reverse Proxy und Tunnel), siehe [docs/OPERATIONS.md](../../docs/OPERATIONS.md#reverse-proxy-und-zero-trust-tunnel).
 
 Für eine lokale Entwicklungsumgebung ohne öffentliches TLS: `./install.sh --dev`.
 

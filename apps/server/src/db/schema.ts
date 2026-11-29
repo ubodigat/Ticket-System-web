@@ -225,12 +225,15 @@ export const TABLES: readonly TableDefinition[] = [
       ['completed', 'tinyint(1) NOT NULL DEFAULT 0'],
       ['created_at', 'timestamp NOT NULL DEFAULT current_timestamp()'],
       ['message_id', 'char(36) DEFAULT NULL'],
-      ['note_id', 'char(36) DEFAULT NULL']
+      ['note_id', 'char(36) DEFAULT NULL'],
+      // Uploads ohne Ticket/Artikel, z. B. 'company_logo' (domain/companyLogo.ts).
+      ['purpose', 'varchar(32) DEFAULT NULL']
     ],
     primaryKey: ['id'],
     indexes: [
       { name: 'ticket_id', columns: ['ticket_id'] },
       { name: 'article_id', columns: ['article_id'] },
+      { name: 'file_uploads_purpose', columns: ['purpose'] },
       { name: 'file_uploads_owner_created', columns: ['owner_user_id', 'created_at'] }
     ],
     foreignKeys: [
@@ -365,6 +368,23 @@ export const TABLES: readonly TableDefinition[] = [
     primaryKey: ['id'],
     indexes: [
       { name: 'name', columns: ['name'], unique: true }
+    ]
+  },
+  {
+    // Mehrere Kategorien je Wissensartikel (Ticket- oder Wissensdatenbank-Kategorie, per Name).
+    // kb_articles.category haelt weiterhin die erste davon (Sortierung/aeltere Artikel).
+    name: 'kb_article_categories',
+    columns: [
+      ['article_id', 'char(36) NOT NULL'],
+      ['category', 'varchar(128) NOT NULL'],
+      ['position', 'smallint(6) NOT NULL DEFAULT 0']
+    ],
+    primaryKey: ['article_id', 'category'],
+    indexes: [
+      { name: 'idx_kb_article_categories_category', columns: ['category'] }
+    ],
+    foreignKeys: [
+      { columns: ['article_id'], references: 'kb_articles', referencedColumns: ['id'], onDelete: 'CASCADE' }
     ]
   },
   {

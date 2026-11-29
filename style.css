@@ -2258,6 +2258,18 @@ button:disabled {
     border-bottom: 1px solid var(--border);
 }
 
+/* Listen, deren Sichtbarkeit nicht per style.display gesteuert wird: sichtbar, sobald sie Inhalt haben.
+   Vorher blieben u. a. die Anhaenge im Wissensartikel-Editor und die einem Ticket zugeordneten
+   Loesungen durch "display: none" unsichtbar. */
+.kb-linked-list,
+.apr-attachments,
+.kb-editor-attachments .file-preview:not(:empty),
+#kbc-list {
+    display: flex;
+}
+
+.kb-linked-list { margin-bottom: 0; padding-bottom: 0; border-bottom: 0; }
+
 .file-chip {
     display: inline-flex;
     align-items: center;
@@ -6019,9 +6031,13 @@ button:disabled {
 }
 
 /* Systemeinstellungen: breiter und etwas hoeher als die uebrigen grossen Dialoge (Punkt 3.1). */
-#sys-settings-modal > .modal { max-width: min(1200px, 96vw); max-height: 92vh; }
-#sys-settings-modal .sys-settings-shell { grid-template-columns: 220px minmax(0, 1fr); min-height: 600px; }
-#sys-settings-modal .sys-settings-content { max-height: 72vh; }
+/* Fester Rahmen: Navigation und Inhalt fuellen die ganze Hoehe des Dialogs und scrollen getrennt, statt
+   dass der Inhalt bei einer eigenen Maximalhoehe endet und darunter Platz frei bleibt. Beim Reiterwechsel
+   springt die Dialoggroesse dadurch auch nicht mehr. */
+#sys-settings-modal > .modal { max-width: min(1200px, 96vw); height: 92vh; max-height: 92vh; overflow: hidden; }
+#sys-settings-modal .sys-settings-shell { grid-template-columns: 220px minmax(0, 1fr); flex: 1 1 auto; min-height: 0; }
+#sys-settings-modal .sys-settings-nav { min-height: 0; overflow-y: auto; border-bottom-left-radius: var(--radius-lg); }
+#sys-settings-modal .sys-settings-content { max-height: none; min-height: 0; overflow-y: auto; }
 #sys-settings-modal .sys-settings-content .tab-content { max-width: none; width: 100%; }
 /* Einzelne Eingabefelder nicht ueber die ganze Breite ziehen; Raster, Listen und Hinweise duerfen breit sein. */
 #sys-settings-modal .settings-section > .field:not(.field-wide) > input:not([type="checkbox"]):not([type="radio"]),
@@ -6443,7 +6459,10 @@ button:disabled {
 .nowrap { white-space: nowrap; }
 .w-full { width: 100%; }
 .justify-start { justify-content: flex-start; }
-.company-logo-grid { grid-template-columns: 1fr auto; align-items: end; gap: var(--space-2); }
+.company-logo-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
+.company-logo-preview { display: flex; align-items: center; justify-content: center; width: 180px; height: 72px; padding: var(--space-2); border: 1px dashed var(--border); border-radius: var(--radius-control); background: var(--card-hover); color: var(--text-sec); font-size: var(--fs-xs); overflow: hidden; }
+.company-logo-preview img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.company-logo-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 
 /* --- 17. Kleine Bildschirme ------------------------------------------------ */
 
@@ -6532,11 +6551,16 @@ button:disabled {
         min-height: 0;
     }
 
-    .sys-settings-nav {
+    #sys-settings-modal .sys-settings-shell { grid-template-rows: auto minmax(0, 1fr); }
+
+    .sys-settings-nav,
+    #sys-settings-modal .sys-settings-nav {
         flex-direction: row;
         overflow-x: auto;
+        overflow-y: hidden;
         border-right: 0;
         border-bottom: 1px solid var(--border);
+        border-bottom-left-radius: 0;
     }
 
     .sys-settings-nav .tab-btn {
@@ -6839,8 +6863,10 @@ input.is-invalid { border-color: var(--danger) !important; }
 .kb-hidden-select { display: none; }
 .kb-view-toggle { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--border); border-radius: 10px; }
 .kb-view-toggle .is-active { background: rgba(var(--primary-rgb), .16); color: var(--primary-solid); }
-.kb-tile-tags { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; min-width: 0; }
-.kb-badge { padding: 2px 8px; border-radius: 999px; font-size: 10px; font-weight: 700; letter-spacing: .03em; text-transform: uppercase; }
+.kb-tile-tags { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; min-width: 0; }
+/* Gleiche Hoehe wie die Kategorie daneben, Schrift vertikal mittig. */
+.kb-badge { display: inline-flex; align-items: center; justify-content: center; height: var(--badge-h); padding: 0 8px; border-radius: 999px; font-size: 10px; font-weight: 700; line-height: 1; letter-spacing: .03em; text-transform: uppercase; }
+.kb-category-chips { display: inline-flex; flex-wrap: wrap; gap: 6px; }
 .kb-badge.is-new { background: rgba(var(--success-rgb), .16); color: var(--success); }
 .kb-badge.is-updated { background: rgba(var(--primary-rgb), .14); color: var(--primary-solid); }
 .kb-tile mark, .kb-list-view mark { padding: 0 1px; border-radius: 3px; background: rgba(250, 204, 21, .35); color: inherit; }

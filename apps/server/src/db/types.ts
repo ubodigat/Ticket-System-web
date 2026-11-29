@@ -290,6 +290,13 @@ export interface KbCategoriesTable {
   created_at: CreatedAt;
 }
 
+// Kategorien eines Wissensartikels (mehrere moeglich, position 0 = erste).
+export interface KbArticleCategoriesTable {
+  article_id: string;
+  category: string;
+  position: Generated<number>;
+}
+
 export interface RecurringTicketRulesTable {
   id: string;
   title: Buffer;
@@ -508,7 +515,7 @@ export interface GlobalAuditLogTable {
 export interface Database {
   file_uploads: {
     id: string; owner_user_id: string | null; ticket_id: string | null; article_id: string | null;
-    message_id: Generated<string | null>; note_id: Generated<string | null>;
+    message_id: Generated<string | null>; note_id: Generated<string | null>; purpose: Generated<string | null>;
     filename: Buffer; mime_type: string; size_bytes: number; received_bytes: Generated<number>;
     completed: Generated<boolean>; created_at: CreatedAt;
   };
@@ -596,5 +603,6 @@ export interface Database {
   text_blocks: TextBlocksTable;
   kb_articles: KbArticlesTable;
   kb_categories: KbCategoriesTable;
+  kb_article_categories: KbArticleCategoriesTable;
   recurring_ticket_rules: RecurringTicketRulesTable;
 }

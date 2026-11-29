@@ -82,6 +82,45 @@ noch Firewalls auf Virtualisierungs-Host oder Router oder Browser-Vertrauen aus 
 öffentlich absichtlich gesperrt. Ein `curl -k` dient höchstens zur Diagnose, nicht als Nachweis
 gültiger Zertifikate oder als dauerhafte Lösung.
 
+### Reverse Proxy und Zero-Trust-Tunnel
+
+`--web-mode` legt fest, wer HTTPS beendet: `direct` (Standard, Caddy selbst), `proxy` (ein
+vorgeschalteter Reverse Proxy) oder `tunnel` (Cloudflare-Zero-Trust-Tunnel). Die Betriebsart
+bleibt bei späteren Installer-Läufen erhalten.
+
+```bash
+bash install.sh --web-only --domain=support.example.com --web-mode=proxy --trusted-proxy=192.0.2.10 --http-port=8080
+bash install.sh --web-only --domain=support.example.com --web-mode=tunnel --tunnel-token-file=/root/tunnel-token
+```
+
+Im Proxy- und Tunnel-Betrieb verwendet Caddy `ops/docker/caddy-modes/proxy.caddy`:
+
+- Es werden nur Verbindungen vom eingetragenen Absender angenommen (`UPSTREAM_PROXY_CIDR`, beim
+  Tunnel das interne Netz `tunnel`); alle anderen werden ohne Antwort getrennt. So kann niemand
+  den Proxy umgehen und unverschlüsselt mit dem Ticketsystem sprechen.
+- Die Client-Adresse wird nur von diesem Absender übernommen und von rechts gelesen
+  (`trusted_proxies_strict`); eine vom Client vorangestellte Adresse in `X-Forwarded-For` hat
+  keine Wirkung. Die App sieht ausschließlich die geprüfte Adresse.
+- Die Verbindung zum Browser gilt immer als HTTPS (`X-Forwarded-Proto: https`); Cookies bleiben
+  `Secure`.
+
+`--trusted-proxy` akzeptiert genau eine IPv4-Adresse oder ein Netz von /16 bis /32. `local` steht
+für einen Proxy direkt auf dem Server (Verbindungen kommen dann über das Gateway des Docker-Netzes
+`edge` an). Läuft der Proxy selbst als Container in einem anderen Docker-Netz, dessen Netz angeben.
+Den HTTP-Port in der Firewall nur für den Proxy freigeben.
+
+Im Tunnel-Betrieb startet der Installer den Dienst `cloudflared` (Compose-Profil `tunnel`) ohne
+Linux-Capabilities, mit schreibgeschütztem Dateisystem und eigenem Netz für die ausgehende
+Verbindung. Der Token liegt in `ops/secrets/cloudflared-token` (Modus 0400) und wird als Datei
+eingebunden, nicht als Umgebungsvariable. Caddy ist danach nur an `127.0.0.1` gebunden; eingehende
+Ports sind nicht nötig, ausgehend muss Port 7844 (TCP/UDP) zu Cloudflare erlaubt sein. Cloudflare
+begrenzt einzelne Anfragen je nach Tarif (Free/Pro: 100 MB): Anhänge laufen in 8-MB-Teilen und
+sind nicht betroffen, große Datensicherungen auf dem Server mit `ops/docker/restore.sh` einspielen.
+
+```bash
+docker compose -f ops/docker/docker-compose.yml --env-file ops/docker/.env logs --tail=80 caddy app cloudflared
+```
+
 Der Ein-Befehl-Installer überschreibt keine lokalen Quellcodeänderungen mehr: Vor dem
 Aktualisieren eines vorhandenen Checkouts bricht er bei geänderten oder unversionierten
 Quelldateien ab. Änderungen zuerst prüfen und erhalten; ignorierte Konfiguration/Schlüssel

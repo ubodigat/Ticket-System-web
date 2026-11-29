@@ -1,5 +1,69 @@
 # Änderungen
 
+## 29.11.2026 – Wissensdatenbank: mehrere Kategorien, sichtbare Anhänge und Lösungen; Tab und Enter
+
+- **Mehrere Kategorien je Wissensartikel:** neue Tabelle `kb_article_categories` (Reihenfolge, erste
+  Kategorie zusätzlich in `kb_articles.category`, ältere Artikel behalten ihre Kategorie). API nimmt
+  `categories` (höchstens 20, nur bekannte, ohne Doppelte) an. Editor und Artikelansicht mit
+  Mehrfachauswahl; Filter, Zähler, Suche und Kacheln berücksichtigen alle Kategorien. Wird eine eigene
+  Kategorie gelöscht, rückt bei betroffenen Artikeln die nächste nach.
+- **Anhänge im Artikel-Editor waren unsichtbar:** Die Listen nutzten `.file-preview`, das im CSS
+  ausgeblendet ist. Das betraf auch die einem Ticket zugeordneten Lösungen (nur die Anzahl war zu
+  sehen, öffnen ging nicht), die Liste eigener Kategorien und Anhänge in Genehmigungen. Alle werden
+  jetzt angezeigt; zugeordnete Lösungen öffnen sich per Klick. Die Überschrift behält ihr Symbol.
+- Abzeichen „Neu“/„Aktualisiert“ in der Wissensdatenbank: gleiche Höhe wie die Kategorie, Schrift mittig.
+- **Tab in Listen:** In Textfeldern rückt Tab Listenpunkte (`- `, `1. `) ein, Umschalt+Tab aus – auch
+  für mehrere markierte Zeilen; in Editoren mit Formatierung ebenso für Aufzählungen. Außerhalb von
+  Listen bleibt Tab der Feldwechsel. Die Darstellung zeigt eingerückte Punkte als Unterliste.
+- **Enter bestätigt Dialoge:** In einzeiligen Feldern eines Dialogs löst Enter die Hauptaktion aus
+  (Speichern bzw. hervorgehobene Schaltfläche). Ausgenommen sind Suchfelder, Auswahllisten, Formulare
+  mit eigener Absendung und Felder mit eigener Enter-Logik; vorhandene Enter-Handler setzen jetzt
+  `preventDefault`, damit nichts doppelt ausgelöst wird. Fokussierbare Elemente mit Button-Rolle
+  reagieren ebenfalls auf Enter.
+- Tests: mehrere Kategorien (Anlegen, Ersetzen, Anzeigen, Löschen einer Kategorie), Einrücken und
+  verschachtelte Listen, CSS-Regressionstest für die sichtbaren Listen.
+
+## 23.11.2026 – Reverse Proxy und Zero-Trust-Tunnel, Firmenlogo bis 200 MB, Popups und Einstellungsfenster
+
+- **Domain & HTTPS** kennt drei Anbindungen: direkt (wie bisher), hinter einem Reverse Proxy oder über
+  einen Cloudflare-Zero-Trust-Tunnel. Die Seite erzeugt dazu Anleitung und Befehl (inkl. Nginx-Beispiel,
+  Nginx Proxy Manager, Tunnel-Hostnamen) und zeigt die aktuelle Anbindung an (`webMode` in
+  `/api/v2/system/info`).
+- Installer: `--web-mode=direct|proxy|tunnel`, `--trusted-proxy=<IPv4 bzw. Netz /16–/32 | local>`,
+  `--http-port=…`, `--tunnel-token-file=…`. Caddy lädt die Site-Blöcke jetzt aus
+  `ops/docker/caddy-modes/` (`direct` bzw. `proxy`, jeweils auch für die Office-Subdomain). Im
+  Proxy-/Tunnel-Betrieb nimmt Caddy nur Verbindungen vom eingetragenen Absender an, trennt alle anderen,
+  übernimmt die Client-Adresse nur von dort und von rechts gelesen (`trusted_proxies_strict`) und
+  meldet der App immer HTTPS. Mit echtem Caddy geprüft: gefälschte `X-Forwarded-For`-Einträge
+  wirken nicht, fremde Absender werden getrennt, `/health` und interne Office-Pfade bleiben gesperrt.
+- Neuer optionaler Dienst `cloudflared` (Profil `tunnel`, Version per Digest fixiert): keine
+  Capabilities, schreibgeschützt, eigenes Netz für den ausgehenden Weg, Token als 0400-Datei statt als
+  Argument oder Umgebungsvariable. Im Tunnel-Betrieb bindet Caddy nur noch an `127.0.0.1` und der
+  Installer öffnet keine Firewall-Ports; hinter einem Proxy gibt er die passende, auf den Proxy
+  beschränkte Firewall-Regel aus. Der Host-Updater startet Caddy auch bei Änderungen in
+  `caddy-modes/` neu und zieht `cloudflared` bei Updates mit.
+- **Firmenlogo bis 200 MB:** Das Logo liegt nicht mehr als Base64-Text in den Einstellungen (die jede
+  Seite lädt, bisher max. ~650 KB), sondern läuft über den verschlüsselten, gestückelten Upload
+  (`purpose: company_logo`, inkl. Virenscan und Kontingenten) und wird über `GET /api/v2/branding/logo`
+  gestreamt (nur angemeldet, `inline`, `sandbox`-CSP, Cache je Logo-Version). Nur echte PNG-/JPEG-Bilder
+  (Signatur wird geprüft); hochladen darf, wer die Unternehmenseinstellungen ändern darf. Beim Speichern
+  wird nur ein fertig geprüfter Logo-Upload angenommen, das ersetzte Logo gelöscht; nie gespeicherte
+  Logos werden nach einem Tag verworfen. Logo-URLs und Data-URLs werden nicht mehr angenommen.
+- Popups öffnen sich immer über dem aktuell obersten (z. B. „Neue Kategorie“ aus den
+  Systemeinstellungen) – zentral für alle Dialoge, unabhängig davon, wie sie erzeugt werden.
+- Systemeinstellungen: fester Rahmen, Navigation und Inhalt nutzen die volle Höhe und scrollen getrennt.
+- Tests: Logo-Upload, -Auslieferung und -Übernahme (sechs neue Tests), Installer-Betriebsarten,
+  Token-Ablage und Tunnel-Umschaltung in `ops/tests/web-tls.sh`.
+
+## 22.11.2026 – CodeQL #19 (Resource exhaustion) in den Systemeinstellungen
+
+- Die Längenprüfung der Ticketnummern erzeugte ihre Beispielnummer per `'9'.repeat(Stellenzahl)`. Die
+  Stellenzahl stammte aus der zusammengeführten Konfiguration; ein gespeicherter, nicht erneut geprüfter
+  Wert konnte so eine beliebig große Zeichenkette erzwingen (bei 1e9: Abbruch mit 500). Jetzt wird die
+  Stellenzahl wie in `buildTicketNumber` auf 6–12 begrenzt und die Zahl berechnet (`10 ** n - 1`).
+- Regressionstest mit manipulierter Stellenzahl und weiterhin erkannter zu langer Ticketnummer;
+  er schlägt mit dem alten Code fehl.
+
 ## 22.11.2026 – Abhängigkeiten aktualisiert (Dependabot #17–#22)
 
 - Laufzeit: `@simplewebauthn/server` 14.1.0, `jose` 6.2.17, `nodemailer` 10.5.0, `sanitize-html` 2.18.2

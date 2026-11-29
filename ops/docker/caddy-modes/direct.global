@@ -1,0 +1,2 @@
+# Betriebsart "direct": keinem vorgeschalteten Proxy vertrauen. Caddy setzt X-Forwarded-For selbst
+# auf die Adresse des direkten Gegenübers und verwirft entsprechende Header von Clients.

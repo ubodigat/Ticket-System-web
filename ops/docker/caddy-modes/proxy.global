@@ -1,0 +1,7 @@
+# Betriebsart "proxy" (Reverse Proxy oder Zero-Trust-Tunnel): Nur dem eingetragenen vorgeschalteten
+# Dienst wird die Client-Adresse aus X-Forwarded-For geglaubt. "strict" liest die Kette von rechts und
+# nimmt die erste nicht vertrauenswürdige Adresse -- eine vom Client selbst vorangestellte Adresse
+# kann die echte damit nicht überdecken.
+trusted_proxies static {$UPSTREAM_PROXY_CIDR:127.0.0.1/32}
+trusted_proxies_strict
+client_ip_headers X-Forwarded-For

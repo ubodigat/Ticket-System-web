@@ -40,12 +40,26 @@ export interface KnowledgeRouteDeps {
   keyProvider: KeyProvider;
 }
 
-const createArticleSchema = z.object({
+export const KB_MAX_CATEGORIES = 20;
+const articleFields = z.object({
   title: z.string().trim().min(1).max(500),
   content: z.string().trim().min(1).max(200000),
   source_ticket_id: z.string().nullable().optional(),
+  // Mehrere Kategorien je Artikel; "category" (eine) bleibt fuer aeltere Aufrufer erlaubt.
+  categories: z.array(z.string().trim().min(1).max(128)).max(KB_MAX_CATEGORIES).optional(),
   category: z.string().trim().min(1).max(128).nullable().optional()
 });
+const oneCategoryField = (value: { categories?: unknown; category?: unknown }) => value.categories === undefined || value.category === undefined;
+const createArticleSchema = articleFields.refine(oneCategoryField, 'categories_or_category');
+const updateArticleSchema = articleFields.partial().refine(oneCategoryField, 'categories_or_category');
+
+// Gewuenschte Kategorien aus dem Body: undefined = unveraendert, sonst ohne Doppelte (Gross-/Kleinschreibung).
+export function requestedKbCategories(data: { categories?: string[] | undefined; category?: string | null | undefined }): string[] | undefined {
+  const list = data.categories ?? (data.category === undefined ? undefined : data.category ? [data.category] : []);
+  if (!list) return undefined;
+  const seen = new Set<string>();
+  return list.filter(name => { const key = name.toLocaleLowerCase('de-DE'); if (seen.has(key)) return false; seen.add(key); return true; });
+}
 const kbCategorySchema = z.object({ name: z.string().trim().min(1).max(128) });
 
 const createTextBlockSchema = z.object({
@@ -83,6 +97,18 @@ export function registerKnowledgeRoutes(app: FastifyInstance, deps: KnowledgeRou
     if (ticketCategory) return true;
     return !!await app.db.selectFrom('kb_categories').select('id').where('name', '=', name).executeTakeFirst();
   }
+  async function allCategoriesExist(names: string[]): Promise<boolean> {
+    for (const name of names) if (!(await categoryExists(name))) return false;
+    return true;
+  }
+  // Kategorien eines Artikels ersetzen; die erste steht zusaetzlich in kb_articles.category.
+  async function saveArticleCategories(articleId: string, names: string[]) {
+    await app.db.deleteFrom('kb_article_categories').where('article_id', '=', articleId).execute();
+    for (const [position, category] of names.entries()) {
+      await app.db.insertInto('kb_article_categories').values({ article_id: articleId, category, position }).execute();
+    }
+    await app.db.updateTable('kb_articles').set({ category: names[0] ?? null }).where('id', '=', articleId).execute();
+  }
 
   // --- Wissensdatenbank ---
 
@@ -108,8 +134,14 @@ export function registerKnowledgeRoutes(app: FastifyInstance, deps: KnowledgeRou
       const visibleSources = new Set(sourceIds.length
         ? (await app.db.selectFrom('tickets').select([...ticketColumns]).where('tickets.id', 'in', sourceIds).execute()).filter(ticket => scopeAllowsTicket(scope, ticket)).map(ticket => ticket.id)
         : []);
+      const categoryRows = await app.db.selectFrom('kb_article_categories').select(['article_id', 'category', 'position'])
+        .orderBy('position', 'asc').execute();
+      const categoriesByArticle = new Map<string, string[]>();
+      for (const entry of categoryRows) categoriesByArticle.set(entry.article_id, [...(categoriesByArticle.get(entry.article_id) ?? []), entry.category]);
       const articles = rows.map(({ created_by_name_enc, ...row }) => ({
         ...row,
+        // Aeltere Artikel ohne Zuordnungszeilen: die bisherige Einzelkategorie.
+        categories: categoriesByArticle.get(row.id) ?? (row.category ? [row.category] : []),
         source_ticket_id: row.source_ticket_id && visibleSources.has(row.source_ticket_id) ? row.source_ticket_id : null,
         title: fieldCipher.decryptField(row.title, titleDek, ctx(deps, 'kb_articles', row.id, 'title')),
         content: fieldCipher.decryptField(row.content, contentDek, ctx(deps, 'kb_articles', row.id, 'content')),
@@ -128,7 +160,8 @@ export function registerKnowledgeRoutes(app: FastifyInstance, deps: KnowledgeRou
       if (!(await hasPermission(session, 'kb', 'edit'))) return reply.code(403).send({ error: 'forbidden' });
       const parsed = createArticleSchema.safeParse(req.body);
       if (!parsed.success) return reply.code(400).send({ error: 'invalid_body' });
-      if (parsed.data.category && !(await categoryExists(parsed.data.category))) return reply.code(400).send({ error: 'invalid_category' });
+      const categories = requestedKbCategories(parsed.data) ?? [];
+      if (!(await allCategoriesExist(categories))) return reply.code(400).send({ error: 'invalid_category' });
       // Quellticket nur, wenn die Person es sehen darf (Security-Audit R-30).
       if (parsed.data.source_ticket_id && !(await canAccessTicket(app.db, session, parsed.data.source_ticket_id))) return reply.code(400).send({ error: 'invalid_source_ticket' });
 
@@ -146,9 +179,10 @@ export function registerKnowledgeRoutes(app: FastifyInstance, deps: KnowledgeRou
         title: fieldCipher.encryptField(parsed.data.title, titleDek, ctx(deps, 'kb_articles', id, 'title')),
         content: fieldCipher.encryptField(cleanContent, contentDek, ctx(deps, 'kb_articles', id, 'content')),
         source_ticket_id: parsed.data.source_ticket_id ?? null,
-        category: parsed.data.category ?? null,
+        category: categories[0] ?? null,
         created_by_user_id: session.uid
       }).execute();
+      if (categories.length) await saveArticleCategories(id, categories);
       return reply.code(201).send({ id });
     } catch (e: any) {
       return routeError(app, reply, e);
@@ -160,14 +194,13 @@ export function registerKnowledgeRoutes(app: FastifyInstance, deps: KnowledgeRou
       const session = requireAdmin(req);
       if (!(await hasPermission(session, 'kb', 'edit'))) return reply.code(403).send({ error: 'forbidden' });
       const { id } = req.params as { id: string };
-      const parsed = createArticleSchema.partial().safeParse(req.body);
+      const parsed = updateArticleSchema.safeParse(req.body);
       if (!parsed.success) return reply.code(400).send({ error: 'invalid_body' });
+      if (!(await app.db.selectFrom('kb_articles').select('id').where('id', '=', id).executeTakeFirst())) return reply.code(404).send({ error: 'not_found' });
 
       const updates: Record<string, unknown> = { updated_at: mysqlTimestamp() };
-      if (parsed.data.category !== undefined) {
-        if (parsed.data.category && !(await categoryExists(parsed.data.category))) return reply.code(400).send({ error: 'invalid_category' });
-        updates.category = parsed.data.category;
-      }
+      const categories = requestedKbCategories(parsed.data);
+      if (categories && !(await allCategoriesExist(categories))) return reply.code(400).send({ error: 'invalid_category' });
       if (parsed.data.title !== undefined) {
         const titleDek = await ensureDek(app.db, deps.keyProvider, 'kb_articles.title');
         updates.title = fieldCipher.encryptField(parsed.data.title, titleDek, ctx(deps, 'kb_articles', id, 'title'));
@@ -179,6 +212,7 @@ export function registerKnowledgeRoutes(app: FastifyInstance, deps: KnowledgeRou
         updates.content = fieldCipher.encryptField(cleanContent, contentDek, ctx(deps, 'kb_articles', id, 'content'));
       }
       await app.db.updateTable('kb_articles').set(updates).where('id', '=', id).execute();
+      if (categories) await saveArticleCategories(id, categories);
       return reply.send({ success: true });
     } catch (e: any) {
       return routeError(app, reply, e);
@@ -332,8 +366,17 @@ export function registerKnowledgeRoutes(app: FastifyInstance, deps: KnowledgeRou
       const { id } = req.params as { id: string };
       const category = await app.db.selectFrom('kb_categories').select('name').where('id', '=', id).executeTakeFirst();
       if (!category) return reply.code(404).send({ error: 'not_found' });
-      // Artikel bleiben erhalten und werden "ohne Kategorie" gefuehrt.
-      await app.db.updateTable('kb_articles').set({ category: null }).where('category', '=', category.name).execute();
+      // Artikel bleiben erhalten; sie verlieren nur diese Kategorie (ohne weitere: "ohne Kategorie").
+      const affected = new Set([
+        ...(await app.db.selectFrom('kb_article_categories').select('article_id').where('category', '=', category.name).execute()).map(row => row.article_id),
+        ...(await app.db.selectFrom('kb_articles').select('id').where('category', '=', category.name).execute()).map(row => row.id)
+      ]);
+      await app.db.deleteFrom('kb_article_categories').where('category', '=', category.name).execute();
+      for (const articleId of affected) {
+        const remaining = await app.db.selectFrom('kb_article_categories').select('category').where('article_id', '=', articleId)
+          .orderBy('position', 'asc').executeTakeFirst();
+        await app.db.updateTable('kb_articles').set({ category: remaining?.category ?? null }).where('id', '=', articleId).execute();
+      }
       await app.db.deleteFrom('kb_categories').where('id', '=', id).execute();
       return reply.send({ success: true });
     } catch (e: any) {

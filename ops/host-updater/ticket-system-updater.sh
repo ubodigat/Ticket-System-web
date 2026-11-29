@@ -144,8 +144,10 @@ deploy_commit() { # commit changed_files
   log_line "\$ docker compose run --rm --no-deps app node dist/cli/schema.js (Zugangsdaten per stdin)"
   sync_database || return 1
   step restart "${COMPOSE[@]}" up -d --no-deps --force-recreate --wait --wait-timeout 180 app || return 1
-  if grep -Eq '^ops/docker/(Caddyfile|caddy-sites/)' <<<"$changed"; then step restart "${COMPOSE[@]}" up -d --no-deps --force-recreate caddy || return 1
+  if grep -Eq '^ops/docker/(Caddyfile|caddy-sites/|caddy-modes/)' <<<"$changed"; then step restart "${COMPOSE[@]}" up -d --no-deps --force-recreate caddy || return 1
   else step restart "${COMPOSE[@]}" up -d --no-deps caddy || return 1; fi
+  # Zero-Trust-Tunnel nur, wenn er per install.sh --web-mode=tunnel eingerichtet ist (neues Image uebernehmen).
+  if grep -q '^WEB_MODE=tunnel$' "$REPO_DIR/ops/docker/.env" 2>/dev/null; then step restart "${COMPOSE[@]}" --profile tunnel up -d --no-deps cloudflared || return 1; fi
 }
 
 preflight() { # commit

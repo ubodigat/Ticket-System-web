@@ -112,6 +112,50 @@ describe('delegated system settings', () => {
     } finally { await f.app.close(); }
   });
 
+  it('accepts only a finished logo upload as company logo and deletes the replaced one', async () => {
+    const OLD = '44444444-4444-4444-8444-444444444444';
+    const NEW = '55555555-5555-4555-8555-555555555555';
+    const PENDING = '66666666-6666-4666-8666-666666666666';
+    const f = fixture({ companyBrandingConfig: { logoUploadId: OLD } });
+    f.tables.file_uploads = [
+      { id: OLD, purpose: 'company_logo', completed: true },
+      { id: NEW, purpose: 'company_logo', completed: true },
+      { id: PENDING, purpose: 'company_logo', completed: false },
+      { id: TARGET, purpose: null, completed: true, ticket_id: 't1' }
+    ];
+    try {
+      const save = (logoUploadId?: string) => f.app.inject({ method: 'PATCH', url: '/api/v2/settings', payload: { config: { companyBrandingConfig: { logoUploadId } } } });
+      for (const candidate of [PENDING, TARGET, '77777777-7777-4777-8777-777777777777']) {
+        const rejected = await save(candidate);
+        expect(rejected.statusCode).toBe(400);
+        expect(rejected.json().error).toBe('invalid_company_logo');
+      }
+      expect((await f.app.inject({ method: 'PATCH', url: '/api/v2/settings', payload: { config: { companyBrandingConfig: { logoDataUrl: 'data:image/png;base64,AAAA' } } } })).statusCode).toBe(200);
+      expect(JSON.parse(f.tables.app_settings![0].config_json).companyBrandingConfig.logoDataUrl).toBeUndefined();
+      f.setConfig({ companyBrandingConfig: { logoUploadId: OLD } });
+      expect((await save(NEW)).statusCode).toBe(200);
+      expect(JSON.parse(f.tables.app_settings![0].config_json).companyBrandingConfig.logoUploadId).toBe(NEW);
+      expect(f.tables.file_uploads.map(row => row.id)).toEqual([NEW, PENDING, TARGET]);
+      expect((await save()).statusCode).toBe(200);
+      expect(f.tables.file_uploads.map(row => row.id)).toEqual([PENDING, TARGET]);
+    } finally { await f.app.close(); }
+  });
+
+  it('checks the ticket number length with a bounded sample, even for a corrupted stored padding', async () => {
+    const f = fixture({ ticketNumberFormat: { prefix: 'TS', padding: 1e9, format: '{prefix}-{number}' } });
+    try {
+      // Nur Kategoriekuerzel: die Laengenpruefung nutzt die gespeicherte (hier manipulierte) Stellenzahl.
+      const started = Date.now();
+      const codes = await f.app.inject({ method: 'PATCH', url: '/api/v2/settings', payload: { config: { ticketNumberCategoryCodes: { Hardware: 'HW' } } } });
+      expect(codes.statusCode).toBe(200);
+      expect(Date.now() - started).toBeLessThan(2000);
+      const tooLong = await f.app.inject({ method: 'PATCH', url: '/api/v2/settings', payload: { config: {
+        ticketNumberFormat: { prefix: 'ABCDEFGHIJKLMNOP', padding: 12, format: '{prefix}-{year}{month}{day}-{number}' } } } });
+      expect(tooLong.statusCode).toBe(400);
+      expect(tooLong.json()).toMatchObject({ error: 'ticket_number_too_long', max: 32 });
+    } finally { await f.app.close(); }
+  });
+
   it('shows the ticket form variant to users but never the contact visibility rules', async () => {
     const f = fixture({ ticketFormConfig: { priorityMode: 'priority' }, contactVisibility: { defaults: ['email'], users: { [ADMIN]: ['phone'] } } });
     try {

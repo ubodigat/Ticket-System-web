@@ -25,6 +25,7 @@ import { modulesFromConfig } from '../../domain/modules.js';
 import { MAX_UPLOAD_LIMIT_MB, MIN_UPLOAD_LIMIT_MB, uploadLimitBytesFromConfig } from '../../domain/uploadLimits.js';
 import { contactVisibilitySchema, forbiddenSettingsKey, hasPermission, loadPermissions, SELF_SERVICE_FIELDS } from '../../domain/adminPermissions.js';
 import { categoryFaqSchema, parseCategoryFaq } from '../../domain/categoryFaq.js';
+import { COMPANY_LOGO_PURPOSE, logoUploadIdFromConfig } from '../../domain/companyLogo.js';
 
 export interface SettingsRouteDeps {
   env: Env;
@@ -203,7 +204,8 @@ const settingsConfigSchema = z.object({
     createTicketsFromMail: z.boolean().optional()
   }).optional(),
   companyBrandingConfig: z.object({
-    logoDataUrl: z.string().max(1024 * 1024).optional(),
+    // Verweis auf ein hochgeladenes Logo (file_uploads, purpose company_logo) statt eines Base64-Texts.
+    logoUploadId: z.string().uuid().optional(),
     supportEmail: z.string().trim().max(255).optional(),
     phone: z.string().trim().max(80).optional(),
     address: z.string().max(1000).optional(),
@@ -332,6 +334,7 @@ export function registerSettingsRoutes(app: FastifyInstance, deps: SettingsRoute
         if (forbidden || !changedKeys.length) return reply.code(403).send({ error: 'forbidden', field: forbidden });
       }
       const updates: Record<string, unknown> = { updated_at: mysqlTimestamp() };
+      let replacedLogoId: string | null = null;
 
       if (typeof body.companyName === 'string') updates.company_name = body.companyName.trim().slice(0, 255);
       if (typeof body.portalName === 'string') updates.portal_name = body.portalName.trim().slice(0, 255);
@@ -375,11 +378,25 @@ export function registerSettingsRoutes(app: FastifyInstance, deps: SettingsRoute
         const existing = await app.db.selectFrom('app_settings').select(['config_json', 'mail_secrets_enc']).where('id', '=', 1).executeTakeFirstOrThrow();
         const previousConfig = existing.config_json ? JSON.parse(existing.config_json) : {};
         const merged = mergeSettingsConfig(previousConfig, parsed.data);
+        // Firmenlogo: nur ein fertig gepruefter Logo-Upload darf eingetragen werden; das bisherige
+        // wird nach dem Speichern geloescht.
+        if (parsed.data.companyBrandingConfig) {
+          const previousLogo = logoUploadIdFromConfig(previousConfig);
+          const nextLogo = logoUploadIdFromConfig(merged);
+          if (nextLogo && nextLogo !== previousLogo && !(await app.db.selectFrom('file_uploads').select('id').where('id', '=', nextLogo)
+            .where('purpose', '=', COMPANY_LOGO_PURPOSE).where('completed', '=', true).executeTakeFirst())) {
+            return reply.code(400).send({ error: 'invalid_company_logo' });
+          }
+          if (previousLogo && previousLogo !== nextLogo) replacedLogoId = previousLogo;
+        }
         // Die Spalte ticket_number fasst 32 Zeichen: jede Vorlage mit einer realistisch langen
         // Nummer und jeder Kategorie durchrechnen, bevor gespeichert wird.
         if (parsed.data.ticketNumberFormat || parsed.data.ticketNumberCategoryFormats || parsed.data.ticketNumberCategoryCodes) {
           const categories = (await app.db.selectFrom('categories').select('name').where('archived', '=', false).execute()).map(row => row.name);
-          const sample = Number('9'.repeat(Math.max(6, Number(merged.ticketNumberFormat?.padding) || 5)));
+          // Groesste Nummer mit der eingestellten Stellenzahl (6..12, wie buildTicketNumber) -- rechnerisch
+          // statt per String-Wiederholung, damit ein gespeicherter Wert keine beliebig grosse Zeichenkette erzeugt.
+          const digits = Math.min(12, Math.max(6, Number(merged.ticketNumberFormat?.padding) || 5));
+          const sample = 10 ** digits - 1;
           const example = [null, ...categories].map(category => buildTicketNumber(sample, category, merged))
             .find(number => number.length > TICKET_NUMBER_MAX_LENGTH);
           if (example) return reply.code(400).send({ error: 'ticket_number_too_long', example, max: TICKET_NUMBER_MAX_LENGTH });
@@ -405,6 +422,7 @@ export function registerSettingsRoutes(app: FastifyInstance, deps: SettingsRoute
       }
 
       await app.db.updateTable('app_settings').set(updates).where('id', '=', 1).execute();
+      if (replacedLogoId) await app.db.deleteFrom('file_uploads').where('id', '=', replacedLogoId).where('purpose', '=', COMPANY_LOGO_PURPOSE).execute();
       await app.db.insertInto('global_audit_log').values({
         id: randomUUID(), actor_user_id: session.uid, actor_username: session.username,
         action: 'settings.updated', target_type: 'settings', target_id: '1', detail_json: JSON.stringify({ keys: changedKeys })

@@ -71,10 +71,10 @@ document.addEventListener('DOMContentLoaded', async () => {
         };
         q('#btn-login').addEventListener('click', handleLogin);
         q('#login-user').addEventListener('keydown', (e) => {
-            if (e.key === 'Enter') handleLogin();
+            if (e.key === 'Enter') { e.preventDefault(); handleLogin(); }
         });
         q('#login-pass').addEventListener('keydown', (e) => {
-            if (e.key === 'Enter') handleLogin();
+            if (e.key === 'Enter') { e.preventDefault(); handleLogin(); }
         });
     }
 
@@ -107,10 +107,10 @@ document.addEventListener('DOMContentLoaded', async () => {
         };
         q('#btn-request').onclick = handleRequest;
         q('#req-name').onkeydown = (e) => {
-            if (e.key === 'Enter') handleRequest();
+            if (e.key === 'Enter') { e.preventDefault(); handleRequest(); }
         };
         q('#req-email').onkeydown = (e) => {
-            if (e.key === 'Enter') handleRequest();
+            if (e.key === 'Enter') { e.preventDefault(); handleRequest(); }
         };
     }
 

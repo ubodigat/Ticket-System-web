@@ -54,6 +54,8 @@ const envSchema = z.object({
   OFFICE_PREVIEW_URL: z.string().url().optional(),
   // Zertifikatsart des Webzugangs (vom Installer gesetzt); nur zur Anzeige unter Domain & HTTPS.
   TLS_MODE: z.preprocess(value => value === 'internal' || value === 'acme' ? value : undefined, z.enum(['internal', 'acme']).optional()),
+  // Nur Anzeige: Betriebsart der Webseite (install.sh --web-mode); unbekannte Werte werden ignoriert.
+  WEB_MODE: z.preprocess(value => value === 'direct' || value === 'proxy' || value === 'tunnel' ? value : undefined, z.enum(['direct', 'proxy', 'tunnel']).optional()),
   WEBAUTHN_ORIGIN: z.preprocess(value => value === '' ? undefined : value, z.string().url().optional()),
   ONLYOFFICE_ENABLED: z.enum(['true', 'false']).default('false').transform(value => value === 'true'),
   ONLYOFFICE_JWT_SECRET: z.preprocess(value => value === '' ? undefined : value, z.string().min(32).optional()),

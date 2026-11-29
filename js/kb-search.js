@@ -52,6 +52,14 @@ const EDITOR_TOOLS = [
     ['blockquote', 'quote', 'quote'], ['pre', 'square-code', 'codeBlock'], ['insertHorizontalRule', 'minus', 'horizontalRule'], ['table', 'table', 'insertTable'], ['link', 'link', 'insertLink'], '|',
     ['removeFormat', 'remove-formatting', 'clearFormatting']
 ];
+// Kategorie-Chips eines Artikels (mehrere moeglich); max: weitere als "+n" zusammenfassen.
+const categoryChips = (list, max = 0) => {
+    if (!list?.length) return `<span class="kb-tile-nocat">${Utils.esc(Lang.t('kbNoCategory'))}</span>`;
+    const shown = max ? list.slice(0, max) : list;
+    const more = list.length - shown.length;
+    return shown.map(name => `<span class="t-category">${Utils.esc(name)}</span>`).join('')
+        + (more > 0 ? `<span class="t-category kb-cat-more" title="${Utils.esc(list.slice(max).join(', '))}">+${more}</span>` : '');
+};
 const relative = ms => {
     if (!ms) return '–';
     const days = Math.floor((Date.now() - ms) / 86400000);
@@ -118,8 +126,8 @@ export const KbSearch = {
         const renderCategoryNav = () => {
             if (!categoryNav) return;
             const active = el('category').value;
-            const count = name => articles.filter(a => name === '__none__' ? !a.category : a.category === name).length;
-            const names = [...new Set([...categories.map(c => c.name), ...articles.map(a => a.category).filter(Boolean)])]
+            const count = name => articles.filter(a => name === '__none__' ? !a.categories.length : a.categories.includes(name)).length;
+            const names = [...new Set([...categories.map(c => c.name), ...articles.flatMap(a => a.categories)])]
                 .sort((a, b) => (count(b) > 0) - (count(a) > 0) || a.localeCompare(b, Lang.current));
             const entry = (value, label, n, icon) => `<button type="button" class="kb-cat${active === value ? ' is-active' : ''}${n ? '' : ' is-empty'}" data-category="${Utils.esc(value)}">${Icon(icon, 15)}<span>${Utils.esc(label)}</span><span class="kb-cat-count">${n}</span></button>`;
             categoryNav.innerHTML = entry('', Lang.t('kbAllCategories'), articles.length, 'library')
@@ -134,7 +142,7 @@ export const KbSearch = {
             const latest = articles.reduce((max, a) => Math.max(max, time(a.updatedAt || a.createdAt)), 0);
             const stat = (icon, label, value) => `<div class="kb-stat">${Icon(icon, 16)}<div><dt>${Utils.esc(label)}</dt><dd>${Utils.esc(String(value))}</dd></div></div>`;
             stats.innerHTML = stat('book-open', Lang.t('kbStatArticles'), articles.length)
-                + stat('folder', Lang.t('kbStatCategories'), new Set(articles.map(a => a.category).filter(Boolean)).size)
+                + stat('folder', Lang.t('kbStatCategories'), new Set(articles.flatMap(a => a.categories)).size)
                 + stat('ticket', Lang.t('kbStatLinked'), linked)
                 + stat('sparkles', Lang.t('kbStatNew'), recent)
                 + stat('history', Lang.t('kbStatLatest'), latest ? relative(latest) : '–');
@@ -155,7 +163,7 @@ export const KbSearch = {
             // Bei einer Suche zuerst Treffer im Titel.
             const score = a => query.reduce((sum, word) => sum + (a.title.toLocaleLowerCase().includes(word) ? 2 : 0), 0);
             return articles.filter(a => (!query.length || query.every(word => a.searchText.includes(word)))
-                && (!category || (category === '__none__' ? !a.category : a.category === category))
+                && (!category || (category === '__none__' ? !a.categories.length : a.categories.includes(category)))
                 && (!creator || a.createdByUserId === creator)
                 && (!since || time(a.createdAt) >= since))
                 .sort((a, b) => (query.length ? score(b) - score(a) : 0) || (sorters[el('sort').value] || sorters.updated)(a, b));
@@ -178,7 +186,7 @@ export const KbSearch = {
                 <button type="button" class="kb-tile" data-id="${Utils.esc(a.id)}">
                     <span class="kb-tile-head">
                         <span class="kb-tile-icon">${Icon('lightbulb', 18)}</span>
-                        <span class="kb-tile-tags">${badges(a)}${a.category ? `<span class="t-category">${Utils.esc(a.category)}</span>` : `<span class="kb-tile-nocat">${Utils.esc(Lang.t('kbNoCategory'))}</span>`}</span>
+                        <span class="kb-tile-tags">${badges(a)}${categoryChips(a.categories, 2)}</span>
                     </span>
                     <strong class="kb-tile-title">${highlight(a.title, query)}</strong>
                     <span class="kb-tile-excerpt">${highlight(snippet(a.plain, query), query)}</span>
@@ -200,7 +208,7 @@ export const KbSearch = {
             categories = loadedCategories;
             articles = loadedArticles.map(a => {
                 const plain = plainText(a.body);
-                return { ...a, plain, searchText: `${a.title} ${plain} ${a.category || ''} ${a.createdByName || ''}`.toLocaleLowerCase() };
+                return { ...a, plain, searchText: `${a.title} ${plain} ${a.categories.join(' ')} ${a.createdByName || ''}`.toLocaleLowerCase() };
             });
             fillSelects();
             renderStats();
@@ -236,7 +244,7 @@ export const KbSearch = {
                 <div class="kb-article-view">
                     <article class="kb-article-main">
                         <div class="kb-article-meta-bar">
-                            <span id="kba-category-chip">${article.category ? `<span class="t-category">${Utils.esc(article.category)}</span>` : `<span class="kb-tile-nocat">${Utils.esc(Lang.t('kbNoCategory'))}</span>`}</span>
+                            <span id="kba-category-chip" class="kb-category-chips">${categoryChips(article.categories)}</span>
                             <span class="hint">${Icon('history', 13)} ${Utils.esc(Lang.format('kbUpdatedOn', { date: Utils.fmtDate(article.updatedAt || article.createdAt) }))}</span>
                             <span class="hint">${Icon('clock', 13)} ${Utils.esc(Lang.format('kbReadingTimeValue', { count: readingMinutes(plainText(article.body)) }))}</span>
                         </div>
@@ -254,7 +262,7 @@ export const KbSearch = {
                             <div><dt>${Icon('calendar-plus', 13)}${Utils.esc(Lang.t('kbCreatedAt'))}</dt><dd>${Utils.esc(Utils.fmtDate(article.createdAt))}</dd></div>
                             <div><dt>${Icon('history', 13)}${Utils.esc(Lang.t('kbUpdatedAt'))}</dt><dd>${Utils.esc(Utils.fmtDate(article.updatedAt || article.createdAt))}</dd></div>
                             <div><dt>${Icon('ticket', 13)}${Utils.esc(Lang.t('kbLinkedTickets'))}</dt><dd id="kba-ticket-count">${article.linkedTicketCount || 0}</dd></div>
-                            <div class="kb-info-category"><dt>${Icon('folder', 13)}${Utils.esc(Lang.t('kbFilterCategory'))}</dt><dd>${canEdit ? '<div id="kba-category"></div>' : Utils.esc(article.category || Lang.t('kbNoCategory'))}</dd></div>
+                            <div class="kb-info-category"><dt>${Icon('folder', 13)}${Utils.esc(Lang.t('kbCategories'))}</dt><dd>${canEdit ? '<div id="kba-category"></div>' : Utils.esc(article.categories.join(', ') || Lang.t('kbNoCategory'))}</dd></div>
                         </dl>
                     </section>
                     <section class="kb-article-section" id="kba-attachments-box" hidden>
@@ -319,15 +327,21 @@ export const KbSearch = {
                 modal.remove();
                 if (onChange) onChange();
             });
-            // Kategorie direkt hier aendern -- Auswahl mit Suche.
-            const names = [...new Set([...categories.map(c => c.name), ...(article.category ? [article.category] : [])])];
-            UI.createMultiSelect(modal.querySelector('#kba-category'), names.map(name => ({ value: name, label: name })), article.category || '', async value => {
-                if (!(await Store.updateKbArticle(article.id, { category: value || null }))) return UI.toast(Lang.t('saveFailed'));
-                article.category = value || null;
-                modal.querySelector('#kba-category-chip').innerHTML = article.category ? `<span class="t-category">${Utils.esc(article.category)}</span>` : `<span class="kb-tile-nocat">${Utils.esc(Lang.t('kbNoCategory'))}</span>`;
-                UI.toast(Lang.t('kbCategorySaved'));
-                if (onChange) onChange();
-            }, { single: true, emptyLabel: Lang.t('kbNoCategory') });
+            // Kategorien direkt hier aendern -- Mehrfachauswahl mit Suche; gespeichert wird kurz nach der
+            // letzten Aenderung, damit mehrere Klicks nicht je einen Speichervorgang ausloesen.
+            const names = [...new Set([...categories.map(c => c.name), ...article.categories])];
+            let saveTimer = null;
+            UI.createMultiSelect(modal.querySelector('#kba-category'), names.map(name => ({ value: name, label: name })), article.categories, values => {
+                clearTimeout(saveTimer);
+                saveTimer = setTimeout(async () => {
+                    if (!(await Store.updateKbArticle(article.id, { categories: values }))) return UI.toast(Lang.t('saveFailed'));
+                    article.categories = values;
+                    article.category = values[0] || null;
+                    modal.querySelector('#kba-category-chip').innerHTML = categoryChips(values);
+                    UI.toast(Lang.t('kbCategorySaved'));
+                    if (onChange) onChange();
+                }, 700);
+            }, { emptyLabel: Lang.t('kbNoCategory') });
         }
         const renderAttachments = async () => {
             const attachments = await Store.getKbArticleAttachments(article.id);
@@ -435,14 +449,14 @@ export const KbSearch = {
         const render = () => {
             const term = modal.querySelector('#kbm-q').value.trim().toLocaleLowerCase();
             const category = modal.querySelector('#kbm-category').value;
-            const hits = articles.filter(a => (!category || a.category === category)
-                && (!term || `${a.title} ${a.category || ''} ${plainText(a.body)}`.toLocaleLowerCase().includes(term))).slice(0, 100);
+            const hits = articles.filter(a => (!category || a.categories.includes(category))
+                && (!term || `${a.title} ${a.categories.join(' ')} ${plainText(a.body)}`.toLocaleLowerCase().includes(term))).slice(0, 100);
             const list = modal.querySelector('#kbm-list');
             list.innerHTML = hits.length ? hits.map(a => {
                 const isLinked = linked.has(a.id);
                 return `<label class="check-row kb-article-pick${isLinked ? ' is-linked' : ''}">
                     <input type="checkbox" value="${Utils.esc(a.id)}"${isLinked ? ' checked disabled' : chosen.has(a.id) ? ' checked' : ''}>
-                    <span class="check-text"><strong>${Utils.esc(a.title)}</strong><span>${Utils.esc(a.category || Lang.t('kbNoCategory'))}${isLinked ? ` · ${Utils.esc(Lang.t('kbPickAlreadyLinked'))}` : ''}</span></span>
+                    <span class="check-text"><strong>${Utils.esc(a.title)}</strong><span>${Utils.esc(a.categories.join(', ') || Lang.t('kbNoCategory'))}${isLinked ? ` · ${Utils.esc(Lang.t('kbPickAlreadyLinked'))}` : ''}</span></span>
                 </label>`;
             }).join('') : `<div class="empty-state compact">${Utils.esc(Lang.t('kbPickNone'))}</div>`;
             list.querySelectorAll('input[type="checkbox"]:not(:disabled)').forEach(box => box.onchange = () => {
@@ -475,7 +489,11 @@ export const KbSearch = {
     // Tickets, sourceTicketId ordnet den Artikel diesem Ticket nach dem Speichern zu).
     openEditor: async ({ article = null, categories = null, onSaved = null, draft = null, sourceTicketId = null } = {}) => {
         const allCategories = categories || await Store.getKbCategories();
-        const initialCategory = article ? article.category : draft?.category || null;
+        // Bei einem Entwurf (z. B. aus einem Ticket) nur Kategorien uebernehmen, die es noch gibt.
+        const known = new Set(allCategories.map(c => c.name));
+        const initialCategories = article ? article.categories || []
+            : (draft?.categories || (draft?.category ? [draft.category] : [])).filter(name => known.has(name));
+        let selectedCategories = [...initialCategories];
         const files = [];
         const modal = AdminBoard.openDialog({
             id: 'kb-editor-modal',
@@ -486,8 +504,9 @@ export const KbSearch = {
                 <div class="kb-editor-form">
                     ${draft ? `<p class="hint">${Utils.esc(Lang.t('kbDraftFromTicketHint'))}</p>` : ''}
                     <div class="field"><label for="kbe-title">${Lang.t('titleLabel')}</label><input id="kbe-title" type="text" maxlength="500" value="${Utils.esc(article?.title || draft?.title || '')}"></div>
-                    <div class="field"><label for="kbe-category">${Utils.esc(Lang.t('kbFilterCategory'))}</label>
-                        <select id="kbe-category">${option('', Lang.t('kbNoCategory'), !initialCategory)}${allCategories.map(c => option(c.name, c.name, c.name === initialCategory)).join('')}</select></div>
+                    <div class="field"><label id="kbe-category-label">${Utils.esc(Lang.t('kbCategories'))}</label>
+                        <div id="kbe-category" aria-labelledby="kbe-category-label"></div>
+                        <p class="hint">${Utils.esc(Lang.t('kbCategoriesHint'))}</p></div>
                     <div class="field">
                         <label for="kbe-body">${Lang.t('content')}</label>
                         <div class="note-toolbar kb-editor-toolbar" role="toolbar" aria-label="${Utils.esc(Lang.t('formattingToggle'))}">
@@ -510,12 +529,12 @@ export const KbSearch = {
                 const bodyEl = m.querySelector('#kbe-body');
                 if (!title || !bodyEl.textContent.trim()) return UI.toast(Lang.t('enterTitleAndContent'));
                 const body = Utils.sanitizeRichHtml(bodyEl.innerHTML);
-                const category = m.querySelector('#kbe-category').value || null;
+                const categories = [...selectedCategories];
                 let articleId = article?.id || null;
                 if (article) {
-                    if (!(await Store.updateKbArticle(article.id, { title, content: body, category }))) return UI.toast(Lang.t('saveFailed'));
+                    if (!(await Store.updateKbArticle(article.id, { title, content: body, categories }))) return UI.toast(Lang.t('saveFailed'));
                 } else {
-                    articleId = await Store.createKbArticle(title, body, sourceTicketId || undefined, category);
+                    articleId = await Store.createKbArticle(title, body, sourceTicketId || undefined, categories);
                     if (!articleId) return UI.toast(Lang.t('saveFailed'));
                     if (sourceTicketId) await Store.linkKbArticle(sourceTicketId, articleId);
                 }
@@ -527,6 +546,9 @@ export const KbSearch = {
                 if (onSaved) await onSaved();
             }
         });
+        const categoryNames = [...new Set([...allCategories.map(c => c.name), ...initialCategories])];
+        UI.createMultiSelect(modal.querySelector('#kbe-category'), categoryNames.map(name => ({ value: name, label: name })), initialCategories,
+            values => { selectedCategories = values; }, { emptyLabel: Lang.t('kbNoCategory') });
         const bodyInput = modal.querySelector('#kbe-body');
         // Klicks auf die Werkzeugleiste duerfen die Auswahl im Editor nicht aufheben.
         modal.querySelectorAll('.note-toolbar button').forEach(btn => { btn.onmousedown = e => e.preventDefault(); });

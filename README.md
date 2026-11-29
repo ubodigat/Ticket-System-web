@@ -14,7 +14,7 @@ für den optionalen Virenscanner zusätzlich 1-2 GB, für die Office-Oberfläche
 `--enable-office-viewer` aktiviert (Anleitung unten).
 
 ```bash
-bash -c 'set -euo pipefail; if ! command -v curl >/dev/null; then apt-get update && apt-get install -y curl ca-certificates; fi; f=$(mktemp); trap "rm -f \"$f\"" EXIT; curl -fsSL https://raw.githubusercontent.com/ubodigat/Ticket-System-web/main/install.sh -o "$f"; printf "%s  %s\n" "5573104fe45338fde8d01fdcc54367bf3368e5b3e663bb7526a7171babdef823" "$f" | sha256sum -c -; INSTALL_MANIFEST_SHA256=4a067f1d506b5fe8512a3b87bc525d523fd83d7f70455711d9de64a4e9b2b949 bash "$f"'
+bash -c 'set -euo pipefail; if ! command -v curl >/dev/null; then apt-get update && apt-get install -y curl ca-certificates; fi; f=$(mktemp); trap "rm -f \"$f\"" EXIT; curl -fsSL https://raw.githubusercontent.com/ubodigat/Ticket-System-web/main/install.sh -o "$f"; printf "%s  %s\n" "5f28fb543ce01bf06468963356af7495830ebfbf36011e35d71a7e02758a5096" "$f" | sha256sum -c -; INSTALL_MANIFEST_SHA256=afb678d0700f49e4ddc7ab770ccc18cc4b4cf1e18535789fc40508355c3f4275 bash "$f"'
 ```
 
 Der Befehl prüft das Installationsskript **vor seiner Ausführung** und anschließend die
@@ -58,7 +58,7 @@ Für eine nur intern erreichbare Domain den folgenden Abschnitt verwenden.
 Beispielwerte im Befehl ersetzen:
 
 ```bash
-bash -c 'set -euo pipefail; if ! command -v curl >/dev/null; then apt-get update && apt-get install -y curl ca-certificates; fi; f=$(mktemp); trap "rm -f \"$f\"" EXIT; curl -fsSL https://raw.githubusercontent.com/ubodigat/Ticket-System-web/main/install.sh -o "$f"; printf "%s  %s\n" "5573104fe45338fde8d01fdcc54367bf3368e5b3e663bb7526a7171babdef823" "$f" | sha256sum -c -; INSTALL_MANIFEST_SHA256=4a067f1d506b5fe8512a3b87bc525d523fd83d7f70455711d9de64a4e9b2b949 bash "$f" --domain=support.example.com --acme-email=admin@example.com'
+bash -c 'set -euo pipefail; if ! command -v curl >/dev/null; then apt-get update && apt-get install -y curl ca-certificates; fi; f=$(mktemp); trap "rm -f \"$f\"" EXIT; curl -fsSL https://raw.githubusercontent.com/ubodigat/Ticket-System-web/main/install.sh -o "$f"; printf "%s  %s\n" "5f28fb543ce01bf06468963356af7495830ebfbf36011e35d71a7e02758a5096" "$f" | sha256sum -c -; INSTALL_MANIFEST_SHA256=afb678d0700f49e4ddc7ab770ccc18cc4b4cf1e18535789fc40508355c3f4275 bash "$f" --domain=support.example.com --acme-email=admin@example.com'
 ```
 
 ### Mit interner Domain (nur im eigenen Netz erreichbar)
@@ -71,7 +71,7 @@ Voraussetzung: Im internen DNS zeigt ein Eintrag (A/AAAA) für die gewünschte D
 IP-Adresse des Servers. Die Beispieldomain im Befehl ersetzen:
 
 ```bash
-bash -c 'set -euo pipefail; if ! command -v curl >/dev/null; then apt-get update && apt-get install -y curl ca-certificates; fi; f=$(mktemp); trap "rm -f \"$f\"" EXIT; curl -fsSL https://raw.githubusercontent.com/ubodigat/Ticket-System-web/main/install.sh -o "$f"; printf "%s  %s\n" "5573104fe45338fde8d01fdcc54367bf3368e5b3e663bb7526a7171babdef823" "$f" | sha256sum -c -; INSTALL_MANIFEST_SHA256=4a067f1d506b5fe8512a3b87bc525d523fd83d7f70455711d9de64a4e9b2b949 bash "$f" --domain=support.example.com --tls=internal'
+bash -c 'set -euo pipefail; if ! command -v curl >/dev/null; then apt-get update && apt-get install -y curl ca-certificates; fi; f=$(mktemp); trap "rm -f \"$f\"" EXIT; curl -fsSL https://raw.githubusercontent.com/ubodigat/Ticket-System-web/main/install.sh -o "$f"; printf "%s  %s\n" "5f28fb543ce01bf06468963356af7495830ebfbf36011e35d71a7e02758a5096" "$f" | sha256sum -c -; INSTALL_MANIFEST_SHA256=afb678d0700f49e4ddc7ab770ccc18cc4b4cf1e18535789fc40508355c3f4275 bash "$f" --domain=support.example.com --tls=internal'
 ```
 
 Der Installer installiert die benötigten Pakete und Docker, lädt den geprüften Projektstand,
@@ -86,9 +86,39 @@ als vertrauenswürdige Stammzertifizierungsstelle importieren. Private CA-Schlü
 auf dem Server. Es wird nichts automatisch auf den Endgeräten installiert.
 
 Domain später einrichten oder ändern, auch zusammen mit der Office-Oberfläche: In den
-Systemeinstellungen unter **Domain & HTTPS** die gewünschte Domain und Erreichbarkeit angeben;
-daraus entsteht eine Schritt-für-Schritt-Anleitung (DNS, Ports, Zertifikat) mit dem passenden
-Befehl, der als root auf dem Server ausgeführt wird.
+Systemeinstellungen unter **Domain & HTTPS** die gewünschte Domain, die Anbindung und die
+Erreichbarkeit angeben; daraus entsteht eine Schritt-für-Schritt-Anleitung (DNS, Proxy bzw.
+Tunnel, Ports, Zertifikat) mit dem passenden Befehl, der als root auf dem Server ausgeführt wird.
+
+### Hinter einem Reverse Proxy oder über einen Zero-Trust-Tunnel
+
+Statt das Zertifikat selbst zu holen, kann das Ticketsystem auch hinter einem vorhandenen
+Reverse Proxy (z. B. Nginx, Nginx Proxy Manager, Traefik, HAProxy) oder über einen
+Cloudflare-Zero-Trust-Tunnel betrieben werden. Die Optionen lassen sich bei der Erstinstallation
+an den geprüften Befehl oben anhängen oder später im Installationsverzeichnis ausführen:
+
+```bash
+cd /opt/ticket-system
+# Reverse Proxy mit der Adresse 192.0.2.10; er leitet https://support.example.com an http://<dieser Server>:8080 weiter
+bash install.sh --web-only --domain=support.example.com --web-mode=proxy --trusted-proxy=192.0.2.10 --http-port=8080
+# Zero-Trust-Tunnel; der Tunnel-Token wird verdeckt abgefragt
+bash install.sh --web-only --domain=support.example.com --web-mode=tunnel
+```
+
+- **Reverse Proxy:** Der Proxy beendet HTTPS und spricht per HTTP mit diesem Server. Caddy
+  nimmt dann nur noch Verbindungen von der mit `--trusted-proxy` angegebenen Adresse an (eine
+  IPv4-Adresse oder ein Netz von /16 bis /32; `local`, wenn der Proxy direkt auf dem Server läuft)
+  und trennt alle anderen. Nur diesem Proxy wird die Client-Adresse aus `X-Forwarded-For`
+  geglaubt. Der Proxy muss den Host-Header unverändert weitergeben, WebSockets erlauben und darf
+  Anfragen nicht zusätzlich in der Größe begrenzen.
+- **Zero-Trust-Tunnel:** Im Cloudflare-Dashboard unter *Zero Trust › Networks › Tunnels* einen
+  Tunnel anlegen, nur dessen Token kopieren und unter *Public Hostnames* die Domain (und ggf. die
+  Office-Subdomain) auf `HTTP` mit der URL `caddy:80` leiten. Der Installer startet `cloudflared`
+  abgesichert im Container. Der Server braucht keine eingehenden Ports; Caddy lauscht danach nur
+  noch lokal. Den Token nie in die Befehlszeile schreiben: Er wird verdeckt abgefragt oder mit
+  `--tunnel-token-file=/pfad/zur/datei` aus einer nur für root lesbaren Datei gelesen.
+
+Mit `--web-mode=direct --tls=…` geht es zurück zum direkten Betrieb.
 
 Die lokale Prüfung verwendet den eingestellten Hostnamen einschließlich SNI und prüft das
 Zertifikat, ohne `-k`. Client-DNS, externe Firewalls und der Vertrauensspeicher des Browsers
@@ -144,7 +174,7 @@ Bei der Erstinstallation diesen verifizierten Befehl verwenden und `--domain=…
 hinter `--enable-office-viewer` ergänzen:
 
 ```bash
-bash -c 'set -euo pipefail; if ! command -v curl >/dev/null; then apt-get update && apt-get install -y curl ca-certificates; fi; f=$(mktemp); trap "rm -f \"$f\"" EXIT; curl -fsSL https://raw.githubusercontent.com/ubodigat/Ticket-System-web/main/install.sh -o "$f"; printf "%s  %s\n" "5573104fe45338fde8d01fdcc54367bf3368e5b3e663bb7526a7171babdef823" "$f" | sha256sum -c -; INSTALL_MANIFEST_SHA256=4a067f1d506b5fe8512a3b87bc525d523fd83d7f70455711d9de64a4e9b2b949 bash "$f" --enable-office-viewer'
+bash -c 'set -euo pipefail; if ! command -v curl >/dev/null; then apt-get update && apt-get install -y curl ca-certificates; fi; f=$(mktemp); trap "rm -f \"$f\"" EXIT; curl -fsSL https://raw.githubusercontent.com/ubodigat/Ticket-System-web/main/install.sh -o "$f"; printf "%s  %s\n" "5f28fb543ce01bf06468963356af7495830ebfbf36011e35d71a7e02758a5096" "$f" | sha256sum -c -; INSTALL_MANIFEST_SHA256=afb678d0700f49e4ddc7ab770ccc18cc4b4cf1e18535789fc40508355c3f4275 bash "$f" --enable-office-viewer'
 ```
 
 Bei einem bereits aktualisierten Checkout auf dem Server:

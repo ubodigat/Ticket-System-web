@@ -1051,7 +1051,7 @@ export const AdminBoard = {
         const visibleLogs = await AdminBoard.getFilteredGlobalLogs();
         const settings = await Store.getSettings();
         const company = settings.companyConfig || {};
-        const companyLogo = company.logoUrl || settings.companyBrandingConfig?.logoDataUrl || '';
+        const companyLogo = AdminBoard.companyLogoUrl(settings);
         const actor = await Store.currentUser();
         const rows = visibleLogs.map(l => `
             <tr>
@@ -1712,7 +1712,7 @@ export const AdminBoard = {
         modal.querySelector('#gm-print').onclick = async () => {
             const settings = await Store.getSettings();
             const company = settings.companyConfig || {};
-            const companyLogo = company.logoUrl || settings.companyBrandingConfig?.logoDataUrl || '';
+            const companyLogo = AdminBoard.companyLogoUrl(settings);
             const actor = await Store.currentUser();
             const users = await Store.getUsers();
             // Gruppe mit vollem Pfad ("IT › Netzwerk") und ihren Untergruppen jeweils als eigener Abschnitt.
@@ -2542,12 +2542,33 @@ export const AdminBoard = {
         return firstIssue;
     },
 
+    // Firmenlogo: verschluesselter Upload, ausgeliefert ueber /api/v2/branding/logo (siehe server domain/companyLogo.ts).
+    COMPANY_LOGO_TYPES: ['image/png', 'image/jpeg'],
+    COMPANY_LOGO_MAX_BYTES: 200 * 1024 * 1024,
+    companyLogoUrl: (settings) => {
+        const id = settings?.companyBrandingConfig?.logoUploadId;
+        return typeof id === 'string' && /^[0-9a-f-]{36}$/i.test(id) ? `/api/v2/branding/logo?v=${encodeURIComponent(id)}` : '';
+    },
+    // Merkt sich das (noch nicht gespeicherte) Logo der Unternehmenseinstellungen und zeigt die Vorschau.
+    setCompanyLogo: (id, objectUrl = null, hint = '') => {
+        const previous = AdminBoard.companyLogoState;
+        if (previous?.objectUrl && previous.objectUrl !== objectUrl) URL.revokeObjectURL(previous.objectUrl);
+        AdminBoard.companyLogoState = { id: id || null, objectUrl };
+        const preview = q('#sys-company-logo-preview');
+        if (!preview) return;
+        const src = objectUrl || AdminBoard.companyLogoUrl({ companyBrandingConfig: { logoUploadId: id } });
+        preview.innerHTML = src ? `<img src="${Utils.esc(src)}" alt="${Utils.esc(Lang.t('companyLogo'))}">` : `<span>${Utils.esc(Lang.t('companyLogoNone'))}</span>`;
+        q('#sys-company-logo-remove').hidden = !id;
+        q('#sys-company-logo-hint').textContent = hint || Lang.t('companyLogoHint');
+    },
+
     // Verstaendliche Meldung zu einer abgelehnten Speicherung der Systemeinstellungen.
     settingsSaveErrorMessage: (raw) => {
         let error = {};
         try { error = JSON.parse(raw || '{}'); } catch { error = {}; }
         if (error.error === 'ticket_number_too_long') return Lang.format('ticketNumberTooLong', { example: error.example || '', max: error.max || 32 });
         if (error.error === 'padding_too_low') return Lang.format('ticketPaddingTooLow', { min: error.minRequired || '' });
+        if (error.error === 'invalid_company_logo') return Lang.t('companyLogoInvalid');
         if (error.details?.fieldErrors?.outlookConfig) return Lang.t('outlookExternalDomainsInvalid');
         const fields = error.details?.fieldErrors || {};
         const ticketField = ['ticketNumberFormat', 'ticketNumberCategoryFormats', 'ticketNumberCategoryCodes'].find(key => fields[key]);
@@ -2569,6 +2590,8 @@ export const AdminBoard = {
     DOMAIN_HOST_RE: /^(?=.{1,253}$)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$/,
     DOMAIN_EMAIL_RE: /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,63}$/,
     DOMAIN_DIR_RE: /^\/[A-Za-z0-9._/-]*$/,
+    // Eine IPv4-Adresse oder ein Netz von /16 bis /32 (wie install.sh valid_proxy_cidr), nicht 0.x/127.x.
+    DOMAIN_PROXY_RE: /^(?!0\.|127\.|255\.)(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}(\/(1[6-9]|2\d|3[0-2]))?$/,
     renderDomainGuide: async () => {
         const area = q('#sys-domain-status');
         if (!area) return;
@@ -2579,11 +2602,15 @@ export const AdminBoard = {
         const parse = value => { try { return value ? new URL(value) : null; } catch { return null; } };
         const current = parse(inst.publicUrl);
         const office = parse(inst.officeUrl);
-        AdminBoard.domainState = { officeActive: !!office, port: current?.port || '' };
+        const webMode = ['direct', 'proxy', 'tunnel'].includes(inst.webMode) ? inst.webMode : 'direct';
+        AdminBoard.domainState = { officeActive: !!office, port: webMode === 'direct' ? current?.port || '' : '' };
         const row = (labelKey, value) => `<div class="sys-info-row"><dt>${Utils.esc(Lang.t(labelKey))}</dt><dd>${Utils.esc(value || '–')}</dd></div>`;
+        const certificate = webMode === 'proxy' ? 'domainCertProxy' : webMode === 'tunnel' ? 'domainCertTunnel'
+            : inst.tlsMode === 'acme' ? 'domainCertPublic' : inst.tlsMode === 'internal' ? 'domainCertInternal' : 'domainCertUnknown';
         area.innerHTML = info ? `<dl class="sys-info-list">
                 ${row('sysInfoPublicUrl', inst.publicUrl)}
-                ${row('domainCertificate', Lang.t(inst.tlsMode === 'acme' ? 'domainCertPublic' : inst.tlsMode === 'internal' ? 'domainCertInternal' : 'domainCertUnknown'))}
+                ${row('domainMode', Lang.t(webMode === 'proxy' ? 'domainModeProxy' : webMode === 'tunnel' ? 'domainModeTunnel' : 'domainModeDirect'))}
+                ${row('domainCertificate', Lang.t(certificate))}
                 ${row('domainOffice', office ? inst.officeUrl : Lang.t('sysInfoInactive'))}
             </dl>` : `<div class="callout callout-danger">${Utils.esc(Lang.t('sysInfoLoadFailed'))}</div>`;
         const form = q('#sys-domain-form');
@@ -2591,6 +2618,7 @@ export const AdminBoard = {
             form.dataset.bound = '1';
             // Vorbelegung aus dem aktuellen Stand; eine IP-Adresse ist keine Domain und bleibt leer.
             if (current && !/^[0-9.]+$/.test(current.hostname) && !current.hostname.includes(':')) q('#sys-domain-name').value = current.hostname;
+            q(`#sys-domain-mode-${webMode}`).checked = true;
             q(inst.tlsMode === 'acme' ? '#sys-domain-public' : '#sys-domain-internal').checked = true;
             q('#sys-domain-office-host').value = office?.hostname || '';
             form.addEventListener('input', AdminBoard.updateDomainGuide);
@@ -2607,19 +2635,35 @@ export const AdminBoard = {
         const out = q('#sys-domain-guide');
         if (!out) return;
         const state = AdminBoard.domainState || { officeActive: false, port: '' };
+        const mode = q('input[name="sys-domain-mode"]:checked')?.value || 'direct';
+        const direct = mode === 'direct';
         const domain = q('#sys-domain-name').value.trim().toLowerCase().replace(/\.$/, '');
-        const isPublic = q('#sys-domain-public').checked;
+        const isPublic = direct && q('#sys-domain-public').checked;
         const email = q('#sys-domain-email').value.trim();
         const office = q('#sys-domain-office').checked;
         const officeInput = q('#sys-domain-office-host');
         const officeHost = officeInput.value.trim().toLowerCase().replace(/\.$/, '') || (domain ? `office.${domain}` : '');
         const dir = q('#sys-domain-dir').value.trim() || '/opt/ticket-system';
+        const proxyLocal = q('#sys-domain-proxy-local').checked;
+        const proxyInput = q('#sys-domain-proxy-ip');
+        const proxyIp = proxyInput.value.trim();
+        // Laeuft der Proxy auf demselben Server, belegt er dort meist schon 80/443 -- dann 8080 vorschlagen.
+        const portInput = q('#sys-domain-http-port');
+        const defaultPort = mode === 'proxy' && proxyLocal ? 8080 : 80;
+        portInput.placeholder = String(defaultPort);
+        const httpPort = portInput.value.trim() ? Number(portInput.value) : defaultPort;
+        q('#sys-domain-reach-field').hidden = !direct;
         q('#sys-domain-email-field').hidden = !isPublic;
+        q('#sys-domain-proxy-field').hidden = mode !== 'proxy';
+        q('#sys-domain-port-field').hidden = mode !== 'proxy';
+        proxyInput.disabled = proxyLocal;
         q('#sys-domain-office-field').hidden = !office;
         officeInput.placeholder = domain ? `office.${domain}` : 'office.support.example.com';
         const errors = [];
         if (!AdminBoard.DOMAIN_HOST_RE.test(domain) || /^[0-9.]+$/.test(domain)) errors.push('domainErrDomain');
         if (isPublic && !AdminBoard.DOMAIN_EMAIL_RE.test(email)) errors.push('domainErrEmail');
+        if (mode === 'proxy' && !proxyLocal && !AdminBoard.DOMAIN_PROXY_RE.test(proxyIp)) errors.push('domainErrProxy');
+        if (mode === 'proxy' && !(Number.isInteger(httpPort) && httpPort >= 1 && httpPort <= 65535)) errors.push('domainErrPort');
         if (office && (!AdminBoard.DOMAIN_HOST_RE.test(officeHost) || officeHost === domain)) errors.push('domainErrOffice');
         if (!AdminBoard.DOMAIN_DIR_RE.test(dir)) errors.push('domainErrDir');
         if (errors.length) {
@@ -2629,23 +2673,49 @@ export const AdminBoard = {
         // Ohne Office genuegt --web-only (nur Webkonfiguration, mit Ruecksicherung bei Fehlern). Ist Office
         // aktiv oder gewuenscht, muss der volle Lauf die Office-Subdomain mit umstellen.
         const webOnly = !office && !state.officeActive;
-        const args = [webOnly ? '--web-only' : '', `--domain=${domain}`, `--tls=${isPublic ? 'acme' : 'internal'}`,
-            isPublic ? `--acme-email=${email}` : '', office ? '--enable-office-viewer' : '', office ? `--office-domain=${officeHost}` : ''].filter(Boolean);
-        const url = `https://${domain}${state.port ? `:${state.port}` : ''}`;
-        const p = key => `<p>${Utils.esc(Lang.t(key))}</p>`;
-        const list = keys => `<ul class="domain-guide-list">${keys.map(key => `<li>${Utils.esc(Lang.format(key, { url, callback: `${url}/api/v2/outlook/callback` }))}</li>`).join('')}</ul>`;
+        const modeArgs = direct ? [`--tls=${isPublic ? 'acme' : 'internal'}`, isPublic ? `--acme-email=${email}` : '']
+            : mode === 'proxy' ? ['--web-mode=proxy', `--trusted-proxy=${proxyLocal ? 'local' : proxyIp}`, httpPort !== 80 ? `--http-port=${httpPort}` : '']
+                : ['--web-mode=tunnel'];
+        const args = [webOnly ? '--web-only' : '', `--domain=${domain}`, ...modeArgs,
+            office ? '--enable-office-viewer' : '', office ? `--office-domain=${officeHost}` : ''].filter(Boolean);
+        const url = `https://${domain}${direct && state.port ? `:${state.port}` : ''}`;
+        const hosts = [domain, ...(office ? [officeHost] : [])];
+        const p = (key, params = {}) => `<p>${Utils.esc(Lang.format(key, params))}</p>`;
+        const list = (keys, params = {}) => `<ul class="domain-guide-list">${keys.map(key => `<li>${Utils.esc(Lang.format(key, { url, callback: `${url}/api/v2/outlook/callback`, ...params }))}</li>`).join('')}</ul>`;
         const code = text => `<div class="code-copy"><pre class="update-guide-code"><code>${Utils.esc(text)}</code></pre>${AdminBoard.copyButton()}</div>`;
         const step = (titleKey, body) => `<li><strong>${Utils.esc(Lang.t(titleKey))}</strong>${body}</li>`;
-        const dnsRows = [domain, ...(office ? [officeHost] : [])].map(host => `<tr><td><code>${Utils.esc(host)}</code></td><td>A / AAAA</td><td>${Utils.esc(Lang.t('domainServerIp'))}</td></tr>`).join('');
-        out.innerHTML = `<ol class="domain-guide-steps">
-            ${step('domainStepDns', p(isPublic ? 'domainDnsPublic' : 'domainDnsInternal') + `<table class="domain-dns-table"><thead><tr><th>${Utils.esc(Lang.t('domainDnsName'))}</th><th>${Utils.esc(Lang.t('domainDnsType'))}</th><th>${Utils.esc(Lang.t('domainDnsTarget'))}</th></tr></thead><tbody>${dnsRows}</tbody></table>`)}
-            ${step('domainStepPorts', p(isPublic ? 'domainPortsPublic' : 'domainPortsInternal'))}
-            ${step('domainStepCommand', p(webOnly ? 'domainCommandWebOnly' : 'domainCommandFull') + code(`cd ${dir}\nbash install.sh ${args.join(' ')}`))}
-            ${isPublic ? '' : step('domainStepCa', p('domainCaIntro') + code(`openssl x509 -in ${dir}/ops/tls/caddy-root.crt -noout -fingerprint -sha256`)
-                + list(['domainCaWindows', 'domainCaMac', 'domainCaLinux', 'domainCaFirefox', 'domainCaMobile']))}
-            ${office ? step('domainStepOffice', p('domainOfficeHint')) : ''}
-            ${step('domainStepAfter', list(['domainAfterOpen', 'domainAfterPasskeys', 'domainAfterOutlook']))}
-        </ol>`;
+        const dnsTable = targetKey => `<table class="domain-dns-table"><thead><tr><th>${Utils.esc(Lang.t('domainDnsName'))}</th><th>${Utils.esc(Lang.t('domainDnsType'))}</th><th>${Utils.esc(Lang.t('domainDnsTarget'))}</th></tr></thead><tbody>${hosts.map(host => `<tr><td><code>${Utils.esc(host)}</code></td><td>A / AAAA</td><td>${Utils.esc(Lang.t(targetKey))}</td></tr>`).join('')}</tbody></table>`;
+        const command = step('domainStepCommand', p(webOnly ? 'domainCommandWebOnly' : 'domainCommandFull') + code(`cd ${dir}\nbash install.sh ${args.join(' ')}`)
+            + (mode === 'tunnel' ? p('domainTunnelTokenPrompt') : ''));
+        const officeStep = office ? step('domainStepOffice', p(direct ? 'domainOfficeHint' : 'domainOfficeHintUpstream')) : '';
+        const after = step('domainStepAfter', list(['domainAfterOpen', 'domainAfterPasskeys', 'domainAfterOutlook']));
+        let steps;
+        if (mode === 'proxy') {
+            const upstream = `http://${proxyLocal ? '127.0.0.1' : Lang.t('domainServerIpPlaceholder')}:${httpPort}`;
+            const nginx = hosts.map(host => `server {\n    listen 443 ssl;\n    http2 on;\n    server_name ${host};\n    # ssl_certificate / ssl_certificate_key: Zertifikat des Proxys\n    client_max_body_size 0;\n\n    location / {\n        proxy_pass ${upstream};\n        proxy_http_version 1.1;\n        proxy_set_header Host $host;\n        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;\n        proxy_set_header X-Forwarded-Proto https;\n        proxy_set_header Upgrade $http_upgrade;\n        proxy_set_header Connection "upgrade";\n        proxy_read_timeout 300s;\n        proxy_send_timeout 300s;\n    }\n}`).join('\n\n');
+            steps = [
+                step('domainStepDns', p('domainDnsProxy') + dnsTable('domainProxyIpTarget')),
+                step('domainStepProxy', p('domainProxyIntro', { upstream }) + list(['domainProxyHost', 'domainProxyForwarded', 'domainProxyWebsocket', 'domainProxyBody', 'domainProxyTls']) + p('domainProxyNginx') + code(nginx) + p('domainProxyNpm')),
+                step('domainStepPorts', p(proxyLocal ? 'domainPortsProxyLocal' : 'domainPortsProxy', { port: httpPort, proxy: proxyIp || '127.0.0.1' })),
+                command, officeStep, after];
+        } else if (mode === 'tunnel') {
+            const routes = hosts.map(host => `${host}  ->  HTTP  caddy:80`).join('\n');
+            steps = [
+                step('domainStepTunnelCreate', list(['domainTunnelZone', 'domainTunnelCreate', 'domainTunnelToken'])),
+                step('domainStepTunnelRoutes', p('domainTunnelRoutes') + code(routes) + p('domainTunnelDns')),
+                command,
+                step('domainStepTunnelAccess', list(['domainTunnelNoPorts', 'domainTunnelAccess', 'domainTunnelLimits'])),
+                officeStep, after];
+        } else {
+            steps = [
+                step('domainStepDns', p(isPublic ? 'domainDnsPublic' : 'domainDnsInternal') + dnsTable('domainServerIp')),
+                step('domainStepPorts', p(isPublic ? 'domainPortsPublic' : 'domainPortsInternal')),
+                command,
+                isPublic ? '' : step('domainStepCa', p('domainCaIntro') + code(`openssl x509 -in ${dir}/ops/tls/caddy-root.crt -noout -fingerprint -sha256`)
+                    + list(['domainCaWindows', 'domainCaMac', 'domainCaLinux', 'domainCaFirefox', 'domainCaMobile'])),
+                officeStep, after];
+        }
+        out.innerHTML = `<ol class="domain-guide-steps">${steps.filter(Boolean).join('')}</ol>`;
         if (window.lucide) lucide.createIcons();
     },
 
@@ -3287,7 +3357,22 @@ export const AdminBoard = {
                                     <label for="sys-domain-dir">${Lang.t('domainInstallDir')}</label>
                                     <input id="sys-domain-dir" type="text" autocomplete="off" spellcheck="false" value="/opt/ticket-system">
                                 </div>
-                                <div class="field field-wide" role="radiogroup" aria-labelledby="sys-domain-reach-label">
+                                <div class="field field-wide" role="radiogroup" aria-labelledby="sys-domain-mode-label">
+                                    <label id="sys-domain-mode-label">${Lang.t('domainMode')}</label>
+                                    <label class="check-row"><input type="radio" name="sys-domain-mode" id="sys-domain-mode-direct" value="direct" checked><span class="check-text"><strong>${Lang.t('domainModeDirect')}</strong><span>${Lang.t('domainModeDirectHint')}</span></span></label>
+                                    <label class="check-row"><input type="radio" name="sys-domain-mode" id="sys-domain-mode-proxy" value="proxy"><span class="check-text"><strong>${Lang.t('domainModeProxy')}</strong><span>${Lang.t('domainModeProxyHint')}</span></span></label>
+                                    <label class="check-row"><input type="radio" name="sys-domain-mode" id="sys-domain-mode-tunnel" value="tunnel"><span class="check-text"><strong>${Lang.t('domainModeTunnel')}</strong><span>${Lang.t('domainModeTunnelHint')}</span></span></label>
+                                </div>
+                                <div class="field" id="sys-domain-proxy-field">
+                                    <label for="sys-domain-proxy-ip">${Lang.t('domainProxyIp')}</label>
+                                    <input id="sys-domain-proxy-ip" type="text" autocomplete="off" spellcheck="false" placeholder="192.0.2.10">
+                                    <label class="check-row"><input type="checkbox" id="sys-domain-proxy-local"><span class="check-text"><span>${Lang.t('domainProxyLocal')}</span></span></label>
+                                </div>
+                                <div class="field" id="sys-domain-port-field">
+                                    <label for="sys-domain-http-port">${Lang.t('domainHttpPort')}</label>
+                                    <input id="sys-domain-http-port" type="number" min="1" max="65535" placeholder="80">
+                                </div>
+                                <div class="field field-wide" role="radiogroup" aria-labelledby="sys-domain-reach-label" id="sys-domain-reach-field">
                                     <label id="sys-domain-reach-label">${Lang.t('domainReach')}</label>
                                     <label class="check-row"><input type="radio" name="sys-domain-reach" id="sys-domain-public" value="acme"><span class="check-text"><strong>${Lang.t('domainReachPublic')}</strong><span>${Lang.t('domainReachPublicHint')}</span></span></label>
                                     <label class="check-row"><input type="radio" name="sys-domain-reach" id="sys-domain-internal" value="internal" checked><span class="check-text"><strong>${Lang.t('domainReachInternal')}</strong><span>${Lang.t('domainReachInternalHint')}</span></span></label>
@@ -3512,10 +3597,13 @@ export const AdminBoard = {
                             </div>
                             <div class="settings-section-title">${Lang.t('brandingAndContactData')}</div>
                             <div class="field">
-                                <label>${Lang.t('companyLogoUrl')}</label>
-                                <div class="form-grid company-logo-grid">
-                                    <input id="sys-company-logo" type="text" placeholder="https://example.com/logo.png oder hochladen">
-                                    <label class="btn btn-secondary btn-sm nowrap">${Icon('upload', 15)}${Lang.t('upload')}<input type="file" id="sys-company-logo-file" accept="image/png,image/jpeg,image/svg+xml,image/webp,image/gif" hidden></label>
+                                <label>${Lang.t('companyLogo')}</label>
+                                <div class="company-logo-row">
+                                    <div class="company-logo-preview" id="sys-company-logo-preview"></div>
+                                    <div class="company-logo-actions">
+                                        <label class="btn btn-secondary btn-sm nowrap">${Icon('upload', 15)}${Lang.t('upload')}<input type="file" id="sys-company-logo-file" accept="image/png,image/jpeg" hidden></label>
+                                        <button type="button" class="btn-ghost btn-sm nowrap" id="sys-company-logo-remove">${Icon('trash-2', 15)}${Lang.t('companyLogoRemove')}</button>
+                                    </div>
                                 </div>
                                 <div class="hint" id="sys-company-logo-hint"></div>
                             </div>
@@ -3781,23 +3869,28 @@ export const AdminBoard = {
 
         q('#sys-company-name').value = company.name || '';
         q('#sys-company-dept').value = companyBranding.department || '';
-        q('#sys-company-logo').value = companyBranding.logoDataUrl || '';
-        q('#sys-company-logo-hint').textContent = (companyBranding.logoDataUrl || '').startsWith('data:') ? 'Hochgeladenes Bild gespeichert.' : '';
+        AdminBoard.setCompanyLogo(companyBranding.logoUploadId || null);
+        q('#sys-company-logo-remove').onclick = () => AdminBoard.setCompanyLogo(null, null, Lang.t('companyLogoRemovedHint'));
         q('#sys-company-logo-file').value = '';
         q('#sys-company-logo-file').onchange = async (e) => {
-            const file = e.target.files?.[0];
-            e.target.value = '';
+            const input = e.target;
+            const file = input.files?.[0];
+            input.value = '';
             if (!file) return;
-            // logoDataUrl ist serverseitig auf 1 MB Zeichenlänge begrenzt (settings.ts) -- Base64
-            // vergrößert die Rohdatei um ca. 1/3, deshalb hier konservativ bei 650 KB abschneiden
-            // statt die kryptische Fehlermeldung des Servers abzuwarten.
-            if (file.size > 650 * 1024) {
-                UI.toast(Lang.t('imageTooLarge'));
-                return;
-            }
-            const dataUrl = await Store.readFile(file);
-            q('#sys-company-logo').value = dataUrl;
-            q('#sys-company-logo-hint').textContent = Lang.format('uploadedFileSize', { name: file.name, size: Math.round(file.size / 1024) });
+            // Grenzen wie auf dem Server (domain/companyLogo.ts): PNG oder JPEG, hoechstens 200 MB.
+            if (!AdminBoard.COMPANY_LOGO_TYPES.includes(file.type)) return UI.toast(Lang.t('companyLogoType'));
+            if (file.size > AdminBoard.COMPANY_LOGO_MAX_BYTES) return UI.toast(Lang.t('companyLogoTooLarge'));
+            const previous = AdminBoard.companyLogoState || {};
+            input.disabled = true;
+            q('#sys-company-logo-hint').textContent = Lang.t('companyLogoUploading');
+            try {
+                const saved = await Store.saveChunkedAttachment(file, { purpose: 'company_logo' });
+                AdminBoard.setCompanyLogo(saved.id, URL.createObjectURL(file),
+                    Lang.format('companyLogoUploaded', { name: file.name, size: (file.size / (1024 * 1024)).toFixed(1) }));
+            } catch (error) {
+                UI.toast(Store.uploadErrorMessage(Object.assign(error || {}, { fileName: file.name })));
+                AdminBoard.setCompanyLogo(previous.id || null, previous.objectUrl || null);
+            } finally { input.disabled = false; }
         };
         q('#sys-company-support').value = companyBranding.supportEmail || '';
         q('#sys-company-phone').value = companyBranding.phone || '';
@@ -4256,7 +4349,7 @@ export const AdminBoard = {
                     },
                     companyBrandingConfig: {
                         department: q('#sys-company-dept').value.trim(),
-                        logoDataUrl: q('#sys-company-logo').value.trim(),
+                        logoUploadId: AdminBoard.companyLogoState?.id || undefined,
                         supportEmail: q('#sys-company-support').value.trim(),
                         phone: q('#sys-company-phone').value.trim(),
                         timezone: q('#sys-company-timezone').value.trim() || 'Europe/Berlin',
@@ -5853,7 +5946,7 @@ export const AdminBoard = {
             const html = modal.querySelector('#rep-body').innerHTML;
             const settings = await Store.getSettings();
             const company = settings.companyConfig || {};
-            const companyLogo = company.logoUrl || settings.companyBrandingConfig?.logoDataUrl || '';
+            const companyLogo = AdminBoard.companyLogoUrl(settings);
             const actor = await Store.currentUser();
             const rangeLabel = modal.querySelector('#rep-period-label').textContent;
             UI.printHTML(`<!DOCTYPE html><html lang="de"><head><meta charset="UTF-8"><title>Auswertung</title>
@@ -5984,7 +6077,8 @@ export const AdminBoard = {
         const locked = !ticket || !!ticket.archived;
         const list = q('#m-kb-links-list');
         box.classList.toggle('has-links', links.length > 0);
-        box.querySelector('.kb-linked-head > span').textContent = `${Lang.t('kbLinkedSolutions')}${links.length ? ` (${links.length})` : ''}`;
+        // Nur den Text tauschen; das Symbol davor bleibt erhalten.
+        box.querySelector('.kb-linked-head > span > span').textContent = `${Lang.t('kbLinkedSolutions')}${links.length ? ` (${links.length})` : ''}`;
         list.innerHTML = links.length ? links.map(link => `
             <span class="file-chip kb-link-chip">
                 <button type="button" class="kb-link-open" data-id="${Utils.esc(link.articleId)}" title="${Utils.esc(Lang.t('kbOpenSolution'))}">${Icon('lightbulb', 13)}<span>${Utils.esc(link.title)}</span></button>
@@ -6031,9 +6125,9 @@ export const AdminBoard = {
         const body = sections.map(section => `<p><strong>${Utils.esc(section.title)}</strong></p>${section.numbered
             ? `<ol>${section.entries.map(n => `<li>${html(n.content)}</li>`).join('')}</ol>`
             : section.entries.map(n => `<div>${html(n.content)}</div>`).join('')}`).join('');
-        const category = (Array.isArray(t.category) ? t.category[0] : t.category) || null;
+        const categories = (Array.isArray(t.category) ? t.category : [t.category]).filter(Boolean);
         await KbSearch.openEditor({
-            draft: { title: t.title, body, category },
+            draft: { title: t.title, body, categories },
             sourceTicketId: t.id,
             onSaved: () => AdminBoard.renderKbLinks(t.id)
         });
@@ -7275,7 +7369,7 @@ export const AdminBoard = {
         };
         const settings = await Store.getSettings();
         const company = settings.companyConfig || {};
-        const companyLogo = company.logoUrl || settings.companyBrandingConfig?.logoDataUrl || '';
+        const companyLogo = AdminBoard.companyLogoUrl(settings);
         const actor = await Store.currentUser();
         const slaCountdown = Store.formatSlaCountdown(t, settings);
         // Die Ticket-Liste (Store.getTickets) liefert bewusst nur Zaehlungen, keine vollen

@@ -212,11 +212,15 @@ export const Utils = {
         };
         const isTableSeparator = cells => cells?.length > 1 && cells.every(cell => /^:?-{3,}:?$/.test(cell));
         const output = [];
-        let listType = '';
-        const closeList = () => {
-            if (listType) output.push(`</${listType}>`);
-            listType = '';
+        // Offene Listen je Einrueckungsebene (je zwei Leerzeichen bzw. ein Tab = eine Ebene, siehe
+        // text-lists.js); ein tiefer eingerueckter Punkt wird als Unterliste im vorherigen Punkt angelegt.
+        const lists = [];
+        const closeTop = () => {
+            const top = lists.pop();
+            if (top.itemOpen) output.push('</li>');
+            output.push(`</${top.type}>`);
         };
+        const closeList = () => { while (lists.length) closeTop(); };
         for (let index = 0; index < lines.length;) {
             const header = cellsFrom(lines[index]);
             const separator = cellsFrom(lines[index + 1] || '');
@@ -234,17 +238,22 @@ export const Utils = {
                 index = rowIndex;
                 continue;
             }
-            const bullet = lines[index].match(/^\s*-\s+(.*)$/);
-            const numbered = lines[index].match(/^\s*\d+[.)]\s+(.*)$/);
+            const bullet = lines[index].match(/^(\s*)-\s+(.*)$/);
+            const numbered = lines[index].match(/^(\s*)\d+[.)]\s+(.*)$/);
             const listItem = bullet || numbered;
             if (listItem) {
-                const nextType = bullet ? 'ul' : 'ol';
-                if (listType !== nextType) {
-                    closeList();
-                    listType = nextType;
-                    output.push(`<${listType}>`);
-                }
-                output.push(`<li>${inline(listItem[1])}</li>`);
+                const type = bullet ? 'ul' : 'ol';
+                const level = Math.min(6, Math.floor(listItem[1].replace(/\t/g, '  ').length / 2));
+                while (lists.length && lists[lists.length - 1].level > level) closeTop();
+                let top = lists[lists.length - 1];
+                if (top && top.level === level && top.type !== type) { closeTop(); top = lists[lists.length - 1]; }
+                if (!top || top.level < level) {
+                    output.push(`<${type}>`);
+                    top = { type, level, itemOpen: false };
+                    lists.push(top);
+                } else if (top.itemOpen) output.push('</li>');
+                output.push(`<li>${inline(listItem[2])}`);
+                top.itemOpen = true;
                 index++;
                 continue;
             }

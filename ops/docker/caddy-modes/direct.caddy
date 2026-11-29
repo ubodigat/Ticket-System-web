@@ -1,0 +1,9 @@
+# Betriebsart "direct": Caddy nimmt HTTPS selbst entgegen und holt bzw. erzeugt das Zertifikat.
+{$PUBLIC_DOMAIN:localhost} {
+	# TLS_MODE=internal also supports LAN-only DNS names (client CA trust required).
+	# TLS_MODE=acme sets TLS_POLICY to the validated ACME email. Public validation
+	# access is required; DNS-01 needs an additional issuer/provider configuration.
+	tls {$TLS_POLICY:internal}
+	import app_routes
+	reverse_proxy app:3000
+}

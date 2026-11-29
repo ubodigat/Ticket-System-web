@@ -35,6 +35,17 @@ networks:
   # Signatur-Updates) -- getrennt von allen anderen Netzen gehalten.
   clamav-egress:
     driver: bridge
+  # Zero-Trust-Tunnel (install.sh --web-mode=tunnel): nur Caddy <-> cloudflared, festes Subnetz, damit
+  # Caddy im Tunnel-Betrieb genau diesem Netz die Client-Adresse glaubt (UPSTREAM_PROXY_CIDR).
+  tunnel:
+    driver: bridge
+    internal: true
+    ipam:
+      config:
+        - subnet: ${TUNNEL_SUBNET:-172.30.251.0/24}
+  # Ausgehende Verbindung von cloudflared zu Cloudflare -- getrennt von allen anderen Netzen.
+  tunnel-egress:
+    driver: bridge
 
 volumes:
   mariadb-data:
@@ -115,8 +126,9 @@ services:
       WEBAUTHN_ORIGIN: ${PUBLIC_URL:-}
       # Feste Basis-URL fuer den Outlook-OAuth-Callback (Security-Audit R-21, outlookPersonal.ts).
       PUBLIC_BASE_URL: ${PUBLIC_URL:-}
-      # Nur Anzeige (Systemeinstellungen > Domain & HTTPS): internal oder acme.
+      # Nur Anzeige (Systemeinstellungen > Domain & HTTPS): internal oder acme bzw. direct, proxy oder tunnel.
       TLS_MODE: ${TLS_MODE:-}
+      WEB_MODE: ${WEB_MODE:-}
       ONLYOFFICE_ENABLED: ${ONLYOFFICE_ENABLED:-false}
       ONLYOFFICE_JWT_SECRET: ${ONLYOFFICE_JWT_SECRET:-}
       # Security-Audit R-24: eigene Office-Subdomain (leer = Office-Ansicht aus).
@@ -221,7 +233,7 @@ services:
     image: caddy:2-alpine@sha256:d8542f48d34a9cf4e4c11a478865229840e87e4c96ea3f439101f31a5d35f75f
     logging: *diagnostics
     restart: unless-stopped
-    networks: [edge, office-edge]
+    networks: [edge, office-edge, tunnel]
     depends_on: [app]
     ports:
       - "${BIND_ADDRESS:-0.0.0.0}:${HTTP_PORT:-80}:80"
@@ -231,6 +243,10 @@ services:
       ACME_EMAIL: ${ACME_EMAIL}
       TLS_POLICY: ${TLS_POLICY:-internal}
       OFFICE_DOMAIN: ${OFFICE_DOMAIN:-}
+      # Betriebsart (install.sh --web-mode=…): direct oder proxy (Reverse Proxy und Tunnel).
+      CADDY_SITE_MODE: ${CADDY_SITE_MODE:-direct}
+      # Einziger Absender, von dem Caddy im Proxy-Betrieb Anfragen annimmt (Proxy-Adresse bzw. Tunnel-Netz).
+      UPSTREAM_PROXY_CIDR: ${UPSTREAM_PROXY_CIDR:-127.0.0.1/32}
     # Haertung (Review 11/2026, Punkt 8): nur das Binden der Ports 80/443.
     cap_drop: [ALL]
     cap_add: [NET_BIND_SERVICE]
@@ -242,6 +258,29 @@ services:
     cpus: 1
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./caddy-modes:/etc/caddy/modes:ro
       - ./caddy-sites:/etc/caddy/sites:ro
       - caddy-data:/data
       - caddy-config:/config
+
+  # Optionaler Zero-Trust-Tunnel (install.sh --web-mode=tunnel): baut nur AUSGEHENDE Verbindungen zu
+  # Cloudflare auf, eingehende Ports braucht der Server dafuer nicht. Die oeffentlichen Hostnamen werden im
+  # Cloudflare-Dashboard auf http://caddy:80 geleitet; Caddy nimmt dann nur Anfragen aus dem Netz "tunnel"
+  # an. Der Tunnel-Token liegt als Datei vor (nicht in Umgebungsvariablen / docker inspect).
+  cloudflared:
+    image: cloudflare/cloudflared:2026.10.7@sha256:4955524aeaa379e154023d5a027c250f7b35041a2e7e950cf13f144bc9b9c5ba
+    logging: *diagnostics
+    profiles: ["tunnel"]
+    restart: unless-stopped
+    networks: [tunnel, tunnel-egress]
+    depends_on: [caddy]
+    command: ["tunnel", "--no-autoupdate", "--metrics", "127.0.0.1:20241", "run"]
+    environment:
+      TUNNEL_TOKEN_FILE: /run/secrets/tunnel-token
+    volumes:
+      - ../secrets/cloudflared-token:/run/secrets/tunnel-token:ro
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    read_only: true
+    mem_limit: 256m
+    cpus: 1

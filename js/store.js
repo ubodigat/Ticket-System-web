@@ -1216,11 +1216,15 @@ export const Store = {
     getKbArticles: async () => {
         const res = await fetch('/api/v2/kb/articles', { credentials: 'same-origin' });
         if (!res.ok) return [];
-        return ((await res.json()).articles || []).map(a => ({
+        return ((await res.json()).articles || []).map(a => {
+            const categories = Array.isArray(a.categories) ? a.categories.filter(Boolean) : a.category ? [a.category] : [];
+            return {
             id: a.id, title: a.title, body: a.content, source: a.source_ticket_id, createdAt: a.created_at, updatedAt: a.updated_at,
-            category: a.category || null, createdByUserId: a.created_by_user_id || null, createdByName: a.created_by_name || a.created_by_username || null,
+            // Mehrere Kategorien je Artikel; category = erste (fuer Stellen, die nur eine anzeigen).
+            categories, category: categories[0] || null, createdByUserId: a.created_by_user_id || null, createdByName: a.created_by_name || a.created_by_username || null,
             linkedTicketCount: Number(a.linked_ticket_count) || 0
-        }));
+            };
+        });
     },
     // Wissensdatenbank-Loesungen, die einem Ticket zugeordnet sind (und umgekehrt).
     getActiveIncidents: async () => {
@@ -1316,11 +1320,11 @@ export const Store = {
     discardBackupUpload: async () => {
         await fetch('/api/v2/system/backup/upload', { method: 'DELETE', credentials: 'same-origin' }).catch(() => null);
     },
-    createKbArticle: async (title, content, sourceTicketId, category = null) => {
+    createKbArticle: async (title, content, sourceTicketId, categories = []) => {
         const res = await fetch('/api/v2/kb/articles', {
             method: 'POST', credentials: 'same-origin',
             headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ title, content, source_ticket_id: sourceTicketId || undefined, category: category || undefined })
+            body: JSON.stringify({ title, content, source_ticket_id: sourceTicketId || undefined, categories: (categories || []).filter(Boolean) })
         }).catch(() => null);
         if (!res || !res.ok) return null;
         return (await res.json()).id || null;

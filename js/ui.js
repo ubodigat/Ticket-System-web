@@ -9,6 +9,7 @@ Contributors: see CONTRIBUTORS.md and CHANGES.md.
 import { q, qa, Icon, Utils } from './utils.js';
 import { Lang } from './lang.js';
 import { Store } from './store.js';
+import { indentListSelection } from './text-lists.js';
 
 // --- UI Components ---
 export const UI = {
@@ -635,7 +636,7 @@ export const UI = {
             };
         });
         [hexIn, ...rgbIn].forEach(inp => inp.addEventListener('keydown', (e) => {
-            if (e.key === 'Enter') inp.blur();
+            if (e.key === 'Enter') { e.preventDefault(); inp.blur(); }
         }));
 
         if (window.EyeDropper) {
@@ -1280,3 +1281,99 @@ export const UI = {
         };
     }
 };
+
+// Popup-Stapel: Jedes Overlay, das geoeffnet (oder erneut eingehaengt) wird, liegt ueber allen bereits
+// offenen -- egal, ueber welchen Weg es entsteht (openDialog, genericModal, feste Dialoge, …). Vorher
+// konnte z. B. "Neue Kategorie" hinter den Systemeinstellungen aufgehen, weil diese sich selbst nach
+// vorne geholt hatten, das wiederverwendete Dialogfenster aber beim Standardwert blieb.
+export const raiseModalOverlay = (overlay) => {
+    if (!overlay?.isConnected || !overlay.classList.contains('open')) return;
+    overlay.style.zIndex = '';
+    const own = Number(getComputedStyle(overlay).zIndex) || 0;
+    const top = Math.max(0, ...[...document.querySelectorAll('.modal-overlay.open')]
+        .filter(el => el !== overlay).map(el => Number(getComputedStyle(el).zIndex) || 0));
+    if (top >= own) overlay.style.zIndex = String(top + 1);
+};
+const watchModalStack = () => {
+    if (typeof MutationObserver !== 'function' || !document.body) return;
+    new MutationObserver(records => {
+        const opened = new Set();
+        for (const record of records) {
+            if (record.type === 'attributes') {
+                const el = record.target;
+                if (el.classList?.contains('modal-overlay') && el.classList.contains('open') && !/(^|\s)open(\s|$)/.test(record.oldValue || '')) opened.add(el);
+            } else {
+                record.addedNodes.forEach(node => { if (node.nodeType === 1 && node.classList.contains('modal-overlay')) opened.add(node); });
+            }
+        }
+        opened.forEach(raiseModalOverlay);
+    }).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'], attributeOldValue: true });
+};
+if (typeof document !== 'undefined') {
+    if (document.body) watchModalStack();
+    else document.addEventListener('DOMContentLoaded', watchModalStack, { once: true });
+}
+
+// Tab in einer Liste: Punkt einruecken, Umschalt+Tab: ausruecken -- in allen Textfeldern
+// (Markdown-Listen "- " / "1. ") und Editoren mit Formatierung (<li>). Ausserhalb einer Liste
+// bleibt Tab der normale Wechsel zum naechsten Feld. Laeuft in der Capture-Phase, damit
+// Fokusfallen von Dialogen (z. B. Zeiterfassung) den Tastendruck nicht vorher abfangen.
+const handleListTab = (e) => {
+    if (e.key !== 'Tab' || e.ctrlKey || e.altKey || e.metaKey || e.isComposing || e.defaultPrevented) return;
+    const el = e.target;
+    if (el instanceof HTMLTextAreaElement) {
+        if (el.readOnly || el.disabled) return;
+        const result = indentListSelection(el.value, el.selectionStart, el.selectionEnd, e.shiftKey);
+        if (!result) return;
+        e.preventDefault(); e.stopImmediatePropagation();
+        if (result.value !== el.value) {
+            el.value = result.value;
+            el.dispatchEvent(new Event('input', { bubbles: true }));
+        }
+        el.setSelectionRange(result.start, result.end);
+        return;
+    }
+    if (!(el instanceof HTMLElement) || !el.isContentEditable) return;
+    const node = window.getSelection()?.anchorNode;
+    const item = (node?.nodeType === 1 ? node : node?.parentElement)?.closest('li');
+    if (!item || !el.contains(item)) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    document.execCommand(e.shiftKey ? 'outdent' : 'indent');
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+};
+
+// Enter loest in Dialogen die Hauptaktion aus (Speichern bzw. die hervorgehobene Schaltflaeche),
+// wenn der Fokus in einem einzeiligen Eingabefeld steht. Felder mit eigener Enter-Logik setzen
+// preventDefault und werden hier uebersprungen; Suchfelder und Auswahllisten loesen nichts aus.
+const ENTER_INPUT_TYPES = new Set(['text', 'email', 'number', 'password', 'tel', 'url', 'date', 'time', 'datetime-local', 'month', 'week']);
+const enterDefaultButton = (modal) => {
+    const usable = button => button && !button.disabled && !button.closest('[hidden]');
+    return [...modal.querySelectorAll('[data-enter-default]')].find(usable)
+        || [...modal.querySelectorAll('[data-dialog-save]')].find(usable)
+        || [...modal.querySelectorAll('.modal-footer .btn-primary')].reverse().find(usable)
+        || null;
+};
+const handleEnterSubmit = (e) => {
+    if (e.key !== 'Enter' || e.defaultPrevented || e.isComposing || e.shiftKey || e.ctrlKey || e.altKey || e.metaKey || e.repeat) return;
+    const el = e.target;
+    if (!(el instanceof HTMLElement)) return;
+    // Fokussierbare Nicht-Buttons mit Button-Rolle (z. B. Upload-Beschriftungen) wie Buttons behandeln.
+    if (!(el instanceof HTMLButtonElement) && (el.getAttribute('role') === 'button' || (el.matches('label.btn') && el.tabIndex >= 0))) {
+        e.preventDefault();
+        el.click();
+        return;
+    }
+    if (!(el instanceof HTMLInputElement) || !ENTER_INPUT_TYPES.has(el.type) || el.readOnly || el.disabled) return;
+    // In einem <form> sendet der Browser selbst ab (z. B. Aufgaben-Schnelleingabe).
+    if (el.form || el.closest('.multi-select-container, [data-no-enter-submit]')) return;
+    const modal = el.closest('.modal-overlay.open');
+    if (!modal) return;
+    const button = enterDefaultButton(modal);
+    if (!button) return;
+    e.preventDefault();
+    button.click();
+};
+if (typeof document !== 'undefined') {
+    document.addEventListener('keydown', handleListTab, true);
+    document.addEventListener('keydown', handleEnterSubmit);
+}

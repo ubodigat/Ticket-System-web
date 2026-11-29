@@ -33,6 +33,12 @@ OFFICE_DOMAIN_ARG=""
 BACKUP_PUBLIC_KEY_ARG=""
 RECOVERY_KIT_PATH=""
 RECOVERY_KIT_PASSPHRASE=""
+# Betriebsart der Webseite: direct (Caddy holt das Zertifikat selbst), proxy (vorgeschalteter Reverse
+# Proxy beendet HTTPS) oder tunnel (Cloudflare Zero-Trust-Tunnel, keine eingehenden Ports).
+WEB_MODE_ARG=""
+TRUSTED_PROXY_ARG=""
+HTTP_PORT_ARG=""
+TUNNEL_TOKEN_FILE_ARG=""
 
 for arg in "$@"; do
   case "$arg" in
@@ -48,9 +54,16 @@ for arg in "$@"; do
     --web-only) WEB_ONLY=true ;;
     --office-domain=*) OFFICE_DOMAIN_ARG="${arg#--office-domain=}" ;;
     --backup-public-key=*) BACKUP_PUBLIC_KEY_ARG="${arg#--backup-public-key=}" ;;
+    --web-mode=*) WEB_MODE_ARG="${arg#--web-mode=}" ;;
+    --trusted-proxy=*) TRUSTED_PROXY_ARG="${arg#--trusted-proxy=}" ;;
+    --http-port=*) HTTP_PORT_ARG="${arg#--http-port=}" ;;
+    --tunnel-token-file=*) TUNNEL_TOKEN_FILE_ARG="${arg#--tunnel-token-file=}" ;;
     *) echo "Unknown option: $arg" >&2; exit 1 ;;
   esac
 done
+if [[ -n "$WEB_MODE_ARG" && "$WEB_MODE_ARG" != direct && "$WEB_MODE_ARG" != proxy && "$WEB_MODE_ARG" != tunnel ]]; then
+  echo "--web-mode must be direct, proxy or tunnel." >&2; exit 1
+fi
 if [[ "$ENABLE_UPDATES" == "true" && "$DISABLE_UPDATES" == "true" ]]; then
   echo "--enable-updates and --disable-updates cannot be combined." >&2
   exit 1
@@ -112,6 +125,16 @@ print_installation_summary() {
     printf '  Passphrase aufbewahren und danach auf dem Server löschen:\n'
     printf '    shred -u %s\n' "${RECOVERY_KIT_PATH:-}"
     printf '  Solange das Kit auf dem Server liegt, warnt die Oberfläche (Info & Updates).\n'
+  fi
+
+  if [[ "$(public_env_value WEB_MODE)" == proxy || "$(public_env_value WEB_MODE)" == tunnel ]]; then
+    printf '\n  %sVORGESCHALTETER DIENST%s\n' "$bold" "$reset"
+    print_upstream_hints
+    printf '\n  %sINSTALLATIONSPFADE%s\n' "$bold" "$reset"
+    printf '  Verzeichnis    %s\n' "$SCRIPT_DIR"
+    printf '  Konfiguration  %s\n' "$ENV_FILE"
+    printf '%s%s%s\n\n' "$dim" '------------------------------------------------------------------------' "$reset"
+    return 0
   fi
 
   printf '\n  %sBEI VERBINDUNGSPROBLEMEN%s\n' "$bold" "$reset"
@@ -400,16 +423,39 @@ valid_public_host() {
   [[ "$host" =~ ^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(\.[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*$ ]]
 }
 
+# Absender, dem Caddy im Proxy-Betrieb vertraut: genau eine IPv4-Adresse oder ein Netz von /16 bis /32.
+# Breitere Netze wuerden zu vielen Geraeten erlauben, den Proxy zu umgehen und Client-Adressen vorzutaeuschen.
+valid_proxy_cidr() {
+  local address="${1%/*}" prefix=32
+  [[ "$1" == */* ]] && prefix="${1#*/}"
+  valid_ipv4 "$address" || return 1
+  [[ "$prefix" =~ ^[0-9]{1,2}$ ]] && ((10#$prefix >= 16 && 10#$prefix <= 32)) || return 1
+  [[ "$address" != 0.* && "$address" != 127.* && "$address" != 255.* ]]
+}
+
+# Erste Adresse eines IPv4-Netzes "a.b.c.d/n" plus eins (Gateway des Docker-Netzes) als /32.
+subnet_gateway_cidr() {
+  local subnet="$1" address prefix a b c d value mask
+  address="${subnet%/*}"; prefix="${subnet#*/}"
+  valid_ipv4 "$address" && [[ "$prefix" =~ ^[0-9]{1,2}$ ]] && ((10#$prefix >= 8 && 10#$prefix <= 30)) || return 1
+  IFS=. read -r a b c d <<<"$address"
+  mask=$(( (0xFFFFFFFF << (32 - 10#$prefix)) & 0xFFFFFFFF ))
+  value=$(( ((10#$a << 24 | 10#$b << 16 | 10#$c << 8 | 10#$d) & mask) + 1 ))
+  printf '%d.%d.%d.%d/32\n' $((value >> 24 & 255)) $((value >> 16 & 255)) $((value >> 8 & 255)) $((value & 255))
+}
+
 ensure_public_env_defaults() {
-  local domain email mode http_port https_port bind stored_policy requested
+  local domain email mode http_port https_port bind stored_policy requested web_mode stored_web_mode trusted
   domain="${PUBLIC_DOMAIN_ARG:-$(public_env_value PUBLIC_DOMAIN)}"
   if [[ -z "$domain" || ( -z "${PUBLIC_DOMAIN_ARG:-}" && ( "$domain" == localhost || "$domain" == 127.0.0.1 ) ) ]]; then domain="$(detect_primary_ip)"; fi
   domain="${domain,,}"; domain="${domain%.}"
   email="${ACME_EMAIL_ARG:-$(public_env_value ACME_EMAIL)}"
   email="${email:-admin@example.invalid}"
-  http_port="${HTTP_PORT:-$(public_env_value HTTP_PORT)}"; http_port="${http_port:-80}"
+  http_port="${HTTP_PORT_ARG:-${HTTP_PORT:-$(public_env_value HTTP_PORT)}}"; http_port="${http_port:-80}"
   https_port="${HTTPS_PORT:-$(public_env_value HTTPS_PORT)}"; https_port="${https_port:-443}"
   bind="${BIND_ADDRESS:-$(public_env_value BIND_ADDRESS)}"; bind="${bind:-0.0.0.0}"
+  stored_web_mode="$(public_env_value WEB_MODE)"
+  web_mode="${WEB_MODE_ARG:-${stored_web_mode:-direct}}"
   if ! valid_public_host "$domain"; then echo "PUBLIC_DOMAIN must be a bare DNS name or IPv4 address, without scheme, port or path." >&2; return 1; fi
   if [[ ! "$email" =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,63}$ ]]; then echo "Invalid ACME_EMAIL." >&2; return 1; fi
   local port
@@ -418,6 +464,51 @@ ensure_public_env_defaults() {
   done
   if [[ "$http_port" == "$https_port" ]]; then echo "HTTP_PORT and HTTPS_PORT must differ." >&2; return 1; fi
   if ! valid_ipv4 "$bind" && [[ ! "$bind" =~ ^\[[0-9a-fA-F:]+\]$ ]]; then echo "Invalid BIND_ADDRESS (IPv4 or bracketed IPv6 required)." >&2; return 1; fi
+  if [[ "$web_mode" != direct && "$web_mode" != proxy && "$web_mode" != tunnel ]]; then echo "Invalid WEB_MODE: choose direct, proxy or tunnel." >&2; return 1; fi
+  if [[ -n "${TRUSTED_PROXY_ARG:-}" && "$web_mode" != proxy ]]; then echo "--trusted-proxy is only used with --web-mode=proxy." >&2; return 1; fi
+  if [[ "$web_mode" != direct ]]; then
+    # Reverse Proxy und Tunnel beenden HTTPS selbst; Caddy spricht dann nur noch HTTP mit genau diesem Dienst.
+    if [[ "${DEV_MODE:-false}" == true || "$domain" == localhost ]] || valid_ipv4 "$domain"; then
+      echo "--web-mode=$web_mode needs a DNS name, e.g. --domain=support.example.com (no IP address)." >&2; return 1
+    fi
+    if [[ -n "${TLS_MODE_ARG:-}" || -n "${ACME_EMAIL_ARG:-}" ]]; then
+      echo "--tls and --acme-email only apply to --web-mode=direct; with --web-mode=$web_mode the reverse proxy or tunnel provides the certificate." >&2; return 1
+    fi
+    if [[ "$web_mode" == proxy ]]; then
+      trusted="${TRUSTED_PROXY_ARG:-}"
+      if [[ -z "$trusted" && "$stored_web_mode" == proxy ]]; then trusted="$(public_env_value UPSTREAM_PROXY_CIDR)"; fi
+      if [[ -z "$trusted" ]]; then echo "--web-mode=proxy needs --trusted-proxy=<IPv4 address of the reverse proxy> (or 'local' if it runs directly on this server)." >&2; return 1; fi
+      if [[ "$trusted" == local ]]; then
+        # Verbindungen vom Server selbst kommen ueber das Gateway des Docker-Netzes "edge" bei Caddy an.
+        trusted="$(subnet_gateway_cidr "${EDGE_SUBNET:-$(public_env_value EDGE_SUBNET)}" 2>/dev/null || subnet_gateway_cidr 172.30.250.0/24)"
+      fi
+      if ! valid_proxy_cidr "$trusted"; then echo "Invalid --trusted-proxy: use one IPv4 address or network between /16 and /32 (not 0.x, 127.x), or 'local'." >&2; return 1; fi
+      [[ "$trusted" == */* ]] || trusted="$trusted/32"
+    else
+      trusted="${TUNNEL_SUBNET:-$(public_env_value TUNNEL_SUBNET)}"; trusted="${trusted:-172.30.251.0/24}"
+      if ! valid_proxy_cidr "$trusted"; then echo "Invalid TUNNEL_SUBNET." >&2; return 1; fi
+      # Der Tunnel braucht keine eingehenden Ports: Caddy nur noch lokal binden.
+      bind=127.0.0.1
+    fi
+    if [[ "$web_mode" == proxy && "$stored_web_mode" == tunnel && -z "${BIND_ADDRESS:-}" && "$bind" == 127.0.0.1 ]]; then bind=0.0.0.0; fi
+    set_env_var PUBLIC_DOMAIN "$domain" "$ENV_FILE"
+    set_env_var HTTP_PORT "$http_port" "$ENV_FILE"
+    set_env_var HTTPS_PORT "$https_port" "$ENV_FILE"
+    set_env_var BIND_ADDRESS "$bind" "$ENV_FILE"
+    set_env_var WEB_MODE "$web_mode" "$ENV_FILE"
+    set_env_var CADDY_SITE_MODE proxy "$ENV_FILE"
+    set_env_var UPSTREAM_PROXY_CIDR "$trusted" "$ENV_FILE"
+    # Der Browser sieht immer https://<domain> auf Port 443 des Proxys bzw. von Cloudflare.
+    set_env_var PUBLIC_URL "https://$domain" "$ENV_FILE"
+    if [[ "$web_mode" == proxy ]]; then
+      log "Reverse proxy mode for $domain: forward https://$domain to http://<this server>:$http_port. Only $trusted is accepted."
+    else
+      log "Zero Trust tunnel mode for $domain: route the public hostname to http://caddy:80 in the tunnel configuration. No inbound ports are needed."
+    fi
+    return 0
+  fi
+  # Rueckkehr in den Direktbetrieb nach einem Tunnel: wieder auf allen Adressen lauschen.
+  if [[ "$stored_web_mode" == tunnel && -z "${BIND_ADDRESS:-}" && "$bind" == 127.0.0.1 ]]; then bind=0.0.0.0; fi
   requested="${TLS_MODE_ARG:-}"
   mode="$requested"
   stored_policy="$(public_env_value TLS_POLICY)"
@@ -444,6 +535,9 @@ ensure_public_env_defaults() {
   set_env_var HTTP_PORT "$http_port" "$ENV_FILE"
   set_env_var HTTPS_PORT "$https_port" "$ENV_FILE"
   set_env_var BIND_ADDRESS "$bind" "$ENV_FILE"
+  set_env_var WEB_MODE direct "$ENV_FILE"
+  set_env_var CADDY_SITE_MODE direct "$ENV_FILE"
+  set_env_var UPSTREAM_PROXY_CIDR "" "$ENV_FILE"
   set_env_var TLS_MODE "$mode" "$ENV_FILE"
   if [[ "$mode" == internal ]]; then
     set_env_var TLS_POLICY internal "$ENV_FILE"
@@ -485,11 +579,132 @@ prepare_web_probe() {
 }
 
 web_failure_help() {
+  local web_mode
+  web_mode="$(public_env_value WEB_MODE)"
+  if [[ "$web_mode" == proxy || "$web_mode" == tunnel ]]; then
+    printf '\nWeb check failed for %s (mode: %s)\n' "$(public_env_value PUBLIC_URL)" "$web_mode" >&2
+    printf "docker compose -f '%s/docker-compose.yml' --env-file '%s' logs --tail=80 caddy app%s\n" "$COMPOSE_DIR" "$ENV_FILE" "$([[ "$web_mode" == tunnel ]] && printf ' cloudflared')" >&2
+    return 0
+  fi
   printf '\nHTTPS check failed for %s\n' "$(public_env_value PUBLIC_URL)" >&2
   printf 'Configured hostname (SNI): %s; TLS mode: %s; HTTPS port: %s\n' "$(public_env_value PUBLIC_DOMAIN)" "$(public_env_value TLS_MODE)" "$(public_env_value HTTPS_PORT)" >&2
   printf '%s\n' 'For a LAN-only domain use: bash install.sh --web-only --domain=YOUR-DOMAIN --tls=internal' \
     'For ACME check public DNS, port forwarding and certificate issuance. No insecure fallback is performed.' >&2
   printf "docker compose -f '%s/docker-compose.yml' --env-file '%s' logs --tail=80 caddy app\n" "$COMPOSE_DIR" "$ENV_FILE" >&2
+}
+
+# Compose-Profil in .env ein- oder ausschalten, ohne andere Profile anzufassen.
+set_compose_profile() { # name on|off
+  local name="$1" state="$2" current profile next=()
+  current="$(public_env_value COMPOSE_PROFILES)"
+  for profile in ${current//,/ }; do [[ -z "$profile" || "$profile" == "$name" ]] || next+=("$profile"); done
+  [[ "$state" != on ]] || next+=("$name")
+  set_env_var COMPOSE_PROFILES "$(IFS=,; printf '%s' "${next[*]}")" "$ENV_FILE"
+}
+
+# Cloudflare-Tunnel-Token: base64-kodiertes JSON (Konto, Tunnel-ID, Geheimnis), ohne Leer-/Sonderzeichen.
+valid_tunnel_token() {
+  local decoded
+  [[ "$1" =~ ^[A-Za-z0-9+/_=-]{60,4096}$ ]] || return 1
+  decoded="$(printf '%s' "$1" | base64 -d 2>/dev/null || true)"
+  [[ "$decoded" == *'"t"'* && "$decoded" == *'"s"'* ]]
+}
+
+# Token als Datei ablegen (nur fuer den cloudflared-Benutzer lesbar), nie als Argument oder in .env:
+# Befehlszeilen landen in der Shell-Historie und sind in der Prozessliste fuer alle sichtbar.
+ensure_tunnel_token() {
+  local file="$SCRIPT_DIR/ops/secrets/cloudflared-token" token="" tmp
+  if [[ -n "${TUNNEL_TOKEN_FILE_ARG:-}" ]]; then
+    [[ -f "$TUNNEL_TOKEN_FILE_ARG" && -r "$TUNNEL_TOKEN_FILE_ARG" ]] || { echo "Tunnel token file not readable: $TUNNEL_TOKEN_FILE_ARG" >&2; return 1; }
+    token="$(tr -d ' \r\n\t' < "$TUNNEL_TOKEN_FILE_ARG")"
+  elif [[ -n "${CLOUDFLARE_TUNNEL_TOKEN:-}" ]]; then
+    token="$(printf '%s' "$CLOUDFLARE_TUNNEL_TOKEN" | tr -d ' \r\n\t')"
+  elif [[ -s "$file" ]]; then
+    return 0
+  elif [[ -t 0 ]]; then
+    read -rsp 'Cloudflare tunnel token (input hidden): ' token; printf '\n'
+    token="$(printf '%s' "$token" | tr -d ' \r\n\t')"
+  else
+    echo "--web-mode=tunnel needs the tunnel token: --tunnel-token-file=/path/to/token, the environment variable CLOUDFLARE_TUNNEL_TOKEN or an interactive terminal." >&2
+    return 1
+  fi
+  valid_tunnel_token "$token" || { echo "This does not look like a Cloudflare tunnel token (copy only the token after 'cloudflared service install')." >&2; return 1; }
+  run_root mkdir -p "$(dirname "$file")" || return 1
+  tmp="$(mktemp "$file.XXXXXX")" || return 1
+  chmod 0600 "$tmp" && printf '%s\n' "$token" > "$tmp" && chmod 0400 "$tmp" || { rm -f "$tmp"; return 1; }
+  # cloudflared laeuft im Container als uid 65532 und braucht nur Lesezugriff.
+  run_root chown 65532:65532 "$tmp" 2>/dev/null || true
+  run_root mv -f "$tmp" "$file" || { run_root rm -f "$tmp"; return 1; }
+}
+
+# Im Proxy-/Tunnel-Betrieb gibt es kein oeffentliches HTTPS am Server selbst: geprueft wird ueber Caddy
+# innerhalb seines Containers (127.0.0.1 ist dort zugelassen) mit dem richtigen Hostnamen.
+probe_internal_asset() { # path expected-content-type
+  local headers
+  headers="$(run_root docker compose -f "$COMPOSE_DIR/docker-compose.yml" --env-file "$ENV_FILE" exec -T caddy \
+    wget -S -q -O /dev/null -T 10 --header "Host: $(public_env_value PUBLIC_DOMAIN)" "http://127.0.0.1$1" 2>&1)" || return 1
+  grep -Eq '^ *HTTP/[0-9.]+ 200' <<<"$headers" && grep -Eiq "^ *content-type: $2" <<<"$headers"
+}
+
+verify_proxy_web() {
+  local attempt file
+  for ((attempt = 1; attempt <= 20; attempt++)); do
+    if probe_internal_asset /index.html text/html; then break; fi
+    if [[ "$attempt" -eq 20 ]]; then echo "Login page is not served by Caddy for $(public_env_value PUBLIC_DOMAIN)." >&2; return 1; fi
+    sleep 3
+  done
+  for file in /script.js /vendor/lucide.min.js; do
+    probe_internal_asset "$file" application/javascript || { echo "Required JavaScript asset unavailable: $file" >&2; return 1; }
+  done
+  probe_internal_asset /style.css text/css || { echo "Required stylesheet unavailable: /style.css" >&2; return 1; }
+}
+
+verify_tunnel_connection() {
+  local attempt logs
+  for ((attempt = 1; attempt <= 30; attempt++)); do
+    logs="$(run_root docker compose -f "$COMPOSE_DIR/docker-compose.yml" --env-file "$ENV_FILE" logs --no-color cloudflared 2>&1 || true)"
+    if [[ "$logs" == *'Registered tunnel connection'* ]]; then return 0; fi
+    sleep 2
+  done
+  echo "The Zero Trust tunnel did not connect. Check the token and outbound access (TCP/UDP 7844) to Cloudflare." >&2
+  return 1
+}
+
+# Startet bzw. entfernt den Tunnel-Container passend zur Betriebsart.
+apply_tunnel_service() {
+  if [[ "$(public_env_value WEB_MODE)" == tunnel ]]; then
+    run_root docker compose -f "$COMPOSE_DIR/docker-compose.yml" --env-file "$ENV_FILE" --profile tunnel up -d --no-deps --force-recreate cloudflared
+  else
+    run_root docker compose -f "$COMPOSE_DIR/docker-compose.yml" --env-file "$ENV_FILE" --profile tunnel rm -sf cloudflared >/dev/null 2>&1 || true
+  fi
+}
+
+# Pruefung der Webseite passend zur Betriebsart; setzt bei "direct" WEB_PROBE_CA_FILE fuer die Ausgabe.
+verify_web_for_mode() {
+  case "$(public_env_value WEB_MODE)" in
+    proxy) verify_proxy_web ;;
+    tunnel) verify_proxy_web && verify_tunnel_connection ;;
+    *) prepare_web_probe && verify_public_web "$(public_env_value PUBLIC_URL)" ;;
+  esac
+}
+
+# Hinweise nach erfolgreicher Umstellung auf Reverse Proxy oder Tunnel.
+print_upstream_hints() {
+  local web_mode domain office
+  web_mode="$(public_env_value WEB_MODE)"; domain="$(public_env_value PUBLIC_DOMAIN)"
+  office="$(public_env_value OFFICE_DOMAIN)"; [[ "$(public_env_value ONLYOFFICE_ENABLED)" == true ]] || office=""
+  if [[ "$web_mode" == proxy ]]; then
+    printf '\nReverse proxy: forward https://%s%s to http://<IP of this server>:%s\n' "$domain" "${office:+ and https://$office}" "$(public_env_value HTTP_PORT)"
+    printf '  Keep the Host header, send X-Forwarded-For, allow WebSockets and large uploads (>= 16 MB per request).\n'
+    printf '  Only %s may connect; other clients are disconnected by Caddy.\n' "$(public_env_value UPSTREAM_PROXY_CIDR)"
+    printf '  Firewall: allow TCP %s only from the reverse proxy, e.g.: ufw allow from %s to any port %s proto tcp\n' \
+      "$(public_env_value HTTP_PORT)" "$(public_env_value UPSTREAM_PROXY_CIDR)" "$(public_env_value HTTP_PORT)"
+  elif [[ "$web_mode" == tunnel ]]; then
+    printf '\nZero Trust tunnel connected. In the tunnel configuration (Public hostnames) route:\n'
+    printf '  %s -> HTTP  caddy:80\n' "$domain"
+    [[ -z "$office" ]] || printf '  %s -> HTTP  caddy:80\n' "$office"
+    printf '  No inbound ports or port forwarding are needed; ports 80/443 are bound to 127.0.0.1 only.\n'
+  fi
 }
 
 configure_web_only() {
@@ -505,22 +720,41 @@ configure_web_only() {
     cat "$backup" > "$ENV_FILE"; rm -f "$backup"; echo "Main and Office domains must differ." >&2; return 1
   fi
   if [[ "$(public_env_value ONLYOFFICE_ENABLED)" == true ]]; then
-    local office_url="https://$(public_env_value OFFICE_DOMAIN)"
-    [[ "$(public_env_value HTTPS_PORT)" == 443 ]] || office_url="$office_url:$(public_env_value HTTPS_PORT)"
-    set_env_var OFFICE_PUBLIC_URL "$office_url" "$ENV_FILE"
+    set_env_var OFFICE_PUBLIC_URL "$(office_public_url "$(public_env_value OFFICE_DOMAIN)")" "$ENV_FILE"
+  fi
+  if [[ "$(public_env_value WEB_MODE)" == tunnel ]]; then
+    if ! ensure_tunnel_token; then cat "$backup" > "$ENV_FILE"; rm -f "$backup"; return 1; fi
+    set_compose_profile tunnel on
+  else
+    set_compose_profile tunnel off
   fi
   if ! run_root docker compose -f "$COMPOSE_DIR/docker-compose.yml" --env-file "$ENV_FILE" run --rm --no-deps caddy caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile; then
     cat "$backup" > "$ENV_FILE"; rm -f "$backup"; echo "Invalid Caddy configuration; previous .env restored. Running containers were not replaced." >&2; return 1
   fi
   # PUBLIC_URL/WEBAUTHN_ORIGIN also change in the app. Keep images, DB, backups, CA and keys.
   if ! run_root docker compose -f "$COMPOSE_DIR/docker-compose.yml" --env-file "$ENV_FILE" up -d --no-deps --force-recreate app caddy; then web_failure_help; return 1; fi
-  if ! prepare_web_probe || ! verify_public_web "$(public_env_value PUBLIC_URL)"; then web_failure_help; return 1; fi
+  if ! apply_tunnel_service; then web_failure_help; return 1; fi
+  if ! verify_web_for_mode; then web_failure_help; return 1; fi
   printf '\nWeb configuration updated: %s\nPrevious configuration: %s\n' "$(public_env_value PUBLIC_URL)" "$backup"
+  if [[ "$(public_env_value WEB_MODE)" != direct ]]; then
+    print_upstream_hints
+    return 0
+  fi
   if [[ -n "$WEB_PROBE_CA_FILE" ]]; then
     printf 'Public root CA for client trust: %s\n' "$WEB_PROBE_CA_FILE"
     openssl x509 -in "$WEB_PROBE_CA_FILE" -noout -fingerprint -sha256
   fi
   printf '%s\n' 'Verified locally with the configured hostname and certificate validation. Client DNS, firewall and CA trust must also match.'
+}
+
+# Oeffentliche Adresse der Office-Subdomain: im Direktbetrieb mit abweichendem HTTPS-Port, hinter Proxy
+# oder Tunnel immer Port 443.
+office_public_url() {
+  local url="https://$1"
+  if [[ "$(public_env_value WEB_MODE)" != proxy && "$(public_env_value WEB_MODE)" != tunnel && "$(public_env_value HTTPS_PORT)" != 443 ]]; then
+    url="$url:$(public_env_value HTTPS_PORT)"
+  fi
+  printf '%s\n' "$url"
 }
 
 open_firewall_ports() {
@@ -790,14 +1024,14 @@ if [[ "$ENABLE_OFFICE_VIEWER" == "true" ]] || grep -q '^ONLYOFFICE_ENABLED=true$
     if ! grep -q '^ONLYOFFICE_JWT_SECRET=.' "$ENV_FILE"; then
       set_env_var "ONLYOFFICE_JWT_SECRET" "$(openssl rand -hex 32)" "$ENV_FILE"
     fi
-    OFFICE_PUBLIC_URL_VALUE="https://${OFFICE_DOMAIN_VALUE}"
-    if [[ "$(grep '^HTTPS_PORT=' "$ENV_FILE" | cut -d= -f2-)" != "443" ]]; then
-      OFFICE_PUBLIC_URL_VALUE="${OFFICE_PUBLIC_URL_VALUE}:$(grep '^HTTPS_PORT=' "$ENV_FILE" | cut -d= -f2-)"
-    fi
     set_env_var "OFFICE_DOMAIN" "$OFFICE_DOMAIN_VALUE" "$ENV_FILE"
-    set_env_var "OFFICE_PUBLIC_URL" "$OFFICE_PUBLIC_URL_VALUE" "$ENV_FILE"
+    set_env_var "OFFICE_PUBLIC_URL" "$(office_public_url "$OFFICE_DOMAIN_VALUE")" "$ENV_FILE"
     install -m 0644 "$COMPOSE_DIR/office.caddy" "$OFFICE_SITE_FILE"
-    warn "DNS: $OFFICE_DOMAIN_VALUE must resolve to this server (A/AAAA record), otherwise no certificate can be issued."
+    case "$(public_env_value WEB_MODE)" in
+      proxy) warn "Reverse proxy: also forward https://$OFFICE_DOMAIN_VALUE (with WebSockets) to this server." ;;
+      tunnel) warn "Tunnel: also route the public hostname $OFFICE_DOMAIN_VALUE to http://caddy:80." ;;
+      *) warn "DNS: $OFFICE_DOMAIN_VALUE must resolve to this server (A/AAAA record), otherwise no certificate can be issued." ;;
+    esac
   fi
 else
   rm -f "$OFFICE_SITE_FILE"
@@ -830,6 +1064,12 @@ if [[ "$ENABLE_ANTIVIRUS" == "true" ]]; then
 fi
 if [[ -n "$COMPOSE_PROFILES_LIST" ]]; then
   set_env_var "COMPOSE_PROFILES" "$COMPOSE_PROFILES_LIST" "$ENV_FILE"
+fi
+if [[ "$(public_env_value WEB_MODE)" == tunnel ]]; then
+  ensure_tunnel_token || exit 1
+  set_compose_profile tunnel on
+else
+  set_compose_profile tunnel off
 fi
 
 KEK_PATH="$SECRETS_DIR/app.kek"
@@ -888,7 +1128,13 @@ if [[ "$DEV_MODE" == "true" ]]; then
   log "Development mode active; using internal HTTPS certificates"
 fi
 
-open_firewall_ports
+case "$(public_env_value WEB_MODE)" in
+  # Der Tunnel baut nur ausgehende Verbindungen auf; hinter einem Reverse Proxy soll nur dieser den
+  # HTTP-Port erreichen (Caddy trennt zusaetzlich alle anderen Absender).
+  tunnel) log "Zero Trust tunnel: no inbound firewall ports are opened" ;;
+  proxy) warn "Reverse proxy: allow TCP $(public_env_value HTTP_PORT) only from $(public_env_value UPSTREAM_PROXY_CIDR), e.g. ufw allow from $(public_env_value UPSTREAM_PROXY_CIDR) to any port $(public_env_value HTTP_PORT) proto tcp" ;;
+  *) open_firewall_ports ;;
+esac
 
 ensure_update_bridge
 
@@ -963,6 +1209,7 @@ if [[ "$ENABLE_ANTIVIRUS" == "true" ]]; then
   run_root docker compose -f "$COMPOSE_DIR/docker-compose.yml" --env-file "$ENV_FILE" --profile antivirus up -d --force-recreate clamav
 fi
 run_root docker compose -f "$COMPOSE_DIR/docker-compose.yml" --env-file "$ENV_FILE" up -d --force-recreate --remove-orphans app caddy
+apply_tunnel_service
 
 log "Waiting for app healthcheck"
 ATTEMPTS=0
@@ -979,15 +1226,10 @@ until run_root docker compose -f "$COMPOSE_DIR/docker-compose.yml" --env-file "$
   sleep 3
 done
 
-# shellcheck disable=SC1090
-source "$ENV_FILE"
-PUBLIC_URL="https://${PUBLIC_DOMAIN}"
-if [[ "${HTTPS_PORT:-443}" != "443" ]]; then
-  PUBLIC_URL="${PUBLIC_URL}:${HTTPS_PORT}"
-fi
+PUBLIC_URL="$(public_env_value PUBLIC_URL)"
 
 log "Checking public login page and frontend assets"
-if ! prepare_web_probe || ! verify_public_web "$PUBLIC_URL"; then
+if ! verify_web_for_mode; then
   web_failure_help
   echo "Installation is not ready: the public website or a required asset could not be loaded." >&2
   echo "Internal app health alone does not verify the reverse proxy or login scripts." >&2
