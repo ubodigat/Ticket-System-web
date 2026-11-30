@@ -1,0 +1,10 @@
+# Startet den Dienst fuer die Erreichbarkeit, sobald die App eine Anfrage ablegt.
+[Unit]
+Description=Ticket-System: Anfragen zur Erreichbarkeit beobachten
+
+[Path]
+DirectoryNotEmpty=/var/lib/ticket-system-web/requests
+Unit=ticket-system-web.service
+
+[Install]
+WantedBy=multi-user.target

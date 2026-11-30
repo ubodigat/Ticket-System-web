@@ -20,12 +20,19 @@ export const SETUP_HTML = `<!doctype html>
 <title>Einrichtung</title>
 <link rel="icon" type="image/png" href="/picture/favicon.png">
 <link rel="stylesheet" href="/setup/setup.css">
+<link rel="stylesheet" href="/js/web-access-form.css">
 </head>
 <body>
 <main class="setup-card">
   <h1>Erste Einrichtung</h1>
   <p class="hint">Diese Seite erscheint nur einmal. Danach meldest du dich mit dem hier angelegten Konto an.</p>
+  <ol class="setup-steps" aria-label="Schritte">
+    <li data-step="1" class="is-active">Konto</li>
+    <li data-step="2">Erreichbarkeit</li>
+    <li data-step="3">Abschluss</li>
+  </ol>
   <form id="setup-form">
+  <section data-step-panel="1">
     <fieldset>
       <legend>Setup-Token</legend>
       <label for="setupToken">Setup-Token (aus der Konsolenausgabe von install.sh bzw. ops/docker/.env)</label>
@@ -58,11 +65,24 @@ export const SETUP_HTML = `<!doctype html>
       <label for="adminPasswordConfirm">Passwort wiederholen</label>
       <input id="adminPasswordConfirm" name="adminPasswordConfirm" type="password" required minlength="14" autocomplete="new-password">
     </fieldset>
+  </section>
+  <section data-step-panel="2" hidden>
+    <p class="hint">Wähle, wie Arbeitsplätze das Ticketsystem erreichen. Der Server stellt nach dem Abschluss selbst um. Alles lässt sich später unter Systemeinstellungen › Domain &amp; HTTPS ändern.</p>
+    <div id="setup-web-access"></div>
+    <p id="setup-web-unavailable" class="hint" hidden>Die Erreichbarkeit kann auf diesem Server nicht aus dem Browser umgestellt werden. Das Ticketsystem bleibt unter der aktuellen Adresse erreichbar; ändern lässt sie sich später in den Systemeinstellungen.</p>
+    <label class="wa-option setup-keep"><input type="checkbox" id="setup-web-keep"><span>Aktuelle Adresse vorerst beibehalten</span></label>
+  </section>
+  <section data-step-panel="3" hidden>
+    <div id="setup-summary" class="setup-summary"></div>
+  </section>
     <p id="setup-error" class="error" role="alert" hidden></p>
-    <button type="submit" id="setup-submit">Einrichtung abschließen</button>
+    <div class="setup-nav">
+      <button type="button" id="setup-back" class="secondary" hidden>Zurück</button>
+      <button type="submit" id="setup-submit">Weiter</button>
+    </div>
   </form>
 </main>
-<script src="/setup/setup.js"></script>
+<script type="module" src="/setup/setup.js"></script>
 <aside class="cpal-origin" role="note" aria-label="Ursprung des Ticket-Systems">
   <span class="cpal-origin__phrase">Originalprojekt Ticket-System-web von <strong>U:Bodigat</strong></span>
   <span class="cpal-origin__meta"><a href="https://github.com/ubodigat/Ticket-System-web" target="_blank" rel="noopener noreferrer">github.com/ubodigat/Ticket-System-web</a> · Copyright © 2026 U:Bodigat · CPAL-1.0</span>
@@ -100,9 +120,26 @@ body {
   border: 1px solid var(--border);
   border-radius: 8px;
   padding: 32px;
-  max-width: 480px;
+  max-width: 820px;
   width: 100%;
 }
+[hidden] { display: none !important; }
+.setup-steps { display: flex; gap: 8px; list-style: none; padding: 0; margin: 0 0 20px; counter-reset: step; flex-wrap: wrap; }
+.setup-steps li { counter-increment: step; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--border); color: var(--muted); font-size: .85rem; }
+.setup-steps li::before { content: counter(step) ". "; }
+.setup-steps li.is-active { border-color: var(--accent); color: var(--text); }
+.setup-nav { display: flex; gap: 10px; }
+.setup-nav button { flex: 1 1 0; }
+button.secondary { background: transparent; border: 1px solid var(--border); color: var(--text); }
+select { width: 100%; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--border); background: #11131a; color: var(--text); font-size: .95rem; }
+.setup-keep { margin-top: 14px; }
+.setup-summary { display: grid; gap: 8px; margin-bottom: 18px; font-size: .9rem; }
+.setup-summary dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 14px; margin: 0; }
+.setup-summary dt { color: var(--muted); }
+.setup-summary dd { margin: 0; overflow-wrap: anywhere; }
+.setup-web { display: grid; gap: 10px; padding: 14px; border: 1px solid var(--border); border-radius: 10px; }
+.setup-web pre { max-height: 220px; overflow: auto; font-size: 12px; white-space: pre-wrap; margin: 0; }
+.setup-fingerprint { overflow-wrap: anywhere; user-select: all; font-size: 12px; }
 h1 { margin: 0 0 8px; font-size: 1.5rem; }
 .hint { color: var(--muted); margin: 0 0 24px; font-size: 0.9rem; }
 fieldset { border: 1px solid var(--border); border-radius: 8px; margin: 0 0 20px; padding: 16px; }
@@ -157,7 +194,8 @@ button:disabled { opacity: 0.6; cursor: default; }
 .cpal-origin a { color: inherit; text-decoration: underline; text-underline-offset: 2px; overflow-wrap: anywhere; }
 `;
 
-export const SETUP_JS = `
+export const SETUP_JS = `import { createWebAccessForm, webAccessText } from '/js/web-access-form.js';
+
 const password = document.getElementById('adminPassword');
 const passwordRequirements = document.getElementById('setup-password-requirements');
 password.setAttribute('aria-describedby', 'setup-password-requirements');
@@ -170,54 +208,161 @@ const updatePasswordRequirements = () => {
 password.addEventListener('focus', () => { passwordRequirements.hidden = false; updatePasswordRequirements(); });
 password.addEventListener('input', updatePasswordRequirements);
 password.addEventListener('blur', () => { passwordRequirements.hidden = true; });
+
 const form = document.getElementById('setup-form');
 const errorBox = document.getElementById('setup-error');
 const submitBtn = document.getElementById('setup-submit');
+const backBtn = document.getElementById('setup-back');
+const keep = document.getElementById('setup-web-keep');
+const t = webAccessText('de');
+let step = 1;
+let webForm = null;
+let webState = null;
+let webConfig = null;
+const fail = message => { errorBox.textContent = message; errorBox.hidden = false; };
+const el = (tag, text, className) => { const node = document.createElement(tag); if (text !== undefined) node.textContent = text; if (className) node.className = className; return node; };
+const token = () => document.getElementById('setupToken').value.trim();
+
+const loadWebState = async () => {
+  const res = await fetch('/api/v1/setup/web-access-status', { headers: { 'x-setup-token': token() } }).catch(() => null);
+  if (res && res.status === 403) return { error: 'token' };
+  if (!res || !res.ok) return { available: false };
+  return res.json().catch(() => ({ available: false }));
+};
+
+const show = next => {
+  step = next;
+  document.querySelectorAll('[data-step-panel]').forEach(panel => { panel.hidden = Number(panel.dataset.stepPanel) !== step; });
+  document.querySelectorAll('.setup-steps li').forEach(item => item.classList.toggle('is-active', Number(item.dataset.step) === step));
+  backBtn.hidden = step === 1;
+  submitBtn.textContent = step === 3 ? 'Einrichtung abschließen' : 'Weiter';
+  errorBox.hidden = true;
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+};
+
+const describe = config => {
+  if (!config) return 'Aktuelle Adresse beibehalten';
+  const names = { ip: t.ip, dns: t.dns, 'dns-custom': t.dnsCustom, mdns: t.mdns, 'company-nat': t.company + ': ' + t.companyNat,
+    'company-proxy': t.company + ': ' + t.companyProxy, 'company-tunnel': t.company + ': ' + t.companyTunnel, internet: t.internet };
+  return names[config.variant] || config.variant;
+};
+const renderSummary = data => {
+  const box = document.getElementById('setup-summary');
+  const list = el('dl');
+  const add = (label, value) => { list.append(el('dt', label), el('dd', value)); };
+  add('Unternehmen', data.companyName);
+  add('Portal', data.portalName);
+  add('Administrator', data.adminUsername + ' (' + data.adminEmail + ')');
+  add('Erreichbarkeit', describe(webConfig));
+  if (webConfig) {
+    add('Adresse', webConfig.address || webConfig.domain || '');
+    if (webConfig.httpsPort) add('HTTPS-Port', String(webConfig.httpsPort));
+    add('Office-Ansicht', webConfig.office?.enabled ? (webConfig.office.mode === 'port' ? 'ja, Port ' + webConfig.office.port : 'ja, ' + webConfig.office.domain) : 'nein');
+    add('Virenscan', webConfig.antivirus ? 'ja' : 'nein');
+  }
+  box.replaceChildren(list, el('p', webConfig ? 'Nach dem Abschluss stellt der Server um. Die neue Adresse öffnest du danach und bestätigst sie dort.' : 'Die Erreichbarkeit lässt sich später in den Systemeinstellungen ändern.', 'hint'));
+};
+
+backBtn.addEventListener('click', () => show(step - 1));
+keep.addEventListener('change', () => { document.getElementById('setup-web-access').hidden = keep.checked; });
+
+const completed = (body) => {
+  const done = el('section', undefined, 'setup-done');
+  const text = el('p', 'Für Admin-Konten ist die Zwei-Faktor-Anmeldung Pflicht. Bei der ersten Anmeldung richtest du eine Authenticator-App oder einen Passkey ein und bestätigst das mit diesem einmaligen Code (24 Stunden gültig):');
+  const code = el('code', body.mfaEnrollCode || '', 'setup-code');
+  done.append(el('h2', 'Einrichtung abgeschlossen'), text, code);
+  if (body.webAccess && body.webAccess.error) {
+    done.append(el('p', 'Die Erreichbarkeit konnte nicht umgestellt werden (' + body.webAccess.error + '). Das Ticketsystem bleibt unter der aktuellen Adresse erreichbar; ändern lässt sie sich in den Systemeinstellungen.', 'error'));
+  }
+  const next = el('a', 'Weiter zur Anmeldung', 'setup-next');
+  next.href = '/login';
+  if (body.webAccess && body.webAccess.confirmUrl) {
+    const web = el('div', undefined, 'setup-web');
+    const status = el('p', 'Der Server stellt jetzt um. Das dauert meist eine bis wenige Minuten (mit Office länger) …');
+    const log = el('pre');
+    const confirm = el('a', 'Neue Adresse öffnen und bestätigen', 'setup-next');
+    confirm.href = body.webAccess.confirmUrl; confirm.target = '_blank'; confirm.rel = 'noopener'; confirm.hidden = true;
+    const ca = el('div'); ca.hidden = true;
+    web.append(el('strong', 'Erreichbarkeit'), status, confirm, ca, log);
+    done.append(web);
+    next.href = body.webAccess.url + '/login';
+    next.hidden = true;
+    const poll = async () => {
+      const state = await loadWebState();
+      const apply = state && state.apply;
+      log.textContent = (state && state.log || []).join('\\n');
+      if (apply && apply.status === 'pending') {
+        status.textContent = 'Umgestellt auf ' + (apply.url || body.webAccess.url) + '. Bitte die neue Adresse öffnen und dort bestätigen – sonst stellt der Server nach 10 Minuten zurück. Erscheint eine Zertifikatswarnung, zuerst das CA-Zertifikat einrichten.';
+        confirm.hidden = false; next.hidden = false;
+        const fingerprint = state.current && state.current.caFingerprint;
+        if (fingerprint) {
+          const link = el('a', 'CA-Zertifikat herunterladen', 'setup-next');
+          link.href = (apply.url || body.webAccess.url) + '/ticket-system-ca.crt';
+          ca.replaceChildren(el('p', 'Zertifikat der internen CA (einmal auf den Arbeitsplätzen als vertrauenswürdige Stammzertifizierungsstelle einrichten). Fingerabdruck (SHA-256):'), el('code', fingerprint, 'setup-fingerprint'), link);
+          ca.hidden = false;
+        }
+      } else if (apply && (apply.status === 'ok')) {
+        status.textContent = 'Die neue Adresse ist bestätigt.'; confirm.hidden = true; next.hidden = false; return;
+      } else if (apply && (apply.status === 'failed' || apply.status === 'reverted')) {
+        status.textContent = apply.status === 'failed' ? 'Die Umstellung ist fehlgeschlagen; die bisherige Adresse bleibt. Details siehe Protokoll. Ändern lässt sie sich in den Systemeinstellungen.' : 'Die neue Adresse wurde nicht bestätigt; die bisherige Adresse gilt wieder.';
+        confirm.hidden = true; next.href = '/login'; next.hidden = false; return;
+      }
+      setTimeout(poll, 3000);
+    };
+    setTimeout(poll, 2000);
+  }
+  done.append(next);
+  form.replaceWith(done);
+  document.querySelector('.setup-steps').hidden = true;
+};
 
 form.addEventListener('submit', async (event) => {
   event.preventDefault();
   errorBox.hidden = true;
   const data = Object.fromEntries(new FormData(form).entries());
-
-  if (data.adminPassword !== data.adminPasswordConfirm) {
-    errorBox.textContent = 'Die Passwörter stimmen nicht überein.';
-    errorBox.hidden = false;
-    return;
+  if (step === 1) {
+    if (data.adminPassword !== data.adminPasswordConfirm) return fail('Die Passwörter stimmen nicht überein.');
+    submitBtn.disabled = true;
+    const state = await loadWebState();
+    submitBtn.disabled = false;
+    if (state.error === 'token') return fail('Das Setup-Token ist falsch. Es steht in der Ausgabe des Installers.');
+    webState = state;
+    const unavailable = !state.available || !state.current;
+    document.getElementById('setup-web-unavailable').hidden = !unavailable;
+    keep.closest('label').hidden = unavailable;
+    if (!unavailable && !webForm) webForm = createWebAccessForm(document.getElementById('setup-web-access'), { lang: 'de', state: state.current, idPrefix: 'setup-wa' });
+    document.getElementById('setup-web-access').hidden = unavailable || keep.checked;
+    return show(2);
   }
-
+  if (step === 2) {
+    webConfig = null;
+    if (webForm && !keep.checked && webState && webState.available) {
+      const read = await webForm.read();
+      if (read.errors) return fail('Bitte die markierten Angaben zur Erreichbarkeit prüfen.');
+      webConfig = read.config;
+    }
+    renderSummary(data);
+    return show(3);
+  }
+  delete data.adminPasswordConfirm;
+  for (const key of Object.keys(data)) if (key.startsWith('setup-wa')) delete data[key];
+  const payload = { companyName: data.companyName, portalName: data.portalName, adminUsername: data.adminUsername, adminEmail: data.adminEmail,
+    adminName: data.adminName, adminPassword: data.adminPassword, setupToken: data.setupToken, ...(webConfig ? { webAccess: webConfig } : {}) };
   submitBtn.disabled = true;
   try {
-    const res = await fetch('/api/v1/setup/complete', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify(data)
-    });
-    const body = await res.json();
+    const res = await fetch('/api/v1/setup/complete', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload) });
+    const body = await res.json().catch(() => ({}));
     if (!res.ok) {
-      errorBox.textContent = body.detail || 'Einrichtung fehlgeschlagen.';
-      errorBox.hidden = false;
+      const certificateErrors = { certificate_invalid: 'Das Zertifikat ist keine gültige PEM-Datei.', certificate_expired: 'Das Zertifikat ist abgelaufen oder noch nicht gültig.',
+        certificate_host_mismatch: 'Das Zertifikat passt nicht zum eingegebenen Namen.', key_invalid: 'Der private Schlüssel ist ungültig.',
+        key_encrypted: 'Der private Schlüssel ist mit einem Passwort geschützt. Bitte unverschlüsselt hochladen.', key_mismatch: 'Der private Schlüssel gehört nicht zu diesem Zertifikat.' };
+      fail(certificateErrors[body.error] || body.detail || 'Einrichtung fehlgeschlagen.');
       submitBtn.disabled = false;
       return;
     }
-    // Einrichtungscode fuer die verpflichtende Zwei-Faktor-Anmeldung einmalig anzeigen.
-    const done = document.createElement('section');
-    done.className = 'setup-done';
-    const title = document.createElement('h2');
-    title.textContent = 'Einrichtung abgeschlossen';
-    const text = document.createElement('p');
-    text.textContent = 'Für Admin-Konten ist die Zwei-Faktor-Anmeldung Pflicht. Bei der ersten Anmeldung richtest du eine Authenticator-App oder einen Passkey ein und bestätigst das mit diesem einmaligen Code (24 Stunden gültig):';
-    const code = document.createElement('code');
-    code.className = 'setup-code';
-    code.textContent = body.mfaEnrollCode || '';
-    const next = document.createElement('a');
-    next.href = '/login';
-    next.className = 'setup-next';
-    next.textContent = 'Weiter zur Anmeldung';
-    done.append(title, text, code, next);
-    form.replaceWith(done);
+    completed(body);
   } catch (err) {
-    errorBox.textContent = 'Verbindung zum Server fehlgeschlagen.';
-    errorBox.hidden = false;
+    fail('Verbindung zum Server fehlgeschlagen.');
     submitBtn.disabled = false;
   }
 });

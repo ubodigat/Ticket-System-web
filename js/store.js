@@ -1150,6 +1150,27 @@ export const Store = {
         const res = await fetch('/api/v2/system/info', { credentials: 'same-origin' }).catch(() => null);
         return res && res.ok ? res.json() : null;
     },
+    // Erreichbarkeit (Systemeinstellungen > Domain & HTTPS): Stand, Umstellung (mit Step-up), Abbruch.
+    getWebAccess: async () => {
+        const res = await fetch('/api/v2/web-access', { credentials: 'same-origin' }).catch(() => null);
+        if (!res) return { httpStatus: 0 };
+        const body = await res.json().catch(() => ({}));
+        return { ...body, httpStatus: res.status };
+    },
+    applyWebAccess: async (config, password, totpCode) => {
+        const res = await fetch('/api/v2/web-access/apply', {
+            method: 'POST', credentials: 'same-origin',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ config, password, totp_code: totpCode || undefined })
+        }).catch(() => null);
+        if (!res) return { httpStatus: 0 };
+        const body = await res.json().catch(() => ({}));
+        return { ...body, httpStatus: res.status };
+    },
+    revertWebAccess: async () => {
+        const res = await fetch('/api/v2/web-access/revert', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: '{}' }).catch(() => null);
+        return res ? res.status : 0;
+    },
     runUpdate: async (expectedCommit, password, totpCode) => {
         const res = await fetch('/api/v2/update/run', {
             method: 'POST', credentials: 'same-origin',
@@ -1304,7 +1325,9 @@ export const Store = {
         if (!res) return { error: 'network' };
         if (res.status === 429) return { error: 'rate_limited' };
         if (res.status === 413) return { error: 'backup_too_large' };
-        return res.ok ? { ok: true } : { error: (await res.json().catch(() => ({}))).error || 'failed' };
+        // Antwort: Version und Herkunft aus dem Kopf der Sicherung (Warnhinweise vor dem Einspielen).
+        const payload = await res.json().catch(() => ({}));
+        return res.ok ? { ok: true, preview: payload } : { error: payload.error || 'failed' };
     },
     restoreBackup: async (body) => {
         const res = await fetch('/api/v2/system/backup/restore', {

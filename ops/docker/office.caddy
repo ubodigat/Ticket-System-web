@@ -1,7 +1,8 @@
-# Security-Audit R-24: ONLYOFFICE Document Server unter einer EIGENEN Subdomain (eigene Herkunft).
-# Unter /office/ der Hauptdomain haette eine XSS-Luecke im Document Server das CSRF-Cookie lesen und
-# im Namen der angemeldeten Person API-Aufrufe ausfuehren koennen. Cookies der Hauptdomain sind ohne
-# Domain-Attribut gesetzt und deshalb fuer diese Subdomain nicht sichtbar.
-# install.sh kopiert diese Datei nach caddy-sites/ (nur mit --enable-office-viewer). Der eigentliche
-# Site-Block haengt von der Betriebsart ab (caddy-modes/direct-office.caddy bzw. proxy-office.caddy).
-import /etc/caddy/modes/{$CADDY_SITE_MODE:direct}-office.caddy
+# Security-Audit R-24: ONLYOFFICE Document Server immer unter einer EIGENEN Herkunft -- eigener Port
+# derselben Adresse (OFFICE_MODE=port) oder eigene Subdomain (OFFICE_MODE=subdomain). Unter /office/ der
+# Hauptadresse haette eine XSS-Luecke im Document Server das CSRF-Cookie lesen und im Namen der
+# angemeldeten Person API-Aufrufe ausfuehren koennen. Die __Host-Cookies der Hauptadresse sind an genau
+# diese Herkunft (Schema, Name UND Port) gebunden und fuer die Office-Herkunft nicht sichtbar.
+# install.sh kopiert diese Datei nach caddy-sites/, solange Office eingeschaltet ist. Der eigentliche
+# Site-Block haengt von Betriebsart und Office-Variante ab (caddy-modes/<betriebsart>-office-<variante>.caddy).
+import /etc/caddy/modes/{$CADDY_SITE_MODE:direct}-office-{$OFFICE_MODE:subdomain}.caddy

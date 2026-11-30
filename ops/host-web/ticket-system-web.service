@@ -1,0 +1,17 @@
+# Verarbeitet Anfragen der App zur Erreichbarkeit (Adresse, Zertifikat, Ports, Office, Virenscan).
+# Lange Laeufe startet das Skript als eigene, kurzlebige systemd-Unit; diese Unit endet sofort wieder.
+[Unit]
+Description=Ticket-System: Erreichbarkeit umstellen (Anfragen verarbeiten)
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/libexec/ticket-system-web dispatch
+TimeoutStartSec=60
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true

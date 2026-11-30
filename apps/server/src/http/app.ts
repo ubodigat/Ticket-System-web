@@ -27,6 +27,7 @@ import { registerKnowledgeRoutes } from './routes/knowledge.js';
 import { registerRecurringRoutes } from './routes/recurring.js';
 import { registerMfaRoutes } from './routes/mfa.js';
 import { registerUpdateRoutes } from './routes/update.js';
+import { registerWebAccessRoutes } from './routes/webAccess.js';
 import { registerTodoRoutes } from './routes/todos.js';
 import { registerUploadRoutes } from './routes/uploads.js';
 import { registerPreferenceRoutes } from './routes/preferences.js';
@@ -262,6 +263,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   registerOfficeViewerRoutes(app, { env: deps.env, keyProvider: deps.keyProvider });
   registerMfaRoutes(app, { env: deps.env, keyProvider: deps.keyProvider });
   registerUpdateRoutes(app, { env: deps.env, keyProvider: deps.keyProvider });
+  registerWebAccessRoutes(app, { env: deps.env, keyProvider: deps.keyProvider });
   registerSystemInfoRoutes(app, { env: deps.env, keyProvider: deps.keyProvider });
   registerBackupRoutes(app, { env: deps.env, keyProvider: deps.keyProvider });
   registerPrivacyRoutes(app, { env: deps.env, keyProvider: deps.keyProvider });

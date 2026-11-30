@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { loadEnv } from '../src/config/env.js';
+import { hostInstallDir, loadEnv } from '../src/config/env.js';
 
 function freshLoadEnv(source: NodeJS.ProcessEnv) {
   // loadEnv cached ihr Ergebnis modulintern; für isolierte Tests importieren wir die Funktion
@@ -50,5 +50,16 @@ describe('loadEnv', () => {
     });
     expect(env.UPDATE_BRIDGE_DIR).toBeUndefined();
     expect(env.ONLYOFFICE_PUBLIC_URL).toBeUndefined();
+  });
+});
+
+describe('HOST_INSTALL_DIR (nur Anzeige der Server-Befehle)', () => {
+  it('uebernimmt nur einfache absolute Pfade', () => {
+    expect(hostInstallDir('/opt/ticket-system')).toBe('/opt/ticket-system');
+    expect(hostInstallDir('/srv/help_desk-2/app.v1/')).toBe('/srv/help_desk-2/app.v1');
+    for (const value of [undefined, '', '/', 'opt/ticket-system', '/opt/../etc', '/opt/./x', '/opt/ticket system', '/opt/x;rm -rf /',
+      '/opt/$(id)', '/opt/x\nrm', '//opt', '/' + 'a'.repeat(200), 42]) {
+      expect(hostInstallDir(value), String(value)).toBeUndefined();
+    }
   });
 });

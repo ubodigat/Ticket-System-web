@@ -78,6 +78,9 @@ export const ENCRYPTED_COLUMNS: readonly EncryptedColumn[] = [
   col('users.name', 'users', 'name_enc', 'name'),
   col('users.email', 'users', 'email_enc', 'email'),
   col('users.totp_secret', 'users', 'totp_secret_enc', 'totp_secret'),
+  // Neu einzurichtendes TOTP-Secret bei bereits aktiver 2FA (http/routes/mfa.ts) -- gleicher Zweck und
+  // gleicher AAD-Feldname wie totp_secret_enc, weil es nach der Bestaetigung dorthin wandert.
+  col('users.totp_secret', 'users', 'totp_pending_secret_enc', 'totp_secret'),
   ...['phone', 'mobile', 'job_title', 'office_location'].map(field => col(`users.${field}`, 'users', field, field)),
   col('users.outlook_refresh_token', 'users', 'outlook_refresh_token_enc', 'outlook_refresh_token'),
   col('users.avatar_image', 'users', 'avatar_image_enc', 'avatar_image'),

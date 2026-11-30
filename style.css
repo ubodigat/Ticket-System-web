@@ -7074,9 +7074,22 @@ input.is-invalid { border-color: var(--danger) !important; }
 .cv-rule-list { display: flex; flex-direction: column; gap: 8px; margin-bottom: 8px; }
 .cv-rule-row { display: grid; grid-template-columns: minmax(160px, 260px) minmax(0, 1fr) auto; gap: 8px; align-items: center; }
 @media (max-width: 700px) { .cv-rule-row { grid-template-columns: minmax(0, 1fr) auto; } .cv-rule-fields { grid-column: 1 / -1; } }
-.upd-enabled-warning { display: flex; gap: 12px; align-items: flex-start; }
-.upd-enabled-warning > svg { flex: none; margin-top: 2px; color: var(--warning); }
-.upd-enabled-warning p { margin: 4px 0 8px; }
+.upd-approval { display: flex; gap: 12px; align-items: flex-start; margin-top: 12px; }
+.upd-approval > svg { flex: none; margin-top: 2px; }
+.upd-approval p { margin: 4px 0 8px; }
+.upd-approval p:last-child { margin-bottom: 0; }
+.upd-checks { display: flex; align-items: center; gap: 6px; margin: 10px 0 0; }
+/* Systemeinstellungen > Domain & HTTPS (Erreichbarkeit, js/web-access-form.js) */
+.web-access-ca { display: flex; gap: 10px; align-items: flex-start; margin-top: 12px; }
+.web-access-ca > svg { flex: none; margin-top: 2px; }
+.web-access-ca p { margin: 4px 0 0; }
+.web-access-fingerprint { overflow-wrap: anywhere; user-select: all; }
+.web-access-pending { margin-top: 12px; display: grid; gap: 6px; justify-items: start; }
+.web-access-pending p { margin: 0; }
+.web-access-log { margin-top: 10px; }
+.web-access-log pre { max-height: 260px; overflow: auto; font-size: 12px; white-space: pre-wrap; }
+.web-access-form-host { margin-bottom: 12px; }
+.web-access-actions { justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 
 /* Rechte mit Oberbegriffen */
 .perm-toolbar { display: flex; justify-content: flex-end; gap: 6px; margin-bottom: 8px; }

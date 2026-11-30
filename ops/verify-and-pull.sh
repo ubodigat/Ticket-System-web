@@ -1,53 +1,63 @@
 #!/usr/bin/env bash
-# Security-Audit R-14: "git pull --ff-only" allein bringt keinerlei Integritaetspruefung --
-# jeder, der in die Lage versetzt wird, den Remote zu manipulieren (kompromittiertes GitHub-Konto,
-# DNS-/MITM-Angriff auf einen Fork, ...), koennte sonst unbemerkt Code einschleusen, der bei einem
-# manuellen Update direkt uebernommen wird. Dieses Skript holt neue Commits, prueft den neuen
-# HEAD auf eine gueltige GPG-Signatur (git verify-commit) und mergt nur bei Erfolg.
+# Manuelles Update, Schritt 1: neuen Stand pruefen und uebernehmen (danach "bash install.sh").
+# Security-Audit R-14: "git pull" allein prueft nichts. Dieses Skript holt neue Commits, zeigt die
+# Aenderungen, prueft ALLE Dateien des neuen Stands per SHA-256 gegen install-manifest.sha256 (gleiche
+# Pruefung wie der Online-Updater) und -- falls fuer Online-Updates ein GPG-Schluessel hinterlegt ist
+# (/etc/ticket-system-updater/keys) -- zusaetzlich die Signatur. Uebernommen wird erst nach Bestaetigung
+# des angezeigten Commits und nur als Fast-Forward.
 #
-# Voraussetzung: der oeffentliche Schluessel der Person/des Prozesses, die main signiert, muss
-# vorher lokal importiert sein (gpg --import <schluessel>.asc). Ohne importierten Schluessel
-# bricht dieses Skript bewusst ab (fail-closed), statt stillschweigend ungeprueft zu aktualisieren.
+#   bash ops/verify-and-pull.sh [--commit=<40 Hex-Zeichen>]   (ohne Terminal ist --commit Pflicht)
 set -euo pipefail
 
-if [[ ! -d .git ]]; then
-  echo "Bitte aus dem Wurzelverzeichnis des geklonten Repositories ausfuehren." >&2
-  exit 1
-fi
+REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+KEY_DIR="${TICKET_SYSTEM_UPDATE_KEYS:-/etc/ticket-system-updater/keys}"
+BRANCH=main
+confirm=""
+for arg in "$@"; do
+  case "$arg" in
+    --commit=*) confirm="${arg#--commit=}" ;;
+    *) echo "Unbekannte Option: $arg" >&2; exit 2 ;;
+  esac
+done
+git_repo() { git -C "$REPO_DIR" -c safe.directory="$REPO_DIR" "$@"; }
 
-echo "==> Hole neue Commits und Release-Tags (noch kein Merge)"
-git fetch --tags origin
+[[ -d "$REPO_DIR/.git" ]] || { echo "Kein Git-Repository: $REPO_DIR" >&2; exit 1; }
+[[ -z "$(git_repo status --porcelain)" ]] || { echo "Lokale Aenderungen vorhanden (git status) -- bitte zuerst bereinigen." >&2; exit 1; }
 
-TARGET_REF="origin/$(git rev-parse --abbrev-ref HEAD)"
-NEW_HEAD="$(git rev-parse "$TARGET_REF")"
-CURRENT_HEAD="$(git rev-parse HEAD)"
-
+echo "==> Neuen Stand holen (noch keine Aenderung)"
+git_repo fetch --quiet --tags origin "$BRANCH"
+NEW_HEAD="$(git_repo rev-parse "origin/$BRANCH")"
+CURRENT_HEAD="$(git_repo rev-parse HEAD)"
 if [[ "$NEW_HEAD" == "$CURRENT_HEAD" ]]; then
   echo "Bereits auf dem neuesten Stand."
   exit 0
 fi
+git_repo merge-base --is-ancestor "$CURRENT_HEAD" "$NEW_HEAD" || { echo "Kein Fast-Forward moeglich -- bitte manuell pruefen." >&2; exit 1; }
 
-# Gueltig: Signatur auf dem Commit selbst oder auf einem Release-Tag (v*, release-*), der genau darauf zeigt.
-verified_tag=""
-for tag in $(git tag --points-at "$NEW_HEAD"); do
-  [[ "$tag" =~ ^(v|release-)[0-9A-Za-z._-]+$ ]] || continue
-  if git verify-tag "$tag" >/dev/null 2>&1; then verified_tag="$tag"; break; fi
-done
-echo "==> Pruefe Signatur von $NEW_HEAD"
-if [[ -n "$verified_tag" ]]; then
-  echo "Signierter Release-Tag: $verified_tag"
-elif ! git verify-commit "$NEW_HEAD" 2>&1; then
-  cat >&2 <<EOF
+printf '\nInstalliert:   %s\nNeue Version:  %s\nCommit:        %s\n\nAenderungen:\n' \
+  "$(git_repo log -1 --date=short --pretty='%h  %ad  %s' "$CURRENT_HEAD")" \
+  "$(git_repo log -1 --date=short --pretty='%h  %ad  %s' "$NEW_HEAD")" "$NEW_HEAD"
+git_repo log --no-merges --max-count=30 --date=short --pretty='  %ad %h %s' "$CURRENT_HEAD..$NEW_HEAD"
+printf '\n==> Pruefsummen'
+[[ -d "$KEY_DIR" ]] && printf ' und Signatur'
+printf '\n'
+conf="$(mktemp)"
+trap 'rm -f "$conf"' EXIT
+printf 'REPO_DIR=%q\nBRIDGE_DIR=%q\nKEY_DIR=%q\nARM_FILE=%q\n' "$REPO_DIR" /nonexistent "$KEY_DIR" /nonexistent > "$conf"
+TICKET_SYSTEM_UPDATER_CONF="$conf" bash "$REPO_DIR/ops/host-updater/ticket-system-updater.sh" verify "$NEW_HEAD" \
+  || { echo "Pruefung fehlgeschlagen -- nichts uebernommen." >&2; exit 1; }
 
-Der neue Commit ($NEW_HEAD) ist nicht mit einem bekannten Schluessel signiert.
-Kein automatischer Merge -- entweder:
-  1. den richtigen oeffentlichen Schluessel importieren (gpg --import ...) und erneut versuchen, oder
-  2. die Aenderungen manuell pruefen (git log HEAD..$TARGET_REF, git diff HEAD $TARGET_REF)
-     und bei Vertrauen bewusst selbst mergen: git merge --ff-only "$TARGET_REF"
-EOF
+if [[ -n "$confirm" ]]; then
+  [[ "$confirm" == "$NEW_HEAD" ]] || { echo "--commit passt NICHT zum neuen Stand ($NEW_HEAD). Nichts uebernommen." >&2; exit 1; }
+elif [[ -t 0 ]]; then
+  printf '\nDiesen Stand uebernehmen? Zum Bestaetigen "ja" eingeben: '
+  read -r answer
+  [[ "$answer" == "ja" || "$answer" == "yes" ]] || { echo "Nicht bestaetigt -- nichts uebernommen." >&2; exit 1; }
+else
+  echo "Ohne Terminal bitte den angezeigten Commit bestaetigen: bash $REPO_DIR/ops/verify-and-pull.sh --commit=$NEW_HEAD" >&2
   exit 1
 fi
 
-echo "==> Signatur gueltig, merge (fast-forward)"
-git merge --ff-only "$TARGET_REF"
-echo "Fertig. Jetzt 'bash install.sh' ausfuehren, um die Anwendung zu aktualisieren."
+echo "==> Uebernehmen (Fast-Forward)"
+git_repo merge --ff-only "$NEW_HEAD"
+echo "Fertig. Jetzt \"bash $REPO_DIR/install.sh\" ausfuehren, um die Anwendung zu aktualisieren."

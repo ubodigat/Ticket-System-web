@@ -24,7 +24,13 @@ ASSUME_YES=true
 ENABLE_UPDATES=false
 DISABLE_UPDATES=false
 ENABLE_ANTIVIRUS=false
+DISABLE_ANTIVIRUS=false
 ENABLE_OFFICE_VIEWER=false
+DISABLE_OFFICE_VIEWER=false
+# Office-Oberflaeche: "port" = eigene Herkunft ueber einen eigenen Port derselben Adresse (kein zweiter
+# DNS-Eintrag noetig), "subdomain" = eigene Subdomain (Pflicht hinter Reverse Proxy oder Tunnel).
+OFFICE_MODE_ARG=""
+OFFICE_PORT_ARG=""
 PUBLIC_DOMAIN_ARG=""
 ACME_EMAIL_ARG=""
 TLS_MODE_ARG=""
@@ -37,8 +43,13 @@ RECOVERY_KIT_PASSPHRASE=""
 # Proxy beendet HTTPS) oder tunnel (Cloudflare Zero-Trust-Tunnel, keine eingehenden Ports).
 WEB_MODE_ARG=""
 TRUSTED_PROXY_ARG=""
-HTTP_PORT_ARG=""
+HTTPS_PORT_ARG=""
 TUNNEL_TOKEN_FILE_ARG=""
+# Eigenes Zertifikat (--tls=custom): PEM-Dateien, werden geprueft und nach ops/tls/custom kopiert.
+TLS_CERT_FILE_ARG=""
+TLS_KEY_FILE_ARG=""
+# Nur Anzeige in der Oberflaeche: welche der Erreichbarkeits-Varianten gewaehlt wurde.
+WEB_VARIANT_ARG=""
 
 for arg in "$@"; do
   case "$arg" in
@@ -47,7 +58,15 @@ for arg in "$@"; do
     --enable-updates) ENABLE_UPDATES=true ;;
     --disable-updates) DISABLE_UPDATES=true ;;
     --enable-antivirus) ENABLE_ANTIVIRUS=true ;;
+    --disable-antivirus) DISABLE_ANTIVIRUS=true ;;
     --enable-office-viewer) ENABLE_OFFICE_VIEWER=true ;;
+    --disable-office-viewer) DISABLE_OFFICE_VIEWER=true ;;
+    --office-mode=*) OFFICE_MODE_ARG="${arg#--office-mode=}" ;;
+    --office-port=*) OFFICE_PORT_ARG="${arg#--office-port=}" ;;
+    --https-port=*) HTTPS_PORT_ARG="${arg#--https-port=}" ;;
+    --tls-cert-file=*) TLS_CERT_FILE_ARG="${arg#--tls-cert-file=}" ;;
+    --tls-key-file=*) TLS_KEY_FILE_ARG="${arg#--tls-key-file=}" ;;
+    --web-variant=*) WEB_VARIANT_ARG="${arg#--web-variant=}" ;;
     --domain=*) PUBLIC_DOMAIN_ARG="${arg#--domain=}" ;;
     --acme-email=*) ACME_EMAIL_ARG="${arg#--acme-email=}" ;;
     --tls=*) TLS_MODE_ARG="${arg#--tls=}" ;;
@@ -56,7 +75,7 @@ for arg in "$@"; do
     --backup-public-key=*) BACKUP_PUBLIC_KEY_ARG="${arg#--backup-public-key=}" ;;
     --web-mode=*) WEB_MODE_ARG="${arg#--web-mode=}" ;;
     --trusted-proxy=*) TRUSTED_PROXY_ARG="${arg#--trusted-proxy=}" ;;
-    --http-port=*) HTTP_PORT_ARG="${arg#--http-port=}" ;;
+    --http-port=*) echo "Es gibt nur HTTPS: --http-port entfaellt (Port 80 bleibt geschlossen). HTTPS-Port: --https-port=N" >&2; exit 1 ;;
     --tunnel-token-file=*) TUNNEL_TOKEN_FILE_ARG="${arg#--tunnel-token-file=}" ;;
     *) echo "Unknown option: $arg" >&2; exit 1 ;;
   esac
@@ -68,11 +87,25 @@ if [[ "$ENABLE_UPDATES" == "true" && "$DISABLE_UPDATES" == "true" ]]; then
   echo "--enable-updates and --disable-updates cannot be combined." >&2
   exit 1
 fi
-if [[ -n "$TLS_MODE_ARG" && "$TLS_MODE_ARG" != internal && "$TLS_MODE_ARG" != acme && "$TLS_MODE_ARG" != auto ]]; then
-  echo "--tls must be internal, acme or auto." >&2; exit 1
+if [[ -n "$TLS_MODE_ARG" && "$TLS_MODE_ARG" != internal && "$TLS_MODE_ARG" != acme && "$TLS_MODE_ARG" != auto && "$TLS_MODE_ARG" != custom ]]; then
+  echo "--tls must be internal, acme, custom or auto." >&2; exit 1
 fi
-if [[ "$WEB_ONLY" == true && ( "$ENABLE_UPDATES" == true || "$DISABLE_UPDATES" == true || "$ENABLE_ANTIVIRUS" == true || "$ENABLE_OFFICE_VIEWER" == true || -n "$OFFICE_DOMAIN_ARG" || -n "$BACKUP_PUBLIC_KEY_ARG" ) ]]; then
-  echo "--web-only configures the existing website only; do not combine it with installation options." >&2; exit 1
+if [[ ( -n "$TLS_CERT_FILE_ARG" || -n "$TLS_KEY_FILE_ARG" ) && "$TLS_MODE_ARG" != custom ]]; then
+  echo "--tls-cert-file/--tls-key-file are only used with --tls=custom." >&2; exit 1
+fi
+if [[ "$ENABLE_OFFICE_VIEWER" == true && "$DISABLE_OFFICE_VIEWER" == true ]] || [[ "$ENABLE_ANTIVIRUS" == true && "$DISABLE_ANTIVIRUS" == true ]]; then
+  echo "Enable and disable options of the same module cannot be combined." >&2; exit 1
+fi
+if [[ -n "$OFFICE_MODE_ARG" && "$OFFICE_MODE_ARG" != port && "$OFFICE_MODE_ARG" != subdomain ]]; then
+  echo "--office-mode must be port or subdomain." >&2; exit 1
+fi
+if [[ -n "$WEB_VARIANT_ARG" && ! "$WEB_VARIANT_ARG" =~ ^(ip|dns|dns-custom|mdns|company-nat|company-proxy|company-tunnel|internet)$ ]]; then
+  echo "Unknown --web-variant." >&2; exit 1
+fi
+# --web-only stellt eine bestehende Installation um (Webzugang, Office, Virenscan), ohne neu zu bauen.
+# Updates und Sicherungsschluessel bleiben bewusst eigene Schritte auf dem Server.
+if [[ "$WEB_ONLY" == true && ( "$ENABLE_UPDATES" == true || "$DISABLE_UPDATES" == true || -n "$BACKUP_PUBLIC_KEY_ARG" ) ]]; then
+  echo "--web-only cannot be combined with update or backup options." >&2; exit 1
 fi
 
 if [[ -n "${BASH_SOURCE[0]:-}" ]]; then
@@ -110,8 +143,10 @@ print_installation_summary() {
   printf '  Setup     %s%s/setup%s\n' "$cyan" "$PUBLIC_URL" "$reset"
 
   printf '\n  %sERSTE EINRICHTUNG%s\n' "$bold" "$reset"
-  printf '  1. Setup-Adresse im Browser öffnen.\n'
+  printf '  1. Setup-Adresse im Browser öffnen (Zertifikatswarnung: siehe unten).\n'
   printf '  2. Setup-Token eingeben und das erste Superadmin-Konto anlegen.\n'
+  printf '  3. Im Setup die Erreichbarkeit wählen (IP, eigener Name, .local, öffentlich),\n'
+  printf '     Ports und optional Office bzw. Virenscan -- der Server stellt selbst um.\n'
   printf '\n  Setup-Token (vertraulich):\n'
   printf '  %s%s%s\n' "$bold" "$setup_token" "$reset"
   printf '  Bis zum Abschluss der Einrichtung geheim halten.\n'
@@ -139,8 +174,8 @@ print_installation_summary() {
 
   printf '\n  %sBEI VERBINDUNGSPROBLEMEN%s\n' "$bold" "$reset"
   printf '  Die vollständige HTTPS-Adresse verwenden, nicht nur die IP.\n'
-  printf '  Firewall auf Server, Virtualisierungs-Host und Router prüfen (Ports 80/443\n'
-  printf '  bzw. die in der Konfiguration festgelegten Ports).\n'
+  printf '  Firewall auf Server, Virtualisierungs-Host und Router prüfen (Port 443\n'
+  printf '  bzw. der festgelegte HTTPS-Port; es gibt nur HTTPS, Port 80 bleibt zu).\n'
   printf '\n  Auf Server und Arbeitsplatz testen:\n'
   printf '    curl -k -I %s/index.html\n' "$PUBLIC_URL"
   printf '\n  Bei internen Zertifikaten die Caddy-CA auf den Endgeräten\n'
@@ -162,6 +197,9 @@ probe_public_asset() {
   local response
   local tls_options=() resolve_options=()
   if [[ -n "${WEB_PROBE_CA_FILE:-}" ]]; then tls_options=(--cacert "$WEB_PROBE_CA_FILE"); fi
+  # Eigenes Zertifikat: die ausstellende Firmen-CA kennt der Server meist nicht -- dann muss genau der
+  # oeffentliche Schluessel des hinterlegten Zertifikats ausgeliefert werden (Pinning statt Kette).
+  if [[ -n "${WEB_PROBE_PIN:-}" ]]; then tls_options=(--insecure --pinnedpubkey "$WEB_PROBE_PIN"); fi
   if [[ -n "${WEB_PROBE_RESOLVE:-}" ]]; then resolve_options=(--resolve "$WEB_PROBE_RESOLVE"); fi
   # Check certificate trust AND the hostname. Internal TLS uses the exported public Caddy CA.
   response=$(curl "${tls_options[@]}" "${resolve_options[@]}" --silent --show-error --noproxy '*' --connect-timeout 3 --max-time 10 \
@@ -363,7 +401,8 @@ install_host_updater() {
   trust_release_key_for_updates
   run_root install -d -m 0755 /usr/local/libexec
   run_root install -m 0755 "$SCRIPT_DIR/ops/host-updater/ticket-system-updater.sh" /usr/local/libexec/ticket-system-updater
-  printf 'REPO_DIR=%q\nBRIDGE_DIR=%q\nUPDATE_BRANCH=main\nALLOW_MAIN_DEPLOY=true\nKEY_DIR=/etc/ticket-system-updater/keys\n' \
+  # Ohne Freigabe (ops/online-updates.sh enable) kann der Dienst nur den Status melden.
+  printf 'REPO_DIR=%q\nBRIDGE_DIR=%q\nUPDATE_BRANCH=main\nKEY_DIR=/etc/ticket-system-updater/keys\nARM_FILE=/etc/ticket-system-updater/armed\n' \
     "$SCRIPT_DIR" "$UPDATE_BRIDGE_HOST_DIR" | run_root tee /etc/ticket-system-updater.conf >/dev/null
   run_root chmod 0600 /etc/ticket-system-updater.conf
   run_root install -m 0644 "$SCRIPT_DIR/ops/host-updater/ticket-system-updater.service" /etc/systemd/system/ticket-system-updater.service
@@ -371,6 +410,39 @@ install_host_updater() {
   run_root systemctl daemon-reload
   run_root systemctl enable --now ticket-system-updater.path
   printf 'enabled=1\n' | run_root tee "$UPDATE_BRIDGE_HOST_DIR/state/agent.env" >/dev/null
+}
+
+# Dienst fuer die Erreichbarkeit (ops/host-web): stellt Adresse, Zertifikat, Ports, Office und Virenscan
+# auf Anfrage aus dem Setup bzw. den Systemeinstellungen um. Die App legt nur Anfragen ab; geprueft und
+# ausgefuehrt wird hier auf dem Host (gleiche Bauweise wie der Updater).
+install_web_agent() {
+  command -v systemctl >/dev/null 2>&1 || { warn "systemd not found -- address changes from the web interface are unavailable; use install.sh --web-only."; return 0; }
+  run_root mkdir -p "$WEB_BRIDGE_HOST_DIR/requests" "$WEB_BRIDGE_HOST_DIR/state" "$WEB_BRIDGE_HOST_DIR/work" "$WEB_BRIDGE_HOST_DIR/backup"
+  run_root chown root:root "$WEB_BRIDGE_HOST_DIR" "$WEB_BRIDGE_HOST_DIR/state" "$WEB_BRIDGE_HOST_DIR/work" "$WEB_BRIDGE_HOST_DIR/backup"
+  run_root chmod 0755 "$WEB_BRIDGE_HOST_DIR" "$WEB_BRIDGE_HOST_DIR/state"
+  run_root chmod 0700 "$WEB_BRIDGE_HOST_DIR/work" "$WEB_BRIDGE_HOST_DIR/backup"
+  run_root chown 10001:10001 "$WEB_BRIDGE_HOST_DIR/requests"
+  run_root chmod 0700 "$WEB_BRIDGE_HOST_DIR/requests"
+  run_root install -d -m 0755 /usr/local/libexec
+  run_root install -m 0755 "$SCRIPT_DIR/ops/host-web/ticket-system-web.sh" /usr/local/libexec/ticket-system-web
+  printf 'REPO_DIR=%q\nBRIDGE_DIR=%q\n' "$SCRIPT_DIR" "$WEB_BRIDGE_HOST_DIR" | run_root tee /etc/ticket-system-web.conf >/dev/null
+  run_root chmod 0600 /etc/ticket-system-web.conf
+  run_root install -m 0644 "$SCRIPT_DIR/ops/host-web/ticket-system-web.service" /etc/systemd/system/ticket-system-web.service
+  run_root install -m 0644 "$SCRIPT_DIR/ops/host-web/ticket-system-web.path" /etc/systemd/system/ticket-system-web.path
+  run_root systemctl daemon-reload
+  run_root systemctl enable --now ticket-system-web.path >/dev/null
+}
+
+# avahi fuer die Variante "name.local" (mDNS) mitbringen, aber ausgeschaltet lassen, bis sie gewaehlt wird --
+# so geht die Umstellung spaeter auch ohne Internet.
+ensure_mdns_packages() {
+  command -v avahi-publish >/dev/null 2>&1 && return 0
+  if apt_install avahi-daemon avahi-utils >/dev/null 2>&1; then
+    run_root touch /etc/ticket-system-avahi-managed
+    run_root systemctl disable --now avahi-daemon.socket avahi-daemon.service >/dev/null 2>&1 || true
+  else
+    warn "avahi could not be installed -- the variant 'name.local' is unavailable."
+  fi
 }
 
 # Taegliche, verschluesselte Datensicherung (systemd-Timer).
@@ -388,7 +460,8 @@ remove_host_updater() {
     run_root rm -f /etc/systemd/system/ticket-system-updater.path /etc/systemd/system/ticket-system-updater.service
     run_root systemctl daemon-reload >/dev/null 2>&1 || true
   fi
-  run_root rm -f /usr/local/libexec/ticket-system-updater /etc/ticket-system-updater.conf "$UPDATE_BRIDGE_HOST_DIR/state/agent.env"
+  run_root rm -f /usr/local/libexec/ticket-system-updater /etc/ticket-system-updater.conf "$UPDATE_BRIDGE_HOST_DIR/state/agent.env" \
+    /etc/ticket-system-updater/armed
   run_root find "$UPDATE_BRIDGE_HOST_DIR/requests" -mindepth 1 -delete 2>/dev/null || true
 }
 
@@ -444,35 +517,61 @@ subnet_gateway_cidr() {
   printf '%d.%d.%d.%d/32\n' $((value >> 24 & 255)) $((value >> 16 & 255)) $((value >> 8 & 255)) $((value & 255))
 }
 
+# Eigenes Zertifikat (--tls=custom): vollstaendige Kette und unverschluesselter Schluessel als PEM.
+# Geprueft werden Format, Groesse, Ablaufdatum, Name bzw. IP und dass der Schluessel zum Zertifikat passt.
+custom_certificate_ok() { # cert key host
+  local cert="$1" key="$2" host="$3" cert_pub key_pub check
+  [[ -f "$cert" && ! -L "$cert" && -f "$key" && ! -L "$key" ]] || { echo "Certificate or key file is missing." >&2; return 1; }
+  [[ "$(wc -c <"$cert")" -le 65536 && "$(wc -c <"$key")" -le 16384 ]] || { echo "Certificate or key file is too large." >&2; return 1; }
+  openssl x509 -in "$cert" -noout >/dev/null 2>&1 || { echo "The certificate is not a PEM certificate." >&2; return 1; }
+  openssl x509 -in "$cert" -noout -checkend 0 >/dev/null 2>&1 || { echo "The certificate has expired." >&2; return 1; }
+  if valid_ipv4 "$host"; then check=(-checkip "$host"); else check=(-checkhost "$host"); fi
+  openssl x509 -in "$cert" -noout "${check[@]}" 2>/dev/null | grep -q 'does match' || { echo "The certificate does not cover $host." >&2; return 1; }
+  openssl pkey -in "$key" -passin pass: -noout >/dev/null 2>&1 || { echo "The private key is unreadable or password-protected." >&2; return 1; }
+  cert_pub="$(openssl x509 -in "$cert" -noout -pubkey 2>/dev/null | openssl pkey -pubin -outform DER 2>/dev/null | sha256sum)"
+  key_pub="$(openssl pkey -in "$key" -passin pass: -pubout -outform DER 2>/dev/null | sha256sum)"
+  [[ -n "$cert_pub" && "$cert_pub" == "$key_pub" ]] || { echo "The private key does not match the certificate." >&2; return 1; }
+}
+
+# Legt ein gepruefte Zertifikat fuer Caddy ab (Verzeichnis nur fuer root, Schluessel 0600).
+install_custom_certificate() { # cert key
+  local dir="$SCRIPT_DIR/ops/tls/custom"
+  install -d -m 0700 "$dir" || return 1
+  install -m 0644 "$1" "$dir/cert.pem.new" && install -m 0600 "$2" "$dir/key.pem.new" || return 1
+  mv -f "$dir/cert.pem.new" "$dir/cert.pem" && mv -f "$dir/key.pem.new" "$dir/key.pem" || return 1
+  # Caddy laeuft ohne Capabilities als root: die Dateien muessen root gehoeren.
+  run_root chown -R 0:0 "$dir" 2>/dev/null || true
+}
+
 ensure_public_env_defaults() {
-  local domain email mode http_port https_port bind stored_policy requested web_mode stored_web_mode trusted
+  local domain email mode https_port bind stored_policy requested web_mode stored_web_mode trusted
   domain="${PUBLIC_DOMAIN_ARG:-$(public_env_value PUBLIC_DOMAIN)}"
   if [[ -z "$domain" || ( -z "${PUBLIC_DOMAIN_ARG:-}" && ( "$domain" == localhost || "$domain" == 127.0.0.1 ) ) ]]; then domain="$(detect_primary_ip)"; fi
   domain="${domain,,}"; domain="${domain%.}"
   email="${ACME_EMAIL_ARG:-$(public_env_value ACME_EMAIL)}"
   email="${email:-admin@example.invalid}"
-  http_port="${HTTP_PORT_ARG:-${HTTP_PORT:-$(public_env_value HTTP_PORT)}}"; http_port="${http_port:-80}"
-  https_port="${HTTPS_PORT:-$(public_env_value HTTPS_PORT)}"; https_port="${https_port:-443}"
+  https_port="${HTTPS_PORT_ARG:-${HTTPS_PORT:-$(public_env_value HTTPS_PORT)}}"; https_port="${https_port:-443}"
   bind="${BIND_ADDRESS:-$(public_env_value BIND_ADDRESS)}"; bind="${bind:-0.0.0.0}"
   stored_web_mode="$(public_env_value WEB_MODE)"
   web_mode="${WEB_MODE_ARG:-${stored_web_mode:-direct}}"
   if ! valid_public_host "$domain"; then echo "PUBLIC_DOMAIN must be a bare DNS name or IPv4 address, without scheme, port or path." >&2; return 1; fi
   if [[ ! "$email" =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,63}$ ]]; then echo "Invalid ACME_EMAIL." >&2; return 1; fi
   local port
-  for port in "$http_port" "$https_port"; do
-    if [[ ! "$port" =~ ^[1-9][0-9]{0,4}$ ]] || ((10#$port > 65535)); then echo "HTTP_PORT/HTTPS_PORT must be between 1 and 65535." >&2; return 1; fi
-  done
-  if [[ "$http_port" == "$https_port" ]]; then echo "HTTP_PORT and HTTPS_PORT must differ." >&2; return 1; fi
+  if [[ ! "$https_port" =~ ^[1-9][0-9]{0,4}$ ]] || ((10#$https_port > 65535)); then echo "HTTPS_PORT must be between 1 and 65535." >&2; return 1; fi
   if ! valid_ipv4 "$bind" && [[ ! "$bind" =~ ^\[[0-9a-fA-F:]+\]$ ]]; then echo "Invalid BIND_ADDRESS (IPv4 or bracketed IPv6 required)." >&2; return 1; fi
   if [[ "$web_mode" != direct && "$web_mode" != proxy && "$web_mode" != tunnel ]]; then echo "Invalid WEB_MODE: choose direct, proxy or tunnel." >&2; return 1; fi
   if [[ -n "${TRUSTED_PROXY_ARG:-}" && "$web_mode" != proxy ]]; then echo "--trusted-proxy is only used with --web-mode=proxy." >&2; return 1; fi
   if [[ "$web_mode" != direct ]]; then
-    # Reverse Proxy und Tunnel beenden HTTPS selbst; Caddy spricht dann nur noch HTTP mit genau diesem Dienst.
+    # Reverse Proxy und Tunnel nehmen die Verbindungen der Browser an und sprechen Caddy ebenfalls per HTTPS
+    # an (Zertifikat der internen CA, geprueft gegen /ticket-system-ca.crt) -- es gibt kein HTTP.
     if [[ "${DEV_MODE:-false}" == true || "$domain" == localhost ]] || valid_ipv4 "$domain"; then
       echo "--web-mode=$web_mode needs a DNS name, e.g. --domain=support.example.com (no IP address)." >&2; return 1
     fi
     if [[ -n "${TLS_MODE_ARG:-}" || -n "${ACME_EMAIL_ARG:-}" ]]; then
-      echo "--tls and --acme-email only apply to --web-mode=direct; with --web-mode=$web_mode the reverse proxy or tunnel provides the certificate." >&2; return 1
+      echo "--tls and --acme-email only apply to --web-mode=direct; with --web-mode=$web_mode the reverse proxy or tunnel provides the public certificate." >&2; return 1
+    fi
+    if [[ "$web_mode" == tunnel && -n "${HTTPS_PORT_ARG:-}" ]]; then
+      echo "--https-port does not apply to --web-mode=tunnel (the tunnel connects to Caddy internally)." >&2; return 1
     fi
     if [[ "$web_mode" == proxy ]]; then
       trusted="${TRUSTED_PROXY_ARG:-}"
@@ -492,18 +591,22 @@ ensure_public_env_defaults() {
     fi
     if [[ "$web_mode" == proxy && "$stored_web_mode" == tunnel && -z "${BIND_ADDRESS:-}" && "$bind" == 127.0.0.1 ]]; then bind=0.0.0.0; fi
     set_env_var PUBLIC_DOMAIN "$domain" "$ENV_FILE"
-    set_env_var HTTP_PORT "$http_port" "$ENV_FILE"
     set_env_var HTTPS_PORT "$https_port" "$ENV_FILE"
+    sed -i '/^HTTP_PORT=/d' "$ENV_FILE" # Nur HTTPS: einen HTTP-Port gibt es nicht.
     set_env_var BIND_ADDRESS "$bind" "$ENV_FILE"
     set_env_var WEB_MODE "$web_mode" "$ENV_FILE"
     set_env_var CADDY_SITE_MODE proxy "$ENV_FILE"
     set_env_var UPSTREAM_PROXY_CIDR "$trusted" "$ENV_FILE"
     # Der Browser sieht immer https://<domain> auf Port 443 des Proxys bzw. von Cloudflare.
     set_env_var PUBLIC_URL "https://$domain" "$ENV_FILE"
+    # Abschnitt Proxy/Tunnel -> Caddy: Zertifikat der internen CA (caddy-modes/proxy.caddy).
+    set_env_var TLS_MODE internal "$ENV_FILE"
+    set_env_var TLS_POLICY internal "$ENV_FILE"
+    if [[ -n "${WEB_VARIANT_ARG:-}" ]]; then set_env_var WEB_VARIANT "$WEB_VARIANT_ARG" "$ENV_FILE"; fi
     if [[ "$web_mode" == proxy ]]; then
-      log "Reverse proxy mode for $domain: forward https://$domain to http://<this server>:$http_port. Only $trusted is accepted."
+      log "Reverse proxy mode for $domain: forward https://$domain to https://<this server>:$https_port and verify the certificate (name $domain, CA /ticket-system-ca.crt). Only $trusted is accepted."
     else
-      log "Zero Trust tunnel mode for $domain: route the public hostname to http://caddy:80 in the tunnel configuration. No inbound ports are needed."
+      log "Zero Trust tunnel mode for $domain: route the public hostname to https://caddy:443 (Origin Server Name $domain, CA Pool /etc/ticket-system/ca.crt). No inbound ports are needed."
     fi
     return 0
   fi
@@ -521,34 +624,50 @@ ensure_public_env_defaults() {
       else mode=auto; fi
     fi
   fi
-  if [[ "$mode" != internal && "$mode" != acme && "$mode" != auto ]]; then echo "Invalid TLS_MODE: choose internal or acme." >&2; return 1; fi
-  if [[ "${DEV_MODE:-false}" == true || "$domain" == localhost ]] || valid_ipv4 "$domain"; then
+  if [[ "$mode" != internal && "$mode" != acme && "$mode" != auto && "$mode" != custom ]]; then echo "Invalid TLS_MODE: choose internal, acme or custom." >&2; return 1; fi
+  if [[ "$mode" == custom ]]; then
+    # Neues Zertifikat pruefen; ohne neue Dateien muss das vorhandene zur (ggf. neuen) Adresse passen.
+    local cert="${TLS_CERT_FILE_ARG:-$SCRIPT_DIR/ops/tls/custom/cert.pem}" key="${TLS_KEY_FILE_ARG:-$SCRIPT_DIR/ops/tls/custom/key.pem}"
+    if [[ -z "${TLS_CERT_FILE_ARG:-}" && -n "${TLS_KEY_FILE_ARG:-}" ]] || [[ -n "${TLS_CERT_FILE_ARG:-}" && -z "${TLS_KEY_FILE_ARG:-}" ]]; then
+      echo "--tls=custom needs both --tls-cert-file and --tls-key-file." >&2; return 1
+    fi
+    custom_certificate_ok "$cert" "$key" "$domain" || return 1
+  elif [[ "${DEV_MODE:-false}" == true || "$domain" == localhost ]] || valid_ipv4 "$domain"; then
     if [[ "$requested" == acme ]]; then echo "ACME mode requires a DNS name and cannot be combined with --dev or an IP address." >&2; return 1; fi
     mode=internal
   elif [[ "$mode" == auto ]]; then
     if [[ "$email" == admin@example.invalid ]]; then mode=internal; else mode=acme; fi
   fi
   if [[ "$mode" == acme && "$email" == admin@example.invalid ]]; then echo "ACME requires --acme-email=your-address@example.com. Use --tls=internal for a LAN-only domain." >&2; return 1; fi
+  # Let's Encrypt prueft ohne Port 80 nur per TLS-ALPN-01, und zwar immer ueber Port 443.
+  if [[ "$mode" == acme && "$https_port" != 443 ]]; then echo "Let's Encrypt validates over port 443 only (there is no HTTP): use --https-port=443 or --tls=internal." >&2; return 1; fi
   # Validate everything BEFORE touching the existing configuration.
   set_env_var PUBLIC_DOMAIN "$domain" "$ENV_FILE"
   set_env_var ACME_EMAIL "$email" "$ENV_FILE"
-  set_env_var HTTP_PORT "$http_port" "$ENV_FILE"
   set_env_var HTTPS_PORT "$https_port" "$ENV_FILE"
+  sed -i '/^HTTP_PORT=/d' "$ENV_FILE" # Nur HTTPS: einen HTTP-Port gibt es nicht (auch keine Weiterleitung).
   set_env_var BIND_ADDRESS "$bind" "$ENV_FILE"
   set_env_var WEB_MODE direct "$ENV_FILE"
   set_env_var CADDY_SITE_MODE direct "$ENV_FILE"
   set_env_var UPSTREAM_PROXY_CIDR "" "$ENV_FILE"
   set_env_var TLS_MODE "$mode" "$ENV_FILE"
-  if [[ "$mode" == internal ]]; then
+  if [[ "$mode" == custom ]]; then
+    if [[ -n "${TLS_CERT_FILE_ARG:-}" ]]; then install_custom_certificate "$TLS_CERT_FILE_ARG" "$TLS_KEY_FILE_ARG" || return 1; fi
+    # Caddy liest Zertifikat und Schluessel aus ops/tls/custom (caddy-modes/custom.caddy).
+    set_env_var CADDY_SITE_MODE custom "$ENV_FILE"
+    set_env_var TLS_POLICY internal "$ENV_FILE"
+    log "Own certificate for $domain (ops/tls/custom). Renew it there before it expires."
+  elif [[ "$mode" == internal ]]; then
     set_env_var TLS_POLICY internal "$ENV_FILE"
     warn "Internal HTTPS for $domain: client devices must trust the Caddy root CA. A DNS name alone does not make the certificate publicly trusted."
   else
     set_env_var TLS_POLICY "$email" "$ENV_FILE"
-    log "Public ACME HTTPS for $domain: public DNS and validation access on ports 80/443 are required. LAN-only DNS needs --tls=internal or a separately configured DNS-01 issuer."
+    log "Public ACME HTTPS for $domain: public DNS and port 443 reachable from the internet are required (TLS-ALPN-01, port 80 stays closed). LAN-only DNS needs --tls=internal."
   fi
   local url="https://$domain"
   if [[ "$https_port" != 443 ]]; then url="$url:$https_port"; fi
   set_env_var PUBLIC_URL "$url" "$ENV_FILE"
+  if [[ -n "${WEB_VARIANT_ARG:-}" ]]; then set_env_var WEB_VARIANT "$WEB_VARIANT_ARG" "$ENV_FILE"; fi
 }
 
 prepare_web_probe() {
@@ -558,24 +677,36 @@ prepare_web_probe() {
   [[ "$bind" != '[::]' ]] || bind='[::1]'
   WEB_PROBE_RESOLVE="$domain:$port:$bind"
   WEB_PROBE_CA_FILE=""
-  if [[ "$(public_env_value TLS_POLICY)" == internal ]]; then
-    ca_file="$SCRIPT_DIR/ops/tls/caddy-root.crt"
-    mkdir -p "$(dirname "$ca_file")" || return 1
-    local ca_tmp
-    ca_tmp="$(mktemp "${ca_file}.XXXXXX")" || return 1
-    chmod 0600 "$ca_tmp" || { rm -f "$ca_tmp"; return 1; }
-    for ((attempt=1; attempt<=30; attempt++)); do
-      if run_root docker compose -f "$COMPOSE_DIR/docker-compose.yml" --env-file "$ENV_FILE" exec -T caddy cat /data/caddy/pki/authorities/local/root.crt > "$ca_tmp" 2>/dev/null \
-        && openssl x509 -in "$ca_tmp" -noout >/dev/null 2>&1; then
-        mv "$ca_tmp" "$ca_file" && chmod 0644 "$ca_file" || { rm -f "$ca_tmp"; return 1; }
-        WEB_PROBE_CA_FILE="$ca_file"; return 0
-      fi
-      sleep 2
-    done
-    rm -f "$ca_tmp"
-    echo "Cannot read the PUBLIC Caddy root CA. Check the caddy container logs." >&2
-    return 1
+  WEB_PROBE_PIN=""
+  if [[ "$(public_env_value TLS_MODE)" == custom ]]; then
+    WEB_PROBE_PIN="sha256//$(openssl x509 -in "$SCRIPT_DIR/ops/tls/custom/cert.pem" -noout -pubkey | openssl pkey -pubin -outform DER | openssl dgst -sha256 -binary | openssl base64 -A)" || return 1
+    return 0
   fi
+  if [[ "$(public_env_value TLS_POLICY)" == internal ]]; then
+    fetch_internal_ca || return 1
+    WEB_PROBE_CA_FILE="$INTERNAL_CA_FILE"
+  fi
+}
+
+# Oeffentliches Zertifikat der internen CA (Caddy) nach ops/tls/ca/ca.crt: Pruefung der Webseite,
+# Download unter /ticket-system-ca.crt und CA Pool des Tunnels (/etc/ticket-system/ca.crt).
+INTERNAL_CA_FILE="$SCRIPT_DIR/ops/tls/ca/ca.crt"
+fetch_internal_ca() {
+  local attempt ca_tmp
+  mkdir -p "$(dirname "$INTERNAL_CA_FILE")" && chmod 0755 "$(dirname "$INTERNAL_CA_FILE")" || return 1
+  ca_tmp="$(mktemp "${INTERNAL_CA_FILE}.XXXXXX")" || return 1
+  chmod 0600 "$ca_tmp" || { rm -f "$ca_tmp"; return 1; }
+  for ((attempt=1; attempt<=30; attempt++)); do
+    if run_root docker compose -f "$COMPOSE_DIR/docker-compose.yml" --env-file "$ENV_FILE" exec -T caddy cat /data/caddy/pki/authorities/local/root.crt > "$ca_tmp" 2>/dev/null \
+      && openssl x509 -in "$ca_tmp" -noout >/dev/null 2>&1; then
+      mv "$ca_tmp" "$INTERNAL_CA_FILE" && chmod 0644 "$INTERNAL_CA_FILE" || { rm -f "$ca_tmp"; return 1; }
+      return 0
+    fi
+    sleep 2
+  done
+  rm -f "$ca_tmp"
+  echo "Cannot read the PUBLIC Caddy root CA. Check the caddy container logs." >&2
+  return 1
 }
 
 web_failure_help() {
@@ -637,13 +768,17 @@ ensure_tunnel_token() {
   run_root mv -f "$tmp" "$file" || { run_root rm -f "$tmp"; return 1; }
 }
 
-# Im Proxy-/Tunnel-Betrieb gibt es kein oeffentliches HTTPS am Server selbst: geprueft wird ueber Caddy
-# innerhalb seines Containers (127.0.0.1 ist dort zugelassen) mit dem richtigen Hostnamen.
+# Im Proxy-/Tunnel-Betrieb nimmt Caddy nur Verbindungen des Proxys bzw. Tunnels an: geprueft wird deshalb
+# innerhalb des Caddy-Containers (127.0.0.1 ist dort zugelassen) per HTTPS mit dem richtigen Namen (SNI)
+# und gegen die interne CA -- genau so, wie Proxy bzw. Tunnel das Zertifikat pruefen. Kein HTTP, kein -k.
 probe_internal_asset() { # path expected-content-type
-  local headers
-  headers="$(run_root docker compose -f "$COMPOSE_DIR/docker-compose.yml" --env-file "$ENV_FILE" exec -T caddy \
-    wget -S -q -O /dev/null -T 10 --header "Host: $(public_env_value PUBLIC_DOMAIN)" "http://127.0.0.1$1" 2>&1)" || return 1
-  grep -Eq '^ *HTTP/[0-9.]+ 200' <<<"$headers" && grep -Eiq "^ *content-type: $2" <<<"$headers"
+  local domain result
+  domain="$(public_env_value PUBLIC_DOMAIN)"
+  result="$(run_root docker compose -f "$COMPOSE_DIR/docker-compose.yml" --env-file "$ENV_FILE" exec -T caddy \
+    curl -sS -o /dev/null -m 10 -w '%{http_code} %{content_type}' --cacert /data/caddy/pki/authorities/local/root.crt \
+    --resolve "$domain:443:127.0.0.1" "https://$domain$1" 2>/dev/null)" || return 1
+  result="${result,,}"
+  [[ "$result" == "200 $2"* ]]
 }
 
 verify_proxy_web() {
@@ -673,6 +808,8 @@ verify_tunnel_connection() {
 # Startet bzw. entfernt den Tunnel-Container passend zur Betriebsart.
 apply_tunnel_service() {
   if [[ "$(public_env_value WEB_MODE)" == tunnel ]]; then
+    # Verzeichnis der CA muss vor dem Start bestehen (sonst legte Docker ein leeres an).
+    mkdir -p "$(dirname "$INTERNAL_CA_FILE")" && chmod 0755 "$(dirname "$INTERNAL_CA_FILE")" || return 1
     run_root docker compose -f "$COMPOSE_DIR/docker-compose.yml" --env-file "$ENV_FILE" --profile tunnel up -d --no-deps --force-recreate cloudflared
   else
     run_root docker compose -f "$COMPOSE_DIR/docker-compose.yml" --env-file "$ENV_FILE" --profile tunnel rm -sf cloudflared >/dev/null 2>&1 || true
@@ -682,8 +819,8 @@ apply_tunnel_service() {
 # Pruefung der Webseite passend zur Betriebsart; setzt bei "direct" WEB_PROBE_CA_FILE fuer die Ausgabe.
 verify_web_for_mode() {
   case "$(public_env_value WEB_MODE)" in
-    proxy) verify_proxy_web ;;
-    tunnel) verify_proxy_web && verify_tunnel_connection ;;
+    proxy) verify_proxy_web && fetch_internal_ca ;;
+    tunnel) verify_proxy_web && fetch_internal_ca && verify_tunnel_connection ;;
     *) prepare_web_probe && verify_public_web "$(public_env_value PUBLIC_URL)" ;;
   esac
 }
@@ -694,17 +831,180 @@ print_upstream_hints() {
   web_mode="$(public_env_value WEB_MODE)"; domain="$(public_env_value PUBLIC_DOMAIN)"
   office="$(public_env_value OFFICE_DOMAIN)"; [[ "$(public_env_value ONLYOFFICE_ENABLED)" == true ]] || office=""
   if [[ "$web_mode" == proxy ]]; then
-    printf '\nReverse proxy: forward https://%s%s to http://<IP of this server>:%s\n' "$domain" "${office:+ and https://$office}" "$(public_env_value HTTP_PORT)"
+    printf '\nReverse proxy: forward https://%s%s over HTTPS to https://<IP of this server>:%s\n' "$domain" "${office:+ and https://$office}" "$(public_env_value HTTPS_PORT)"
+    printf '  Verify the certificate: server name %s, trusted CA %s (also at https://%s/ticket-system-ca.crt).\n' "$domain" "$INTERNAL_CA_FILE" "$domain"
     printf '  Keep the Host header, send X-Forwarded-For, allow WebSockets and large uploads (>= 16 MB per request).\n'
     printf '  Only %s may connect; other clients are disconnected by Caddy.\n' "$(public_env_value UPSTREAM_PROXY_CIDR)"
     printf '  Firewall: allow TCP %s only from the reverse proxy, e.g.: ufw allow from %s to any port %s proto tcp\n' \
-      "$(public_env_value HTTP_PORT)" "$(public_env_value UPSTREAM_PROXY_CIDR)" "$(public_env_value HTTP_PORT)"
+      "$(public_env_value HTTPS_PORT)" "$(public_env_value UPSTREAM_PROXY_CIDR)" "$(public_env_value HTTPS_PORT)"
   elif [[ "$web_mode" == tunnel ]]; then
-    printf '\nZero Trust tunnel connected. In the tunnel configuration (Public hostnames) route:\n'
-    printf '  %s -> HTTP  caddy:80\n' "$domain"
-    [[ -z "$office" ]] || printf '  %s -> HTTP  caddy:80\n' "$office"
-    printf '  No inbound ports or port forwarding are needed; ports 80/443 are bound to 127.0.0.1 only.\n'
+    printf '\nZero Trust tunnel connected. In the tunnel configuration (Routes / Public hostnames) add per hostname:\n'
+    printf '  %s -> HTTPS  caddy:443   TLS: Origin Server Name %s, CA Pool /etc/ticket-system/ca.crt\n' "$domain" "$domain"
+    [[ -z "$office" ]] || printf '  %s -> HTTPS  caddy:443   TLS: Origin Server Name %s, CA Pool /etc/ticket-system/ca.crt\n' "$office" "$office"
+    printf '  Keep TLS verification on. No inbound ports or port forwarding are needed; port 443 is bound to 127.0.0.1 only.\n'
   fi
+}
+
+# Office-Oberflaeche (Security-Audit R-24) immer unter einer EIGENEN Herkunft, nie unter /office/ der
+# Hauptadresse (eine XSS-Luecke im Document Server wuerde sonst direkt im Ticketsystem wirken):
+#   port       eigener Port derselben Adresse (Standard im Direktbetrieb; geht auch mit IP und name.local,
+#              ohne zweiten DNS-Eintrag und mit demselben Zertifikat)
+#   subdomain  eigene Subdomain (Pflicht hinter Reverse Proxy oder Tunnel)
+configure_office() {
+  local site="$COMPOSE_DIR/caddy-sites/office.caddy" main web_mode mode port domain bind stored_domain
+  if [[ "${DISABLE_OFFICE_VIEWER:-false}" == true || ( "${ENABLE_OFFICE_VIEWER:-false}" != true && "$(public_env_value ONLYOFFICE_ENABLED)" != true ) ]]; then
+    set_env_var ONLYOFFICE_ENABLED false "$ENV_FILE"
+    set_env_var OFFICE_PUBLIC_URL "" "$ENV_FILE"
+    set_env_var OFFICE_PORT_BINDING "" "$ENV_FILE"
+    set_compose_profile office-viewer off
+    rm -f "$site"
+    return 0
+  fi
+  main="$(public_env_value PUBLIC_DOMAIN)"; web_mode="$(public_env_value WEB_MODE)"; web_mode="${web_mode:-direct}"
+  stored_domain="$(public_env_value OFFICE_DOMAIN)"
+  domain="${OFFICE_DOMAIN_ARG:-$stored_domain}"
+  mode="${OFFICE_MODE_ARG:-$(public_env_value OFFICE_MODE)}"
+  if [[ -z "$mode" ]]; then
+    if [[ -n "$domain" || "$web_mode" != direct ]]; then mode=subdomain; else mode=port; fi
+  fi
+  if [[ "$web_mode" != direct && "$mode" == port ]]; then
+    echo "Behind a reverse proxy or tunnel the Office view needs its own subdomain (--office-mode=subdomain)." >&2; return 1
+  fi
+  if [[ "$mode" == port ]]; then
+    port="${OFFICE_PORT_ARG:-$(public_env_value OFFICE_PORT)}"; port="${port:-8443}"
+    if [[ ! "$port" =~ ^[1-9][0-9]{0,4}$ ]] || ((10#$port > 65535)); then echo "--office-port must be between 1 and 65535." >&2; return 1; fi
+    if [[ "$port" == "$(public_env_value HTTPS_PORT)" ]]; then
+      echo "The Office port must differ from the HTTPS port." >&2; return 1
+    fi
+    bind="$(public_env_value BIND_ADDRESS)"; bind="${bind:-0.0.0.0}"
+    set_env_var OFFICE_PORT "$port" "$ENV_FILE"
+    set_env_var OFFICE_PORT_BINDING "$bind:$port:8443" "$ENV_FILE"
+    set_env_var OFFICE_DOMAIN "" "$ENV_FILE"
+    set_env_var OFFICE_PUBLIC_URL "https://$main:$port" "$ENV_FILE"
+  else
+    [[ -n "$domain" ]] || domain="office.$main"
+    domain="${domain,,}"; domain="${domain%.}"
+    if valid_ipv4 "$main" || [[ "$main" == localhost || "$domain" == "$main" ]] || valid_ipv4 "$domain" || ! valid_public_host "$domain" || [[ "$domain" != *.* ]]; then
+      echo "The Office subdomain needs a DNS name different from the main address (e.g. office.example.com). With an IP address use --office-mode=port." >&2; return 1
+    fi
+    if [[ "$(public_env_value TLS_MODE)" == custom ]]; then echo "With an own certificate the Office view uses its own port (--office-mode=port)." >&2; return 1; fi
+    set_env_var OFFICE_DOMAIN "$domain" "$ENV_FILE"
+    set_env_var OFFICE_PORT_BINDING "" "$ENV_FILE"
+    set_env_var OFFICE_PUBLIC_URL "$(office_public_url "$domain")" "$ENV_FILE"
+  fi
+  set_env_var OFFICE_MODE "$mode" "$ENV_FILE"
+  set_env_var ONLYOFFICE_ENABLED true "$ENV_FILE"
+  if ! grep -q '^ONLYOFFICE_JWT_SECRET=.' "$ENV_FILE"; then set_env_var ONLYOFFICE_JWT_SECRET "$(openssl rand -hex 32)" "$ENV_FILE"; fi
+  set_compose_profile office-viewer on
+  mkdir -p "$COMPOSE_DIR/caddy-sites"
+  install -m 0644 "$COMPOSE_DIR/office.caddy" "$site"
+  log "Read-only Office view on $(public_env_value OFFICE_PUBLIC_URL) (reserve an additional 4 GB RAM)"
+  case "$web_mode:$mode" in
+    proxy:*) warn "Reverse proxy: also forward https://$domain (with WebSockets) to this server." ;;
+    tunnel:*) warn "Tunnel: also route the public hostname $domain to https://caddy:443 (Origin Server Name $domain, CA Pool /etc/ticket-system/ca.crt)." ;;
+    *:subdomain) warn "DNS: $domain must resolve to this server (A/AAAA record)." ;;
+    *) log "Office uses port $port of the same address; allow TCP $port in the firewall if needed." ;;
+  esac
+}
+
+# Virenscan (Security-Audit B7) nur auf ausdrücklichen Wunsch ein- bzw. ausschalten.
+configure_antivirus() {
+  if [[ "${ENABLE_ANTIVIRUS:-false}" == true ]]; then
+    set_compose_profile antivirus on
+    set_env_var CLAMAV_HOST clamav "$ENV_FILE"
+    set_env_var CLAMAV_PORT 3310 "$ENV_FILE"
+  elif [[ "${DISABLE_ANTIVIRUS:-false}" == true ]]; then
+    set_compose_profile antivirus off
+    set_env_var CLAMAV_HOST "" "$ENV_FILE"
+  fi
+}
+
+compose_profile_on() { [[ ",$(public_env_value COMPOSE_PROFILES)," == *",$1,"* ]]; }
+
+# Optionale Container passend zur Konfiguration starten bzw. entfernen (Office, Virenscan).
+apply_module_services() {
+  local compose=(docker compose -f "$COMPOSE_DIR/docker-compose.yml" --env-file "$ENV_FILE")
+  if [[ "$(public_env_value ONLYOFFICE_ENABLED)" == true ]]; then run_root "${compose[@]}" --profile office-viewer up -d documentserver || return 1
+  else run_root "${compose[@]}" --profile office-viewer rm -sf documentserver >/dev/null 2>&1 || true; fi
+  if compose_profile_on antivirus; then run_root "${compose[@]}" --profile antivirus up -d clamav || return 1
+  else run_root "${compose[@]}" --profile antivirus rm -sf clamav >/dev/null 2>&1 || true; fi
+}
+
+# Lokaler Name per mDNS (Variante "name.local", ohne DNS-Server): avahi meldet genau diese Adresse im
+# lokalen Netz an. Andere Adressen bzw. Dienste des Servers werden nicht zusaetzlich angekuendigt.
+MDNS_UNIT=/etc/systemd/system/ticket-system-mdns.service
+apply_mdns() {
+  local domain ip
+  domain="$(public_env_value PUBLIC_DOMAIN)"
+  if [[ "$(public_env_value WEB_MODE)" == direct && "$domain" == *.local ]]; then
+    command -v avahi-publish >/dev/null 2>&1 && command -v systemctl >/dev/null 2>&1 \
+      || { echo "A .local name needs avahi on the server (apt install avahi-daemon avahi-utils)." >&2; return 1; }
+    ip="$(public_env_value MDNS_ADDRESS)"; ip="${ip:-$(detect_primary_ip)}"
+    valid_ipv4 "$ip" || { echo "No IPv4 address found for the .local name." >&2; return 1; }
+    printf '%s\n' '[Unit]' "Description=Ticket-System: $domain per mDNS" 'After=avahi-daemon.service' 'Requires=avahi-daemon.service' '' \
+      '[Service]' "ExecStart=/usr/bin/avahi-publish -a -R $domain $ip" 'Restart=always' 'RestartSec=5' 'DynamicUser=yes' \
+      'NoNewPrivileges=true' 'ProtectSystem=strict' 'ProtectHome=true' 'PrivateTmp=true' '' '[Install]' 'WantedBy=multi-user.target' \
+      | run_root tee "$MDNS_UNIT" >/dev/null
+    run_root systemctl daemon-reload
+    run_root systemctl enable --now avahi-daemon >/dev/null 2>&1 || true
+    run_root systemctl enable ticket-system-mdns >/dev/null 2>&1 && run_root systemctl restart ticket-system-mdns
+  elif [[ -f "$MDNS_UNIT" ]]; then
+    run_root systemctl disable --now ticket-system-mdns >/dev/null 2>&1 || true
+    run_root rm -f "$MDNS_UNIT"
+    run_root systemctl daemon-reload >/dev/null 2>&1 || true
+    # avahi nur wieder abschalten, wenn der Installer es mitgebracht hat.
+    if [[ -f /etc/ticket-system-avahi-managed ]]; then run_root systemctl disable --now avahi-daemon.socket avahi-daemon.service >/dev/null 2>&1 || true; fi
+  fi
+}
+
+# Zustand fuer die Oberflaeche (Systemeinstellungen > Domain & HTTPS): nur unkritische Werte und das
+# oeffentliche CA-Zertifikat. Geheimnisse (Schluessel, Token, Passwoerter) landen hier nie.
+WEB_BRIDGE_HOST_DIR=/var/lib/ticket-system-web
+publish_web_state() {
+  local state="$WEB_BRIDGE_HOST_DIR/state" tmp key ca="$INTERNAL_CA_FILE"
+  [[ -d "$state" ]] || return 0
+  tmp="$(mktemp)"
+  for key in WEB_VARIANT WEB_MODE TLS_MODE PUBLIC_DOMAIN PUBLIC_URL HTTPS_PORT UPSTREAM_PROXY_CIDR ACME_EMAIL \
+    ONLYOFFICE_ENABLED OFFICE_MODE OFFICE_PORT OFFICE_DOMAIN OFFICE_PUBLIC_URL; do
+    printf '%s=%s\n' "$key" "$(public_env_value "$key" | tr -d '\r\n')"
+  done > "$tmp"
+  printf 'ANTIVIRUS=%s\n' "$(compose_profile_on antivirus && echo true || echo false)" >> "$tmp"
+  printf 'ADDRESSES=%s\n' "$( (hostname -I 2>/dev/null || true) | tr ' ' '\n' | grep -E '^[0-9]+(\.[0-9]+){3}$' | grep -v '^127\.' | head -n 8 | paste -sd, -)" >> "$tmp"
+  printf 'MDNS_AVAILABLE=%s\n' "$(command -v avahi-publish >/dev/null 2>&1 && echo true || echo false)" >> "$tmp"
+  if [[ "$(public_env_value TLS_MODE)" != custom && "$(public_env_value TLS_POLICY)" == internal && -s "$ca" ]] \
+    && openssl x509 -in "$ca" -noout >/dev/null 2>&1; then
+    run_root install -m 0644 "$ca" "$state/ca.crt"
+    printf 'CA_SHA256=%s\n' "$(openssl x509 -in "$ca" -noout -fingerprint -sha256 | cut -d= -f2)" >> "$tmp"
+  else
+    run_root rm -f "$state/ca.crt"
+  fi
+  run_root install -m 0644 "$tmp" "$state/current.env"
+  rm -f "$tmp"
+}
+
+# Sicherung der Webkonfiguration (.env, eigenes Zertifikat, Tunnel-Token) fuer das Zuruecksetzen.
+backup_web_files() { # zielverzeichnis
+  local dir="$1" file
+  install -d -m 0700 "$dir"
+  for file in ops/docker/.env ops/tls/custom/cert.pem ops/tls/custom/key.pem ops/secrets/cloudflared-token; do
+    if [[ -f "$SCRIPT_DIR/$file" ]]; then mkdir -p "$dir/$(dirname "$file")"; cp -p "$SCRIPT_DIR/$file" "$dir/$file"; fi
+  done
+}
+restore_web_files() { # quellverzeichnis
+  local dir="$1" file
+  for file in ops/docker/.env ops/tls/custom/cert.pem ops/tls/custom/key.pem ops/secrets/cloudflared-token; do
+    if [[ -f "$dir/$file" ]]; then
+      if [[ "$file" == ops/docker/.env ]]; then cat "$dir/$file" > "$SCRIPT_DIR/$file"; else mkdir -p "$SCRIPT_DIR/$(dirname "$file")"; cp -p "$dir/$file" "$SCRIPT_DIR/$file"; fi
+    elif [[ "$file" != ops/docker/.env ]]; then
+      rm -f "$SCRIPT_DIR/$file"
+    fi
+  done
+}
+
+# Container mit der aktuellen Konfiguration neu starten (Webzugang, Office, Virenscan, Tunnel, mDNS).
+restart_web_services() {
+  run_root docker compose -f "$COMPOSE_DIR/docker-compose.yml" --env-file "$ENV_FILE" up -d --no-deps --force-recreate app caddy \
+    && apply_module_services && apply_tunnel_service && apply_mdns
 }
 
 configure_web_only() {
@@ -713,29 +1013,33 @@ configure_web_only() {
   [[ -f "$ENV_FILE" ]] || { echo "--web-only needs an existing installation (.env missing)." >&2; return 1; }
   command -v docker >/dev/null && command -v curl >/dev/null && command -v openssl >/dev/null || { echo "docker, curl and openssl are required." >&2; return 1; }
   local backup
-  backup="$(mktemp "$COMPOSE_DIR/.env.web-backup.XXXXXX")"
-  chmod 0600 "$backup"; cp "$ENV_FILE" "$backup"
-  if ! ensure_public_env_defaults; then cat "$backup" > "$ENV_FILE"; rm -f "$backup"; return 1; fi
-  if [[ "$(public_env_value ONLYOFFICE_ENABLED)" == true && "$(public_env_value OFFICE_DOMAIN)" == "$(public_env_value PUBLIC_DOMAIN)" ]]; then
-    cat "$backup" > "$ENV_FILE"; rm -f "$backup"; echo "Main and Office domains must differ." >&2; return 1
-  fi
-  if [[ "$(public_env_value ONLYOFFICE_ENABLED)" == true ]]; then
-    set_env_var OFFICE_PUBLIC_URL "$(office_public_url "$(public_env_value OFFICE_DOMAIN)")" "$ENV_FILE"
+  backup="$(mktemp -d "$COMPOSE_DIR/.web-backup.XXXXXX")"
+  backup_web_files "$backup"
+  # Alles pruefen, bevor ein Container angefasst wird; bei einem Fehler bleibt der alte Stand.
+  if ! ensure_public_env_defaults || ! configure_office || ! configure_antivirus; then
+    restore_web_files "$backup"; rm -rf "$backup"; return 1
   fi
   if [[ "$(public_env_value WEB_MODE)" == tunnel ]]; then
-    if ! ensure_tunnel_token; then cat "$backup" > "$ENV_FILE"; rm -f "$backup"; return 1; fi
+    if ! ensure_tunnel_token; then restore_web_files "$backup"; rm -rf "$backup"; return 1; fi
     set_compose_profile tunnel on
   else
     set_compose_profile tunnel off
   fi
   if ! run_root docker compose -f "$COMPOSE_DIR/docker-compose.yml" --env-file "$ENV_FILE" run --rm --no-deps caddy caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile; then
-    cat "$backup" > "$ENV_FILE"; rm -f "$backup"; echo "Invalid Caddy configuration; previous .env restored. Running containers were not replaced." >&2; return 1
+    restore_web_files "$backup"; rm -rf "$backup"; echo "Invalid Caddy configuration; previous configuration restored. Running containers were not replaced." >&2; return 1
   fi
   # PUBLIC_URL/WEBAUTHN_ORIGIN also change in the app. Keep images, DB, backups, CA and keys.
-  if ! run_root docker compose -f "$COMPOSE_DIR/docker-compose.yml" --env-file "$ENV_FILE" up -d --no-deps --force-recreate app caddy; then web_failure_help; return 1; fi
-  if ! apply_tunnel_service; then web_failure_help; return 1; fi
-  if ! verify_web_for_mode; then web_failure_help; return 1; fi
-  printf '\nWeb configuration updated: %s\nPrevious configuration: %s\n' "$(public_env_value PUBLIC_URL)" "$backup"
+  if ! restart_web_services || ! verify_web_for_mode; then
+    web_failure_help
+    echo "Restoring the previous web configuration." >&2
+    restore_web_files "$backup"
+    restart_web_services >/dev/null 2>&1 || echo "Restoring failed -- run: bash $SCRIPT_DIR/install.sh --web-only" >&2
+    rm -rf "$backup"
+    return 1
+  fi
+  rm -rf "$backup"
+  publish_web_state
+  printf '\nWeb configuration updated: %s\n' "$(public_env_value PUBLIC_URL)"
   if [[ "$(public_env_value WEB_MODE)" != direct ]]; then
     print_upstream_hints
     return 0
@@ -757,26 +1061,30 @@ office_public_url() {
   printf '%s\n' "$url"
 }
 
+# Nur HTTPS: geoeffnet werden der HTTPS-Port und ggf. der Office-Port, nie Port 80.
 open_firewall_ports() {
-  local opened=false
+  local opened=false port ports=()
+  ports+=("$(public_env_value HTTPS_PORT)")
+  [[ "${ports[0]}" =~ ^[0-9]+$ ]] || ports=(443)
+  if [[ "$(public_env_value ONLYOFFICE_ENABLED)" == true && "$(public_env_value OFFICE_MODE)" == port && "$(public_env_value OFFICE_PORT)" =~ ^[0-9]+$ ]]; then
+    ports+=("$(public_env_value OFFICE_PORT)")
+  fi
 
   if command -v ufw >/dev/null 2>&1 && run_root ufw status 2>/dev/null | grep -qi '^Status: active'; then
-    log "Opening firewall ports 80/tcp and 443/tcp with ufw"
-    run_root ufw allow 80/tcp >/dev/null || true
-    run_root ufw allow 443/tcp >/dev/null || true
+    log "Opening firewall port(s) ${ports[*]}/tcp with ufw"
+    for port in "${ports[@]}"; do run_root ufw allow "$port/tcp" >/dev/null || true; done
     opened=true
   fi
 
   if command -v firewall-cmd >/dev/null 2>&1 && run_root firewall-cmd --state >/dev/null 2>&1; then
-    log "Opening firewall ports 80/tcp and 443/tcp with firewalld"
-    run_root firewall-cmd --permanent --add-service=http >/dev/null || true
-    run_root firewall-cmd --permanent --add-service=https >/dev/null || true
+    log "Opening firewall port(s) ${ports[*]}/tcp with firewalld"
+    for port in "${ports[@]}"; do run_root firewall-cmd --permanent --add-port="$port/tcp" >/dev/null || true; done
     run_root firewall-cmd --reload >/dev/null || true
     opened=true
   fi
 
   if [[ "$opened" == "false" ]]; then
-    warn "No active ufw/firewalld detected. If the site is unreachable from another device, allow TCP ports 80 and 443 in the server, VM, router or provider firewall."
+    warn "No active ufw/firewalld detected. If the site is unreachable from another device, allow TCP port(s) ${ports[*]} in the server, VM, router or provider firewall (port 80 is not used)."
   fi
 }
 
@@ -933,6 +1241,7 @@ rerun_from_clone_if_needed "$@"
 if [[ "$WEB_ONLY" == true ]]; then configure_web_only; exit $?; fi
 ensure_base_packages
 ensure_docker
+ensure_mdns_packages
 
 COMPOSE_DIR="$SCRIPT_DIR/ops/docker"
 SECRETS_DIR="$SCRIPT_DIR/ops/secrets"
@@ -967,7 +1276,6 @@ DB_RUNTIME_PASSWORD=$DB_RUNTIME_PASSWORD
 COOKIE_SECRET=$COOKIE_SECRET
 SETUP_TOKEN=$SETUP_TOKEN
 INSTALLATION_ID=$INSTALLATION_ID
-HTTP_PORT=80
 HTTPS_PORT=443
 BIND_ADDRESS=0.0.0.0
 PUBLIC_DOMAIN=${DEFAULT_IP:-localhost}
@@ -998,73 +1306,31 @@ ensure_public_env_defaults
 
 # ensure_public_env_defaults also synchronizes PUBLIC_URL (WebAuthn, links and callbacks).
 
-COMPOSE_PROFILES_LIST=""
-# Security-Audit R-24: ONLYOFFICE nur unter einer eigenen Subdomain (eigene Herkunft), nie unter
-# /office/ der Hauptdomain -- eine XSS-Luecke im Document Server wirkt sonst direkt im Ticketsystem.
-OFFICE_SITE_FILE="$COMPOSE_DIR/caddy-sites/office.caddy"
-if [[ "$ENABLE_OFFICE_VIEWER" == "true" ]] || grep -q '^ONLYOFFICE_ENABLED=true$' "$ENV_FILE"; then
-  OFFICE_MAIN_DOMAIN="$(grep '^PUBLIC_DOMAIN=' "$ENV_FILE" | cut -d= -f2-)"
-  OFFICE_DOMAIN_VALUE="${OFFICE_DOMAIN_ARG:-$({ grep '^OFFICE_DOMAIN=' "$ENV_FILE" || true; } | cut -d= -f2-)}"
-  if [[ -z "$OFFICE_DOMAIN_VALUE" ]]; then OFFICE_DOMAIN_VALUE="office.${OFFICE_MAIN_DOMAIN}"; fi
-  if [[ "$OFFICE_MAIN_DOMAIN" =~ ^[0-9.]+$ || "$OFFICE_MAIN_DOMAIN" == "localhost" || "$OFFICE_DOMAIN_VALUE" == "$OFFICE_MAIN_DOMAIN" \
-        || ! "$OFFICE_DOMAIN_VALUE" =~ ^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$ ]]; then
-    if [[ "$ENABLE_OFFICE_VIEWER" == "true" ]]; then
-      echo "Die Office-Oberflaeche braucht eine eigene Subdomain (z.B. office.example.com). Mit einer IP-Adresse ist das nicht moeglich -- bitte mit --domain=... und optional --office-domain=... installieren." >&2
-      exit 1
-    fi
-    warn "ONLYOFFICE was disabled: it now requires its own subdomain (Security-Audit R-24). Re-run with --domain=... --enable-office-viewer."
-    set_env_var "ONLYOFFICE_ENABLED" "false" "$ENV_FILE"
-    set_env_var "OFFICE_DOMAIN" "" "$ENV_FILE"
-    set_env_var "OFFICE_PUBLIC_URL" "" "$ENV_FILE"
-    rm -f "$OFFICE_SITE_FILE"
-  else
-    log "Enabling read-only ONLYOFFICE view on https://$OFFICE_DOMAIN_VALUE (reserve an additional 4 GB RAM)"
-    COMPOSE_PROFILES_LIST="office-viewer"
-    set_env_var "ONLYOFFICE_ENABLED" "true" "$ENV_FILE"
-    if ! grep -q '^ONLYOFFICE_JWT_SECRET=.' "$ENV_FILE"; then
-      set_env_var "ONLYOFFICE_JWT_SECRET" "$(openssl rand -hex 32)" "$ENV_FILE"
-    fi
-    set_env_var "OFFICE_DOMAIN" "$OFFICE_DOMAIN_VALUE" "$ENV_FILE"
-    set_env_var "OFFICE_PUBLIC_URL" "$(office_public_url "$OFFICE_DOMAIN_VALUE")" "$ENV_FILE"
-    install -m 0644 "$COMPOSE_DIR/office.caddy" "$OFFICE_SITE_FILE"
-    case "$(public_env_value WEB_MODE)" in
-      proxy) warn "Reverse proxy: also forward https://$OFFICE_DOMAIN_VALUE (with WebSockets) to this server." ;;
-      tunnel) warn "Tunnel: also route the public hostname $OFFICE_DOMAIN_VALUE to http://caddy:80." ;;
-      *) warn "DNS: $OFFICE_DOMAIN_VALUE must resolve to this server (A/AAAA record), otherwise no certificate can be issued." ;;
-    esac
-  fi
-else
-  rm -f "$OFFICE_SITE_FILE"
-fi
+configure_office || exit 1
 # Aeltere Installationen: Einstellungen des frueheren Updater-Containers entfernen.
 sed -i '/^UPDATE_SERVICE_URL=/d; /^UPDATE_TOKEN=/d; /^UPDATE_REPO_DIR=/d' "$ENV_FILE"
 LEGACY_PROFILES="$({ grep '^COMPOSE_PROFILES=' "$ENV_FILE" || true; } | cut -d= -f2- | tr ',' '\n' | { grep -vx 'dangerous-updater' || true; } | paste -sd, -)"
 if grep -q '^COMPOSE_PROFILES=' "$ENV_FILE"; then set_env_var "COMPOSE_PROFILES" "$LEGACY_PROFILES" "$ENV_FILE"; fi
 set_env_var "UPDATE_BRIDGE_HOST_DIR" "$UPDATE_BRIDGE_HOST_DIR" "$ENV_FILE"
+set_env_var "WEB_BRIDGE_HOST_DIR" "$WEB_BRIDGE_HOST_DIR" "$ENV_FILE"
+# Damit die Oberflaeche Server-Befehle mit absolutem Pfad zeigt (funktionieren aus jedem Verzeichnis).
+set_env_var "HOST_INSTALL_DIR" "$SCRIPT_DIR" "$ENV_FILE"
+# Fruehere Einstellung UPDATE_ALLOW_MAIN_DEPLOY in ONLINE_UPDATES uebernehmen.
+if grep -q '^UPDATE_ALLOW_MAIN_DEPLOY=true$' "$ENV_FILE" && ! grep -q '^ONLINE_UPDATES=' "$ENV_FILE"; then
+  set_env_var "ONLINE_UPDATES" "true" "$ENV_FILE"
+fi
+sed -i '/^UPDATE_ALLOW_MAIN_DEPLOY=/d' "$ENV_FILE"
 if [[ "$ENABLE_UPDATES" == "true" ]]; then
-  log "Enabling in-app updates (host service, signed commits or release tags only)"
-  set_env_var "UPDATE_ALLOW_MAIN_DEPLOY" "true" "$ENV_FILE"
-  # Ohne geprueften Schluessel lehnt der Updater jedes Update ab -- frueh und deutlich warnen.
-  UPDATE_KEYS="$( { command -v gpg >/dev/null 2>&1 && { gpg --homedir "$COMPOSE_DIR/update-keys" --list-keys --with-colons 2>/dev/null; run_root env GNUPGHOME=/etc/ticket-system-updater/keys gpg --batch --list-keys --with-colons 2>/dev/null; }; } || true)"
-  if ! grep -q '^pub:' <<<"$UPDATE_KEYS" && [[ -z "$INSTALL_REF" ]]; then
-    echo "WARNING: no trusted signing key found -- every update will be rejected until a verified key is stored: sudo bash ops/online-updates.sh enable" >&2
-  fi
+  log "Setting up in-app updates (each update must be approved on the server first)"
+  set_env_var "ONLINE_UPDATES" "true" "$ENV_FILE"
 fi
 if [[ "$DISABLE_UPDATES" == "true" ]]; then
   log "Disabling in-app updates (removing the host updater service)"
-  set_env_var "UPDATE_ALLOW_MAIN_DEPLOY" "false" "$ENV_FILE"
+  set_env_var "ONLINE_UPDATES" "false" "$ENV_FILE"
 fi
-if [[ "$ENABLE_ANTIVIRUS" == "true" ]]; then
-  # Security-Audit B7: ClamAV-Virenscan fuer Anhaenge, optional (deutlicher Ressourcenbedarf --
-  # ca. 1-2GB RAM, erster Start dauert wegen des Signatur-Downloads mehrere Minuten).
-  log "Enabling ClamAV virus scanning for attachments (several minutes on first start, ~1-2GB RAM)"
-  COMPOSE_PROFILES_LIST="${COMPOSE_PROFILES_LIST:+$COMPOSE_PROFILES_LIST,}antivirus"
-  set_env_var "CLAMAV_HOST" "clamav" "$ENV_FILE"
-  set_env_var "CLAMAV_PORT" "3310" "$ENV_FILE"
-fi
-if [[ -n "$COMPOSE_PROFILES_LIST" ]]; then
-  set_env_var "COMPOSE_PROFILES" "$COMPOSE_PROFILES_LIST" "$ENV_FILE"
-fi
+# Security-Audit B7: ClamAV-Virenscan fuer Anhaenge, optional (deutlicher Ressourcenbedarf --
+# ca. 1-2GB RAM, erster Start dauert wegen des Signatur-Downloads mehrere Minuten).
+configure_antivirus
 if [[ "$(public_env_value WEB_MODE)" == tunnel ]]; then
   ensure_tunnel_token || exit 1
   set_compose_profile tunnel on
@@ -1130,9 +1396,9 @@ fi
 
 case "$(public_env_value WEB_MODE)" in
   # Der Tunnel baut nur ausgehende Verbindungen auf; hinter einem Reverse Proxy soll nur dieser den
-  # HTTP-Port erreichen (Caddy trennt zusaetzlich alle anderen Absender).
+  # HTTPS-Port erreichen (Caddy trennt zusaetzlich alle anderen Absender).
   tunnel) log "Zero Trust tunnel: no inbound firewall ports are opened" ;;
-  proxy) warn "Reverse proxy: allow TCP $(public_env_value HTTP_PORT) only from $(public_env_value UPSTREAM_PROXY_CIDR), e.g. ufw allow from $(public_env_value UPSTREAM_PROXY_CIDR) to any port $(public_env_value HTTP_PORT) proto tcp" ;;
+  proxy) warn "Reverse proxy: allow TCP $(public_env_value HTTPS_PORT) only from $(public_env_value UPSTREAM_PROXY_CIDR), e.g. ufw allow from $(public_env_value UPSTREAM_PROXY_CIDR) to any port $(public_env_value HTTPS_PORT) proto tcp" ;;
   *) open_firewall_ports ;;
 esac
 
@@ -1195,21 +1461,18 @@ printf '%s\n%s\n' "$(grep '^DB_USER=' "$ENV_FILE" | cut -d= -f2-)" \
 remove_legacy_updater_container
 
 log "Starting application stack"
-if grep -q '^ONLYOFFICE_ENABLED=true$' "$ENV_FILE"; then
-  run_root docker compose -f "$COMPOSE_DIR/docker-compose.yml" --env-file "$ENV_FILE" --profile office-viewer up -d --force-recreate documentserver
-fi
-if grep -q '^UPDATE_ALLOW_MAIN_DEPLOY=true$' "$ENV_FILE"; then
-  log "Installing the host updater service"
+apply_module_services || exit 1
+if grep -q '^ONLINE_UPDATES=true$' "$ENV_FILE"; then
+  log "Installing the host updater service (locked until an update is approved: bash $SCRIPT_DIR/ops/online-updates.sh enable)"
   install_host_updater
 else
   remove_host_updater
 fi
 install_backup_timer
-if [[ "$ENABLE_ANTIVIRUS" == "true" ]]; then
-  run_root docker compose -f "$COMPOSE_DIR/docker-compose.yml" --env-file "$ENV_FILE" --profile antivirus up -d --force-recreate clamav
-fi
+install_web_agent
 run_root docker compose -f "$COMPOSE_DIR/docker-compose.yml" --env-file "$ENV_FILE" up -d --force-recreate --remove-orphans app caddy
 apply_tunnel_service
+apply_mdns || warn "The .local name could not be announced; check avahi on the server."
 
 log "Waiting for app healthcheck"
 ATTEMPTS=0
@@ -1238,4 +1501,5 @@ if ! verify_web_for_mode; then
   exit 1
 fi
 
+publish_web_state
 print_installation_summary

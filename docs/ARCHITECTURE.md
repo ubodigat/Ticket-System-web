@@ -5,7 +5,8 @@ Browser ──HTTPS──▶ Caddy ──HTTP (Netz "edge")──▶ App (Fastif
                                                    │                         (Dateiverschlüsselung)
                                                    ├─▶ Office-Vorschau / ONLYOFFICE (optional)
                                                    ├─▶ ClamAV (optional)
-                                                   └─▶ Austauschverzeichnis ◀── Host-Updater (systemd)
+                                                   ├─▶ Austauschverzeichnis ◀── Host-Updater (systemd, nur mit Freigabe)
+                                                   └─▶ Austauschverzeichnis ◀── Erreichbarkeit (systemd, ops/host-web)
 ```
 
 ## Bausteine
@@ -18,7 +19,7 @@ Browser ──HTTPS──▶ Caddy ──HTTP (Netz "edge")──▶ App (Fastif
 | Kryptografie | `apps/server/src/crypto/` | Feldverschlüsselung, DEKs, KEK, Rotation, abgeleitete Schlüssel |
 | Datenbank | `apps/server/src/db/` | Schema (`schema.ts`), Abgleich (`schemaSync.ts`), Kysely-Typen |
 | Wartung | `apps/server/src/jobs/` | In-Prozess-Timer: Abwesenheiten, Archiv, Wiederholungen, Löschfristen, Neuverschlüsselung |
-| Betrieb | `install.sh`, `ops/` | Installer, Compose-Stack, Sicherung, Updater, Tests |
+| Betrieb | `install.sh`, `ops/` | Installer, Compose-Stack, Sicherung, Updater, Dienst für die Erreichbarkeit, Tests |
 
 ## Datenbankkonten
 

@@ -17,6 +17,7 @@ import { UserDash } from './user-dash.js';
 import { WorkTimer } from './work-timer.js';
 import { reportPeriod } from './report-period.js';
 import { KbSearch } from './kb-search.js';
+import { createWebAccessForm, webAccessText } from './web-access-form.js';
 import { CategoryFaq } from './category-faq.js';
 import { getStatusColorClass, getPrioValue, compareTicketUrgency, isPendingApprover, insertMarkdownLink, insertMarkdownTable, insertMarkdownList,
     TICKET_NUMBER_TOKENS, ticketNumberFormatProblem, ticketCategoryCode, buildTicketNumberPreview } from './ticket-helpers.js';
@@ -2414,7 +2415,7 @@ export const AdminBoard = {
     renderBackupState: (status) => {
         const backup = status.backup;
         if (!status.backupReady) {
-            return `<div class="callout callout-warning upd-backup">${Icon('shield-alert', 16)}<div><strong>${Lang.t('updBackupMissingTitle')}</strong><p>${Lang.t('updBackupMissingText')}</p><code>bash ops/docker/backup.sh --init-keys</code></div></div>`;
+            return `<div class="callout callout-warning upd-backup">${Icon('shield-alert', 16)}<div><strong>${Lang.t('updBackupMissingTitle')}</strong><p>${Lang.t('updBackupMissingText')}</p><code>${Utils.esc(AdminBoard.serverCommand('ops/docker/backup.sh', '--init-keys'))}</code></div></div>`;
         }
         const last = backup?.lastBackupAt ? Utils.fmtDate(backup.lastBackupAt) : Lang.t('updBackupNever');
         const offsite = backup?.offsite && backup.offsite !== 'none';
@@ -2583,140 +2584,105 @@ export const AdminBoard = {
     outlookDomainList: () => [...new Set((q('#sys-outlook-domains')?.value || '').split(/[\s,;]+/)
         .map(domain => domain.trim().toLowerCase().replace(/^@/, '')).filter(Boolean))],
 
-    // Systemeinstellungen > Domain & HTTPS (nur Superadmins): aktueller Stand plus Schritt-fuer-Schritt-
-    // Anleitung mit dem passenden Installer-Befehl. Die Weboberflaeche aendert bewusst nichts am Server
-    // (Zertifikate, Ports und Container verwaltet nur root). Alle Eingaben werden so streng wie im
-    // Installer geprueft; der erzeugte Befehl kann daher keine Shell-Sonderzeichen enthalten.
-    DOMAIN_HOST_RE: /^(?=.{1,253}$)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$/,
-    DOMAIN_EMAIL_RE: /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,63}$/,
-    DOMAIN_DIR_RE: /^\/[A-Za-z0-9._/-]*$/,
-    // Eine IPv4-Adresse oder ein Netz von /16 bis /32 (wie install.sh valid_proxy_cidr), nicht 0.x/127.x.
-    DOMAIN_PROXY_RE: /^(?!0\.|127\.|255\.)(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}(\/(1[6-9]|2\d|3[0-2]))?$/,
+    // Systemeinstellungen > Domain & HTTPS (nur Superadmins): Erreichbarkeit, Ports, Office und Virenscan.
+    // Der Server stellt selbst um (Host-Dienst ops/host-web) -- mit Passwort und 2FA-Code bestaetigt und mit
+    // Sicherheitsnetz: Die neue Adresse muss innerhalb von 10 Minuten ueber sich selbst bestaetigt werden.
     renderDomainGuide: async () => {
         const area = q('#sys-domain-status');
         if (!area) return;
-        area.innerHTML = `<div class="empty-state compact">${Icon('loader-circle', 16)} ${Utils.esc(Lang.t('updateStatusChecking'))}</div>`;
-        const info = await Store.getSystemInfo();
+        clearTimeout(AdminBoard.webAccessPoll);
+        if (!area.dataset.loaded) area.innerHTML = `<div class="empty-state compact">${Icon('loader-circle', 16)} ${Utils.esc(Lang.t('updateStatusChecking'))}</div>`;
+        const status = await Store.getWebAccess();
         if (!q('#sys-domain-status')) return;
-        const inst = info?.installation || {};
-        const parse = value => { try { return value ? new URL(value) : null; } catch { return null; } };
-        const current = parse(inst.publicUrl);
-        const office = parse(inst.officeUrl);
-        const webMode = ['direct', 'proxy', 'tunnel'].includes(inst.webMode) ? inst.webMode : 'direct';
-        AdminBoard.domainState = { officeActive: !!office, port: webMode === 'direct' ? current?.port || '' : '' };
-        const row = (labelKey, value) => `<div class="sys-info-row"><dt>${Utils.esc(Lang.t(labelKey))}</dt><dd>${Utils.esc(value || '–')}</dd></div>`;
-        const certificate = webMode === 'proxy' ? 'domainCertProxy' : webMode === 'tunnel' ? 'domainCertTunnel'
-            : inst.tlsMode === 'acme' ? 'domainCertPublic' : inst.tlsMode === 'internal' ? 'domainCertInternal' : 'domainCertUnknown';
-        area.innerHTML = info ? `<dl class="sys-info-list">
-                ${row('sysInfoPublicUrl', inst.publicUrl)}
-                ${row('domainMode', Lang.t(webMode === 'proxy' ? 'domainModeProxy' : webMode === 'tunnel' ? 'domainModeTunnel' : 'domainModeDirect'))}
-                ${row('domainCertificate', Lang.t(certificate))}
-                ${row('domainOffice', office ? inst.officeUrl : Lang.t('sysInfoInactive'))}
-            </dl>` : `<div class="callout callout-danger">${Utils.esc(Lang.t('sysInfoLoadFailed'))}</div>`;
-        const form = q('#sys-domain-form');
-        if (!form.dataset.bound) {
-            form.dataset.bound = '1';
-            // Vorbelegung aus dem aktuellen Stand; eine IP-Adresse ist keine Domain und bleibt leer.
-            if (current && !/^[0-9.]+$/.test(current.hostname) && !current.hostname.includes(':')) q('#sys-domain-name').value = current.hostname;
-            q(`#sys-domain-mode-${webMode}`).checked = true;
-            q(inst.tlsMode === 'acme' ? '#sys-domain-public' : '#sys-domain-internal').checked = true;
-            q('#sys-domain-office-host').value = office?.hostname || '';
-            form.addEventListener('input', AdminBoard.updateDomainGuide);
-            form.addEventListener('change', AdminBoard.updateDomainGuide);
-        }
-        // Der Installer kann die Office-Oberflaeche einrichten, aber nicht wieder abschalten.
-        const officeBox = q('#sys-domain-office');
-        if (office) officeBox.checked = true;
-        officeBox.disabled = !!office;
-        q('#sys-domain-office-hint').textContent = Lang.t(office ? 'domainOfficeAlreadyActive' : 'domainOfficeEnableHint');
-        AdminBoard.updateDomainGuide();
-    },
-    updateDomainGuide: () => {
-        const out = q('#sys-domain-guide');
-        if (!out) return;
-        const state = AdminBoard.domainState || { officeActive: false, port: '' };
-        const mode = q('input[name="sys-domain-mode"]:checked')?.value || 'direct';
-        const direct = mode === 'direct';
-        const domain = q('#sys-domain-name').value.trim().toLowerCase().replace(/\.$/, '');
-        const isPublic = direct && q('#sys-domain-public').checked;
-        const email = q('#sys-domain-email').value.trim();
-        const office = q('#sys-domain-office').checked;
-        const officeInput = q('#sys-domain-office-host');
-        const officeHost = officeInput.value.trim().toLowerCase().replace(/\.$/, '') || (domain ? `office.${domain}` : '');
-        const dir = q('#sys-domain-dir').value.trim() || '/opt/ticket-system';
-        const proxyLocal = q('#sys-domain-proxy-local').checked;
-        const proxyInput = q('#sys-domain-proxy-ip');
-        const proxyIp = proxyInput.value.trim();
-        // Laeuft der Proxy auf demselben Server, belegt er dort meist schon 80/443 -- dann 8080 vorschlagen.
-        const portInput = q('#sys-domain-http-port');
-        const defaultPort = mode === 'proxy' && proxyLocal ? 8080 : 80;
-        portInput.placeholder = String(defaultPort);
-        const httpPort = portInput.value.trim() ? Number(portInput.value) : defaultPort;
-        q('#sys-domain-reach-field').hidden = !direct;
-        q('#sys-domain-email-field').hidden = !isPublic;
-        q('#sys-domain-proxy-field').hidden = mode !== 'proxy';
-        q('#sys-domain-port-field').hidden = mode !== 'proxy';
-        proxyInput.disabled = proxyLocal;
-        q('#sys-domain-office-field').hidden = !office;
-        officeInput.placeholder = domain ? `office.${domain}` : 'office.support.example.com';
-        const errors = [];
-        if (!AdminBoard.DOMAIN_HOST_RE.test(domain) || /^[0-9.]+$/.test(domain)) errors.push('domainErrDomain');
-        if (isPublic && !AdminBoard.DOMAIN_EMAIL_RE.test(email)) errors.push('domainErrEmail');
-        if (mode === 'proxy' && !proxyLocal && !AdminBoard.DOMAIN_PROXY_RE.test(proxyIp)) errors.push('domainErrProxy');
-        if (mode === 'proxy' && !(Number.isInteger(httpPort) && httpPort >= 1 && httpPort <= 65535)) errors.push('domainErrPort');
-        if (office && (!AdminBoard.DOMAIN_HOST_RE.test(officeHost) || officeHost === domain)) errors.push('domainErrOffice');
-        if (!AdminBoard.DOMAIN_DIR_RE.test(dir)) errors.push('domainErrDir');
-        if (errors.length) {
-            out.innerHTML = `<div class="callout">${errors.map(key => Utils.esc(Lang.t(key))).join('<br>')}</div>`;
+        area.dataset.loaded = '1';
+        const formBox = q('#sys-domain-form');
+        const applyBtn = q('#sys-domain-apply');
+        if (status.httpStatus !== 200) {
+            area.innerHTML = `<div class="callout callout-danger">${Utils.esc(Lang.t('sysInfoLoadFailed'))}</div>`;
+            formBox.hidden = true; applyBtn.hidden = true;
             return;
         }
-        // Ohne Office genuegt --web-only (nur Webkonfiguration, mit Ruecksicherung bei Fehlern). Ist Office
-        // aktiv oder gewuenscht, muss der volle Lauf die Office-Subdomain mit umstellen.
-        const webOnly = !office && !state.officeActive;
-        const modeArgs = direct ? [`--tls=${isPublic ? 'acme' : 'internal'}`, isPublic ? `--acme-email=${email}` : '']
-            : mode === 'proxy' ? ['--web-mode=proxy', `--trusted-proxy=${proxyLocal ? 'local' : proxyIp}`, httpPort !== 80 ? `--http-port=${httpPort}` : '']
-                : ['--web-mode=tunnel'];
-        const args = [webOnly ? '--web-only' : '', `--domain=${domain}`, ...modeArgs,
-            office ? '--enable-office-viewer' : '', office ? `--office-domain=${officeHost}` : ''].filter(Boolean);
-        const url = `https://${domain}${direct && state.port ? `:${state.port}` : ''}`;
-        const hosts = [domain, ...(office ? [officeHost] : [])];
-        const p = (key, params = {}) => `<p>${Utils.esc(Lang.format(key, params))}</p>`;
-        const list = (keys, params = {}) => `<ul class="domain-guide-list">${keys.map(key => `<li>${Utils.esc(Lang.format(key, { url, callback: `${url}/api/v2/outlook/callback`, ...params }))}</li>`).join('')}</ul>`;
-        const code = text => `<div class="code-copy"><pre class="update-guide-code"><code>${Utils.esc(text)}</code></pre>${AdminBoard.copyButton()}</div>`;
-        const step = (titleKey, body) => `<li><strong>${Utils.esc(Lang.t(titleKey))}</strong>${body}</li>`;
-        const dnsTable = targetKey => `<table class="domain-dns-table"><thead><tr><th>${Utils.esc(Lang.t('domainDnsName'))}</th><th>${Utils.esc(Lang.t('domainDnsType'))}</th><th>${Utils.esc(Lang.t('domainDnsTarget'))}</th></tr></thead><tbody>${hosts.map(host => `<tr><td><code>${Utils.esc(host)}</code></td><td>A / AAAA</td><td>${Utils.esc(Lang.t(targetKey))}</td></tr>`).join('')}</tbody></table>`;
-        const command = step('domainStepCommand', p(webOnly ? 'domainCommandWebOnly' : 'domainCommandFull') + code(`cd ${dir}\nbash install.sh ${args.join(' ')}`)
-            + (mode === 'tunnel' ? p('domainTunnelTokenPrompt') : ''));
-        const officeStep = office ? step('domainStepOffice', p(direct ? 'domainOfficeHint' : 'domainOfficeHintUpstream')) : '';
-        const after = step('domainStepAfter', list(['domainAfterOpen', 'domainAfterPasskeys', 'domainAfterOutlook']));
-        let steps;
-        if (mode === 'proxy') {
-            const upstream = `http://${proxyLocal ? '127.0.0.1' : Lang.t('domainServerIpPlaceholder')}:${httpPort}`;
-            const nginx = hosts.map(host => `server {\n    listen 443 ssl;\n    http2 on;\n    server_name ${host};\n    # ssl_certificate / ssl_certificate_key: Zertifikat des Proxys\n    client_max_body_size 0;\n\n    location / {\n        proxy_pass ${upstream};\n        proxy_http_version 1.1;\n        proxy_set_header Host $host;\n        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;\n        proxy_set_header X-Forwarded-Proto https;\n        proxy_set_header Upgrade $http_upgrade;\n        proxy_set_header Connection "upgrade";\n        proxy_read_timeout 300s;\n        proxy_send_timeout 300s;\n    }\n}`).join('\n\n');
-            steps = [
-                step('domainStepDns', p('domainDnsProxy') + dnsTable('domainProxyIpTarget')),
-                step('domainStepProxy', p('domainProxyIntro', { upstream }) + list(['domainProxyHost', 'domainProxyForwarded', 'domainProxyWebsocket', 'domainProxyBody', 'domainProxyTls']) + p('domainProxyNginx') + code(nginx) + p('domainProxyNpm')),
-                step('domainStepPorts', p(proxyLocal ? 'domainPortsProxyLocal' : 'domainPortsProxy', { port: httpPort, proxy: proxyIp || '127.0.0.1' })),
-                command, officeStep, after];
-        } else if (mode === 'tunnel') {
-            const routes = hosts.map(host => `${host}  ->  HTTP  caddy:80`).join('\n');
-            steps = [
-                step('domainStepTunnelCreate', list(['domainTunnelZone', 'domainTunnelCreate', 'domainTunnelToken'])),
-                step('domainStepTunnelRoutes', p('domainTunnelRoutes') + code(routes) + p('domainTunnelDns')),
-                command,
-                step('domainStepTunnelAccess', list(['domainTunnelNoPorts', 'domainTunnelAccess', 'domainTunnelLimits'])),
-                officeStep, after];
-        } else {
-            steps = [
-                step('domainStepDns', p(isPublic ? 'domainDnsPublic' : 'domainDnsInternal') + dnsTable('domainServerIp')),
-                step('domainStepPorts', p(isPublic ? 'domainPortsPublic' : 'domainPortsInternal')),
-                command,
-                isPublic ? '' : step('domainStepCa', p('domainCaIntro') + code(`openssl x509 -in ${dir}/ops/tls/caddy-root.crt -noout -fingerprint -sha256`)
-                    + list(['domainCaWindows', 'domainCaMac', 'domainCaLinux', 'domainCaFirefox', 'domainCaMobile'])),
-                officeStep, after];
+        const t = webAccessText(Lang.current);
+        const current = status.current;
+        if (!status.available || !current) {
+            area.innerHTML = `<div class="callout callout-warning">${Utils.esc(Lang.t('webAccessUnavailable'))}<div class="code-copy"><pre class="update-guide-code"><code>${Utils.esc(AdminBoard.serverCommand('install.sh'))}</code></pre>${AdminBoard.copyButton()}</div></div>`;
+            formBox.hidden = true; applyBtn.hidden = true;
+            if (window.lucide) lucide.createIcons();
+            return;
         }
-        out.innerHTML = `<ol class="domain-guide-steps">${steps.filter(Boolean).join('')}</ol>`;
+        const variantNames = { ip: t.ip, dns: t.dns, 'dns-custom': t.dnsCustom, mdns: t.mdns, 'company-nat': `${t.company}: ${t.companyNat}`,
+            'company-proxy': `${t.company}: ${t.companyProxy}`, 'company-tunnel': `${t.company}: ${t.companyTunnel}`, internet: t.internet };
+        const row = (labelKey, value) => `<div class="sys-info-row"><dt>${Utils.esc(Lang.t(labelKey))}</dt><dd>${value || '–'}</dd></div>`;
+        const certificate = current.webMode === 'proxy' ? 'domainCertProxy' : current.webMode === 'tunnel' ? 'domainCertTunnel'
+            : current.tlsMode === 'acme' ? 'domainCertPublic' : current.tlsMode === 'custom' ? 'domainCertCustom' : 'domainCertInternal';
+        const ca = current.caFingerprint ? `<div class="callout web-access-ca">${Icon('shield-check', 16)}<div><strong>${Utils.esc(Lang.t('webAccessCaTitle'))}</strong>
+                <p>${Utils.esc(Lang.t('webAccessCaText'))}</p><p><a class="btn-secondary btn-sm" href="/ticket-system-ca.crt" download>${Icon('download', 15)}${Utils.esc(Lang.t('webAccessCaDownload'))}</a></p>
+                <p class="hint">${Utils.esc(Lang.t('webAccessCaFingerprint'))} <code class="web-access-fingerprint">${Utils.esc(current.caFingerprint)}</code></p></div></div>` : '';
+        const apply = status.apply;
+        let progress = '';
+        if (apply?.status === 'running') {
+            progress = `<div class="callout callout-info">${Icon('loader-circle', 16)} ${Utils.esc(Lang.t('webAccessRunning'))}</div>`;
+        } else if (apply?.status === 'pending') {
+            const link = AdminBoard.webAccessConfirmUrl && AdminBoard.webAccessConfirmUrl.startsWith(`${apply.url}/`) ? AdminBoard.webAccessConfirmUrl : '';
+            progress = `<div class="callout callout-warning web-access-pending">
+                    <strong>${Utils.esc(Lang.t('webAccessPendingTitle'))}</strong>
+                    <p>${Utils.esc(Lang.format('webAccessPendingText', { url: apply.url || '', until: apply.deadline ? Utils.fmtDate(apply.deadline) : '' }))}</p>
+                    ${link ? `<p><a class="btn-primary btn-sm" href="${Utils.esc(link)}" target="_blank" rel="noopener">${Icon('external-link', 15)}${Utils.esc(Lang.t('webAccessOpenConfirm'))}</a></p>`
+                        : `<p class="hint">${Utils.esc(Lang.t('webAccessConfirmLinkLost'))}</p>`}
+                    <button class="btn-secondary btn-sm" id="sys-domain-revert" type="button">${Icon('undo-2', 15)}${Utils.esc(Lang.t('webAccessRevertNow'))}</button>
+                </div>`;
+        } else if (apply?.status === 'failed' || apply?.status === 'reverted') {
+            progress = `<div class="callout ${apply.status === 'failed' ? 'callout-danger' : 'callout-info'}">${Utils.esc(Lang.t(apply.status === 'failed' ? 'webAccessFailed' : 'webAccessReverted'))}</div>`;
+        }
+        const log = status.log?.length && apply && apply.status !== 'ok'
+            ? `<details class="web-access-log"${apply.status === 'failed' ? ' open' : ''}><summary>${Utils.esc(Lang.t('updShowLog'))}</summary><pre>${Utils.esc(status.log.join('\n'))}</pre></details>` : '';
+        area.innerHTML = `<dl class="sys-info-list">
+                ${row('sysInfoPublicUrl', current.url ? `<a href="${Utils.esc(current.url)}" target="_blank" rel="noopener">${Utils.esc(current.url)}</a>` : '')}
+                ${row('domainMode', Utils.esc(variantNames[current.variant] || Lang.t(current.webMode === 'proxy' ? 'domainModeProxy' : current.webMode === 'tunnel' ? 'domainModeTunnel' : 'domainModeDirect')))}
+                ${row('domainCertificate', Utils.esc(Lang.t(certificate)))}
+                ${row('domainOffice', Utils.esc(current.office?.enabled ? current.office.url : Lang.t('sysInfoInactive')))}
+                ${row('webAccessAntivirus', Utils.esc(Lang.t(current.antivirus ? 'sysInfoActive' : 'sysInfoInactive')))}
+            </dl>${progress}${log}${ca}`;
+        q('#sys-domain-revert')?.addEventListener('click', async () => {
+            const code = await Store.revertWebAccess();
+            UI.toast(Lang.t(code === 202 ? 'webAccessRevertStarted' : 'webAccessNothingPending'));
+            AdminBoard.renderDomainGuide();
+        });
+        const busy = apply?.status === 'running' || apply?.status === 'pending';
+        formBox.hidden = false; applyBtn.hidden = false;
+        applyBtn.disabled = busy;
+        if (!AdminBoard.webAccessForm || !formBox.contains(formBox.querySelector('.wa-form'))) {
+            AdminBoard.webAccessForm = createWebAccessForm(formBox, { lang: Lang.current, state: current, idPrefix: 'sys-wa' });
+        } else if (!busy && apply?.status !== 'ok') {
+            AdminBoard.webAccessForm.refresh(current);
+        }
         if (window.lucide) lucide.createIcons();
+        if (busy) AdminBoard.webAccessPoll = setTimeout(() => { if (q('#sys-domain.active')) AdminBoard.renderDomainGuide(); }, apply.status === 'running' ? 3000 : 10000);
+    },
+
+    applyWebAccess: async () => {
+        const form = AdminBoard.webAccessForm;
+        if (!form) return;
+        const read = await form.read();
+        if (read.errors) return;
+        const stepUp = await AdminBoard.confirmStepUp(Lang.t('webAccessConfirmMessage'));
+        if (!stepUp) return;
+        const btn = q('#sys-domain-apply');
+        btn.disabled = true;
+        const result = await Store.applyWebAccess(read.config, stepUp.password, stepUp.totpCode);
+        if (result.httpStatus === 202) {
+            AdminBoard.webAccessConfirmUrl = result.confirmUrl;
+            UI.toast(Lang.t('webAccessStarted'));
+        } else {
+            const field = result.fields?.[0]?.code;
+            const key = { wrong_password: 'wrongPassword', invalid_totp_code: 'invalidMfaCode', web_change_in_progress: 'webAccessInProgress',
+                web_service_not_configured: 'webAccessUnavailable', web_service_unreachable: 'webAccessUnreachable',
+                certificate_invalid: 'webAccessCertInvalid', certificate_expired: 'webAccessCertExpired', certificate_host_mismatch: 'webAccessCertHost',
+                key_invalid: 'webAccessKeyInvalid', key_encrypted: 'webAccessKeyEncrypted', key_mismatch: 'webAccessKeyMismatch' }[result.error];
+            UI.toast(key ? Lang.t(key) : field ? Lang.format('webAccessInvalidField', { field }) : Lang.t('webAccessApplyFailed'));
+            btn.disabled = false;
+        }
+        AdminBoard.renderDomainGuide();
     },
 
     // Klick auf ein Kopier-Symbol (.code-copy-btn) innerhalb eines .code-copy-Blocks.
@@ -2736,11 +2702,25 @@ export const AdminBoard = {
     backupErrorMessage: (code) => Lang.t({
         wrong_password: 'wrongPassword', invalid_totp_code: 'invalidMfaCode', totp_code_required: 'backupTotpRequired',
         step_up_required: 'backupTotpRequired', mfa_required: 'backupMfaRequired', passphrase_too_short: 'backupPassphraseTooShort',
+        passphrase_too_weak: 'backupPassphraseTooWeak',
         backup_hash_mismatch: 'backupHashMismatch', backup_installation_mismatch: 'backupInstallationMismatch',
-        backup_schema_mismatch: 'backupSchemaMismatch', backup_decrypt_failed: 'backupDecryptFailed', backup_invalid_file: 'backupInvalidFile',
+        backup_schema_mismatch: 'backupSchemaMismatch', backup_newer_version: 'backupNewerVersion', backup_keys_unavailable: 'backupKeysUnavailable',
+        backup_differences_unconfirmed: 'backupDifferencesUnconfirmed',
+        backup_decrypt_failed: 'backupDecryptFailed', backup_invalid_file: 'backupInvalidFile',
         backup_invalid_content: 'backupInvalidFile', backup_too_large: 'backupTooLarge', backup_busy: 'backupBusy',
         backup_upload_missing: 'backupUploadMissing', confirmation_required: 'backupConfirmationRequired', rate_limited: 'backupRateLimited'
     }[code] || 'backupFailed'),
+
+    // Zufaellige Passphrase (crypto.getRandomValues, ohne verwechselbare Zeichen): 6 Bloecke a 5 Zeichen,
+    // rund 175 Bit. Erfuellt immer die Mindestanforderung des Servers (backupPassphraseProblem).
+    generateBackupPassphrase: () => {
+        const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
+        const pick = () => { const value = new Uint32Array(1); const limit = Math.floor(4294967296 / alphabet.length) * alphabet.length; do { crypto.getRandomValues(value); } while (value[0] >= limit); return alphabet[value[0] % alphabet.length]; };
+        for (;;) {
+            const text = Array.from({ length: 6 }, () => Array.from({ length: 5 }, pick).join('')).join('-');
+            if (/[a-z]/.test(text) && /[A-Z]/.test(text) && /[0-9]/.test(text)) return text;
+        }
+    },
 
     openBackupCreate: () => {
         const modal = AdminBoard.openDialog({
@@ -2750,13 +2730,23 @@ export const AdminBoard = {
             size: 'sm',
             body: `
                 <p class="hint">${Lang.t('backupCreateIntro')}</p>
-                <div class="field"><label for="bk-pass">${Lang.t('backupPassphrase')}</label><input id="bk-pass" type="password" autocomplete="new-password" minlength="16" maxlength="1024"><p class="hint">${Lang.t('backupPassphraseHint')}</p></div>
+                <div class="field"><label for="bk-pass">${Lang.t('backupPassphrase')}</label><input id="bk-pass" type="password" autocomplete="new-password" minlength="16" maxlength="1024"><p class="hint">${Lang.t('backupPassphraseHint')}</p>
+                    <button type="button" class="btn-ghost btn-sm" id="bk-generate">${Icon('key-round', 14)}${Lang.t('backupPassphraseGenerate')}</button></div>
+                <div class="field" id="bk-generated" hidden><p class="hint">${Lang.t('backupPassphraseGenerated')}</p><div class="code-copy"><pre class="update-guide-code backup-hash"><code id="bk-generated-text"></code></pre>${AdminBoard.copyButton()}</div></div>
                 <div class="field"><label for="bk-pass2">${Lang.t('backupPassphraseRepeat')}</label><input id="bk-pass2" type="password" autocomplete="new-password" maxlength="1024"></div>
                 <div class="field"><label for="bk-pw">${Lang.t('yourCurrentPassword')}</label><input id="bk-pw" type="password" autocomplete="current-password"></div>
                 <div class="field"><label for="bk-totp">${Lang.t('backupTotpLabel')}</label><input id="bk-totp" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="123456"></div>
                 <div class="button-row backup-actions"><button type="button" class="btn-primary" id="bk-go">${Icon('download', 15)}${Lang.t('backupCreateButton')}</button></div>
                 <p class="hint" id="bk-status" role="status"></p>`
         });
+        modal.addEventListener('click', AdminBoard.handleCopyClick);
+        modal.querySelector('#bk-generate').onclick = () => {
+            const passphrase = AdminBoard.generateBackupPassphrase();
+            modal.querySelector('#bk-pass').value = passphrase;
+            modal.querySelector('#bk-pass2').value = passphrase;
+            modal.querySelector('#bk-generated-text').textContent = passphrase;
+            modal.querySelector('#bk-generated').hidden = false;
+        };
         modal.querySelector('#bk-go').onclick = async () => {
             const passphrase = modal.querySelector('#bk-pass').value;
             if (passphrase.length < 16) return UI.toast(Lang.t('backupPassphraseTooShort'));
@@ -2799,6 +2789,36 @@ export const AdminBoard = {
         modal.addEventListener('click', AdminBoard.handleCopyClick);
     },
 
+    // Hinweise aus dem Kopf der hochgeladenen Sicherung (Version, Herkunft) -- vor dem Einspielen.
+    backupPreviewMarkup: (preview) => {
+        const release = /^\d{4}\.\d{2}\.\d{2}(\.\d{1,3})?$/;
+        const created = preview.backupRelease && release.test(preview.backupRelease)
+            ? Lang.format('backupPreviewCreated', { date: Utils.fmtDate(preview.createdAt), release: preview.backupRelease })
+            : Lang.format('backupPreviewCreatedLegacy', { date: Utils.fmtDate(preview.createdAt) });
+        if (preview.blocker) {
+            return `<div class="callout callout-danger">${Icon('shield-alert', 16)}<div><p>${Utils.esc(created)}</p><p>${Utils.esc(AdminBoard.backupErrorMessage(preview.blocker))}</p></div></div>`;
+        }
+        const notes = [];
+        if (preview.relation === 'older') notes.push(Lang.format('backupPreviewOlder', { current: release.test(preview.currentRelease || '') ? preview.currentRelease : '–' }));
+        if (!preview.sameInstallation) notes.push(Lang.t('backupPreviewOtherInstallation'));
+        if (!notes.length) return `<div class="callout callout-info">${Icon('shield-check', 16)}<div><p>${Utils.esc(created)} ${Utils.esc(Lang.t('backupPreviewSame'))}</p></div></div>`;
+        return `<div class="callout callout-warning">${Icon('triangle-alert', 16)}<div><p>${Utils.esc(created)}</p>${notes.map(note => `<p>${Utils.esc(note)}</p>`).join('')}
+            <label class="check-row"><input type="checkbox" id="br-accept"><span>${Utils.esc(Lang.t('backupAcceptDifferences'))}</span></label></div></div>`;
+    },
+
+    // Ergebnis des Einspielens: Anpassungen und Umschluesselung, falls es welche gab.
+    backupResultNotes: (warnings = {}) => {
+        const notes = [];
+        const count = value => Array.isArray(value) ? value.length : Number(value) || 0;
+        const skipped = count(warnings.skippedColumns) + count(warnings.skippedTables);
+        if (skipped) notes.push(Lang.format('backupResultSkipped', { count: skipped }));
+        if (count(warnings.filledColumns)) notes.push(Lang.format('backupResultFilled', { count: count(warnings.filledColumns) }));
+        if (warnings.otherInstallation && count(warnings.reencrypted)) notes.push(Lang.format('backupResultReencrypted', { count: count(warnings.reencrypted) }));
+        if (count(warnings.reencryptFailed)) notes.push(Lang.format('backupResultReencryptFailed', { count: count(warnings.reencryptFailed) }));
+        if (warnings.passkeysOtherAddress) notes.push(Lang.t('backupResultPasskeys'));
+        return notes;
+    },
+
     openBackupRestore: () => {
         const modal = AdminBoard.openDialog({
             id: 'backup-restore-modal',
@@ -2812,6 +2832,7 @@ export const AdminBoard = {
                         <span class="dropzone-text"><strong>${Lang.t('dragFilesHere')}</strong> ${Lang.t('orClickToSelect')}</span>
                         <span class="dropzone-file" id="br-file-name" hidden></span>
                         <input id="br-file" type="file" accept=".tsbackup,application/octet-stream"></label></div>
+                <div id="br-preview" role="status"></div>
                 <div class="field"><label for="br-hash">${Lang.t('backupHashLabel')}</label><input id="br-hash" type="text" class="mono" spellcheck="false" autocomplete="off" placeholder="${Lang.t('backupHashPlaceholder')}"><p class="hint">${Lang.t('backupHashRestoreHint')}</p></div>
                 <div class="field"><label for="br-pass">${Lang.t('backupPassphrase')}</label><input id="br-pass" type="password" autocomplete="off" maxlength="1024"></div>
                 <div class="field"><label for="br-pw">${Lang.t('yourCurrentPassword')}</label><input id="br-pw" type="password" autocomplete="current-password"></div>
@@ -2821,13 +2842,27 @@ export const AdminBoard = {
                 <p class="hint" id="br-status" role="status"></p>`
         });
         // Datei per Klick oder Ziehen waehlen (das Dateifeld selbst ist global unsichtbar, siehe style.css).
-        let file = null;
-        const choose = chosen => {
+        // Sie wird sofort hochgeladen und geprueft, damit Version und Herkunft VOR dem Einspielen
+        // angezeigt werden; geaendert wird dabei noch nichts.
+        let preview = null;
+        let selection = 0;
+        const previewBox = modal.querySelector('#br-preview');
+        const choose = async chosen => {
             if (!chosen) return;
-            file = chosen;
+            const current = ++selection;
+            preview = null;
             const label = modal.querySelector('#br-file-name');
             label.hidden = false;
             label.textContent = `${chosen.name} · ${(chosen.size / (1024 * 1024)).toLocaleString(Lang.current === 'en' ? 'en-US' : 'de-DE', { maximumFractionDigits: 1 })} MB`;
+            previewBox.innerHTML = `<p class="hint">${Utils.esc(Lang.t('backupPreviewChecking'))}</p>`;
+            const upload = await Store.uploadBackup(chosen);
+            if (current !== selection) return;
+            if (upload.error) {
+                previewBox.innerHTML = `<div class="callout callout-danger">${Utils.esc(AdminBoard.backupErrorMessage(upload.error))}</div>`;
+                return;
+            }
+            preview = upload.preview || {};
+            previewBox.innerHTML = AdminBoard.backupPreviewMarkup(preview);
         };
         modal.querySelector('#br-file').onchange = event => choose(event.target.files?.[0]);
         const dropzone = modal.querySelector('#br-dropzone');
@@ -2835,7 +2870,9 @@ export const AdminBoard = {
         ['dragleave', 'dragend'].forEach(type => dropzone.addEventListener(type, () => dropzone.classList.remove('drag-over')));
         dropzone.addEventListener('drop', event => { event.preventDefault(); dropzone.classList.remove('drag-over'); choose(event.dataTransfer?.files?.[0]); });
         modal.querySelector('#br-go').onclick = async () => {
-            if (!file) return UI.toast(Lang.t('backupChooseFile'));
+            if (!preview) return UI.toast(Lang.t('backupChooseFile'));
+            if (preview.blocker) return UI.toast(AdminBoard.backupErrorMessage(preview.blocker));
+            if (preview.differences && !modal.querySelector('#br-accept')?.checked) return UI.toast(Lang.t('backupDifferencesUnconfirmed'));
             const sha256 = modal.querySelector('#br-hash').value.replace(/[\s:-]/g, '').toLowerCase();
             if (!/^[0-9a-f]{64}$/.test(sha256)) return UI.toast(Lang.t('backupHashFormat'));
             const passphrase = modal.querySelector('#br-pass').value;
@@ -2847,67 +2884,74 @@ export const AdminBoard = {
             const button = modal.querySelector('#br-go');
             const status = modal.querySelector('#br-status');
             button.disabled = true;
-            status.textContent = Lang.t('backupUploading');
-            const upload = await Store.uploadBackup(file);
-            if (upload.error) {
-                button.disabled = false;
-                status.textContent = '';
-                return UI.toast(AdminBoard.backupErrorMessage(upload.error));
-            }
             status.textContent = Lang.t('backupRestoring');
-            const result = await Store.restoreBackup({ sha256, passphrase, password, totp_code: modal.querySelector('#br-totp').value.trim() || undefined, confirm });
+            const result = await Store.restoreBackup({
+                sha256, passphrase, password, totp_code: modal.querySelector('#br-totp').value.trim() || undefined, confirm,
+                accept_differences: preview.differences ? true : undefined
+            });
             if (result.error) {
-                await Store.discardBackupUpload();
                 button.disabled = false;
                 status.textContent = '';
+                // Abgelaufene Datei: neu auswaehlen lassen. Sonst bleibt sie fuer einen weiteren Versuch
+                // (z. B. nach falscher Passphrase) bis zu 15 Minuten auf dem Server.
+                if (result.error === 'backup_upload_missing') { preview = null; previewBox.innerHTML = ''; }
                 return UI.toast(AdminBoard.backupErrorMessage(result.error));
             }
             // Alle Sitzungen wurden serverseitig beendet -- zur Anmeldung.
+            const notes = AdminBoard.backupResultNotes(result.warnings);
             status.textContent = Lang.format('backupRestored', { rows: result.rows ?? '–' });
             UI.toast(Lang.t('backupRestoredToast'));
-            setTimeout(() => { window.location.href = '/'; }, 4000);
+            if (!notes.length) { setTimeout(() => { window.location.href = '/'; }, 4000); return; }
+            previewBox.innerHTML = `<div class="callout callout-warning">${Icon('triangle-alert', 16)}<div>${notes.map(note => `<p>${Utils.esc(note)}</p>`).join('')}
+                <div class="button-row"><a class="btn-primary" href="/">${Utils.esc(Lang.t('backupGoToLogin'))}</a></div></div></div>`;
+            previewBox.scrollIntoView({ block: 'nearest' });
         };
     },
 
     // Kopier-Symbol fuer Codebloecke/Kennungen; ausgewertet per Delegation in openSystemSettings.
     copyButton: () => `<button type="button" class="btn-ghost btn-icon btn-xs code-copy-btn" title="${Utils.esc(Lang.t('copyToClipboard'))}" aria-label="${Utils.esc(Lang.t('copyToClipboard'))}">${Icon('copy', 14)}</button>`,
 
+    // Installationsverzeichnis auf dem Server (vom Installer gemeldet, sonst das Standardverzeichnis).
+    // Angezeigte Befehle nutzen absolute Pfade und kein sudo: sie funktionieren aus jedem Verzeichnis
+    // und auch auf Servern ohne installiertes sudo (Anmeldung als root).
+    hostDir: '/opt/ticket-system',
+    setHostDir: (value) => {
+        const valid = typeof value === 'string' && value.length <= 200 && /^(?:\/[A-Za-z0-9._-]+)+$/.test(value)
+            && !value.split('/').some(segment => segment === '.' || segment === '..');
+        const changed = valid && value !== AdminBoard.hostDir;
+        if (changed) AdminBoard.hostDir = value;
+        return changed;
+    },
+    serverCommand: (script, args = '') => `bash ${AdminBoard.hostDir}/${script}${args ? ` ${args}` : ''}`,
+
     updateGuideMarkup: () => {
         const code = text => `<div class="code-copy"><pre class="update-guide-code"><code>${Utils.esc(text)}</code></pre>${AdminBoard.copyButton()}</div>`;
         const p = key => `<p class="update-guide-text">${Utils.esc(Lang.t(key))}</p>`;
         const step = (key, command) => `<li>${Utils.esc(Lang.t(key))}${command ? code(command) : ''}</li>`;
         const title = key => `<div class="settings-section-title">${Utils.esc(Lang.t(key))}</div>`;
-        const cd = 'cd /opt/ticket-system';
+        const cd = `cd ${AdminBoard.hostDir}`;
+        const updates = action => AdminBoard.serverCommand('ops/online-updates.sh', action);
         return `
+            ${title('updateGuideHowTitle')}
+            ${p('updateGuideHowText')}
+            <ol class="update-guide-steps">
+                ${step('updateGuideApproveStep', updates('enable'))}
+                ${step('updateGuideRunStep')}
+                ${step('updateGuideAutoLockStep')}
+            </ol>
             ${title('updateGuideSecurityTitle')}
             ${p('updateGuideSecurityText1')}
             ${p('updateGuideSecurityText2')}
-            <div class="callout callout-info">${Utils.esc(Lang.t('updateGuideSecurityRecommendation'))}</div>
-            ${title('updateGuideEnableTitle')}
-            ${p('updateGuideEnableOneText')}
+            ${title('updateGuideMoreTitle')}
             <ol class="update-guide-steps">
-                ${step('updateGuideEnableStep1', cd)}
-                ${step('updateGuideEnableOne', 'sudo bash ops/online-updates.sh enable')}
-                ${step('updateGuideEnableFingerprint', 'sudo bash ops/online-updates.sh enable --fingerprint=<FINGERABDRUCK>')}
-                ${step('updateGuideEnableStep5')}
+                ${step('updateGuideStatusOne', updates('status'))}
+                ${step('updateGuideDisableOne', updates('disable'))}
+                ${step('updateGuideAutomationStep', updates('enable --commit=<COMMIT-HASH>'))}
+                ${step('updateGuideKeyStep', updates('enable --key=/root/release-signing-key.asc'))}
             </ol>
-            ${p('updateGuideSigningNote')}
-            ${code('git config --global user.signingkey <KEY-ID>\ngit config --global commit.gpgsign true\ngpg --armor --export <KEY-ID> > release-signing-key.asc\n# alternativ je Release ein signierter Tag:\ngit tag -s v1.2.3 -m "Release 1.2.3"\ngit push origin v1.2.3')}
-            ${p('updateGuideGithubCommitsNote')}
-            ${title('updateGuideDisableTitle')}
-            ${p('updateGuideDisableText')}
-            <ol class="update-guide-steps">
-                ${step('updateGuideDisableStep1', cd)}
-                ${step('updateGuideDisableOne', 'sudo bash ops/online-updates.sh disable')}
-                ${step('updateGuideStatusOne', 'sudo bash ops/online-updates.sh status')}
-            </ol>
-            ${p('updateGuideStateNote')}
             ${title('updateGuideManualTitle')}
             ${p('updateGuideManualText')}
-            <ol class="update-guide-steps">
-                ${step('updateGuideManualStep1', 'gpg --import /root/release-signing-key.asc')}
-                ${step('updateGuideManualStep2', `${cd}\nbash ops/docker/backup.sh\nbash ops/verify-and-pull.sh\nbash install.sh`)}
-            </ol>`;
+            ${code(`${cd}\nbash ops/docker/backup.sh\ngit pull --ff-only\nsha256sum --strict -c install-manifest.sha256\nbash install.sh`)}`;
     },
 
     renderUpdateStatus: async () => {
@@ -2921,9 +2965,11 @@ export const AdminBoard = {
         area.innerHTML = `<div class="empty-state compact">${Icon('loader-circle', 16)} ${Lang.t('updateStatusChecking')}</div>`;
         const status = await Store.getUpdateStatus();
         if (!q('#sys-update-status')) return;
+        // Befehle mit dem tatsaechlichen Installationsverzeichnis anzeigen (auch in der Anleitung darunter).
+        if (AdminBoard.setHostDir(status.installDir) && q('#sys-update-guide')) q('#sys-update-guide').innerHTML = AdminBoard.updateGuideMarkup();
         // Solange ein Wiederherstellungs-Kit auf dem Server liegt, deutlich warnen (Security-Audit 11/2026).
         const kitWarning = Number(status.recoveryKits) > 0
-            ? `<div class="callout callout-danger upd-kit">${Icon('key-round', 16)}<div><strong>${Lang.t('recoveryKitOnServerTitle')}</strong><p>${Lang.t('recoveryKitOnServerText')}</p><code>shred -u ops/recovery-kit-*</code></div></div>`
+            ? `<div class="callout callout-danger upd-kit">${Icon('key-round', 16)}<div><strong>${Lang.t('recoveryKitOnServerTitle')}</strong><p>${Lang.t('recoveryKitOnServerText')}</p><code>${Utils.esc(`shred -u ${AdminBoard.hostDir}/ops/recovery-kit-*`)}</code></div></div>`
             : '';
         const notice = (kind, text, retry = false) => {
             area.innerHTML = `${kitWarning}<div class="callout callout-${kind}">${text}</div>${retry ? `<button class="btn-secondary btn-sm" id="sys-update-retry" type="button">${Icon('refresh-cw', 15)}${Lang.t('checkAgain')}</button>` : ''}`;
@@ -2932,9 +2978,10 @@ export const AdminBoard = {
         };
         if (status.httpStatus === 0) return notice('danger', Lang.t('serverUnreachableRetry'), true);
         const command = text => `<div class="code-copy"><pre class="update-guide-code"><code>${Utils.esc(text)}</code></pre>${AdminBoard.copyButton()}</div>`;
-        if (status.error === 'update_service_disabled' || status.error === 'update_service_not_configured') return notice('info', `${Utils.esc(Lang.t('onlineUpdatesDisabled'))}<p>${Utils.esc(Lang.t('onlineUpdatesEnableHow'))}</p>${command('sudo bash ops/online-updates.sh enable')}`);
-        if (status.error === 'update_signature_not_configured') return notice('warning', `${Utils.esc(Lang.t('updatesLockedNoSignature'))}${command('sudo bash ops/online-updates.sh enable --key=/pfad/release-signing-key.asc')}`);
-        if (status.error === 'update_runner_disabled' || status.enabled === false) return notice('info', Lang.t('updaterDeploymentDisabled'));
+        const approveCommand = command(AdminBoard.serverCommand('ops/online-updates.sh', 'enable'));
+        if (status.error === 'update_service_disabled' || status.error === 'update_service_not_configured' || status.enabled === false) {
+            return notice('info', `<strong>${Utils.esc(Lang.t('onlineUpdatesNotSetUpTitle'))}</strong><p>${Utils.esc(Lang.t('onlineUpdatesNotSetUp'))}</p>${approveCommand}<p class="hint">${Utils.esc(Lang.t('updApprovalOnceHint'))}</p>`);
+        }
         if ([502, 503, 504].includes(status.httpStatus)) return notice('danger', Lang.format('updaterNotResponding', { code: Utils.esc(String(status.httpStatus)) }), true);
         if (status.error === 'github_unreachable') return notice('danger', Lang.t('githubUnreachable'), true);
         if (status.error || status.httpStatus !== 200) return notice('danger', Lang.format('updateStatusLoadFailed', { code: Utils.esc(String(status.httpStatus)) }), true);
@@ -2953,7 +3000,7 @@ export const AdminBoard = {
                 ${changes ? `<details class="upd-changes" open><summary>${Lang.t('updWhatsNew')}</summary><ul>${changes}</ul></details>` : ''}
                 <div class="upd-plan">
                     <strong>${Lang.t('updPlanTitle')}</strong>
-                    <ol>${['updPlanBackup', 'updPlanCheck', 'updPlanInstall', 'updPlanDatabase', 'updPlanRestart'].map(key => `<li>${Lang.t(key)}</li>`).join('')}</ol>
+                    <ol>${['updPlanCheck', 'updPlanBackup', 'updPlanInstall', 'updPlanDatabase', 'updPlanRestart'].map(key => `<li>${Lang.t(key)}</li>`).join('')}</ol>
                     <p class="hint">${Lang.t('updPlanHint')}</p>
                 </div>`
             : `<div class="upd-hero is-current">${Icon('circle-check', 22)}<div>
@@ -2962,22 +3009,34 @@ export const AdminBoard = {
                 </div></div>`;
         const jobBox = job ? `<div class="update-log ${job.failed ? 'failed' : job.ok ? 'ok' : 'running'}">
                 <strong>${job.running ? Lang.t('updateRunning') : job.ok ? Lang.t('lastUpdateSuccessful') : job.rolledBack ? Lang.t('updRolledBack') : job.failed ? Lang.t('lastUpdateFailed') : ''}</strong>
-                ${job.ok && job.needsInstaller ? `<div class="callout callout-info">${Lang.t('updateNeedsInstaller')}</div>` : ''}
+                ${job.ok && job.needsInstaller ? `<div class="callout callout-info">${Lang.format('updateNeedsInstaller', { command: `<code>${Utils.esc(AdminBoard.serverCommand('install.sh'))}</code>` })}</div>` : ''}
                 ${AdminBoard.renderUpdateProgress(job)}
                 <details${job.failed ? ' open' : ''}><summary>${Lang.t('updShowLog')}</summary><pre>${Utils.esc((job.log || []).slice(-30).join('\n'))}</pre></details>
             </div>` : '';
-        // Online-Updates sind aktiv: deutlich darauf hinweisen und zeigen, wie man sie wieder abschaltet.
-        const enabledWarning = `<div class="callout callout-warning upd-enabled-warning">${Icon('shield-alert', 18)}<div>
-                <strong>${Utils.esc(Lang.t('onlineUpdatesActiveTitle'))}</strong><p>${Utils.esc(Lang.t('onlineUpdatesActiveText'))}</p>
-                ${command('sudo bash ops/online-updates.sh disable')}</div></div>`;
-        area.innerHTML = `${kitWarning}${enabledWarning}${hero}${AdminBoard.renderBackupState(status)}${jobBox}`;
+        // Freigabe: Jedes Update gibt root einzeln auf dem Server frei (genau ein Commit, ein Lauf,
+        // hoechstens 24 Stunden). Ohne Freigabe zeigt die Oberflaeche nur den Befehl dafuer.
+        const armedCommit = status.armed ? status.armedCommit : null;
+        const canRun = !!armedCommit && armedCommit !== status.localCommit && !job?.running;
+        const approval = armedCommit
+            ? `<div class="callout callout-success upd-approval">${Icon('shield-check', 18)}<div>
+                    <strong>${Utils.esc(Lang.t('updApprovedTitle'))}</strong>
+                    <p>${Lang.format(armedCommit === status.localCommit ? 'updApprovedMaintenanceText' : 'updApprovedText', { commit: `<code>${short(armedCommit)}</code>`, until: date(status.armedUntil) })}</p>
+                    ${armedCommit !== status.localCommit && status.remoteCommit && armedCommit !== status.remoteCommit ? `<p class="hint">${Utils.esc(Lang.t('updApprovedOlderHint'))}</p>` : ''}
+                </div></div>`
+            : updateAvailable && !job?.running
+                ? `<div class="callout callout-info upd-approval">${Icon('lock', 18)}<div>
+                    <strong>${Utils.esc(Lang.t('updLockedTitle'))}</strong><p>${Utils.esc(Lang.t('updLockedText'))}</p>
+                    ${approveCommand}<p class="hint">${Utils.esc(Lang.t('updApprovalOnceHint'))}</p></div></div>`
+                : '';
+        const checks = `<p class="hint upd-checks">${Icon('shield', 14)} ${Utils.esc(Lang.t(status.signatureRequired ? 'updChecksWithSignature' : 'updChecksHashes'))}</p>`;
+        area.innerHTML = `${kitWarning}${hero}${approval}${updateAvailable || armedCommit ? checks : ''}${AdminBoard.renderBackupState(status)}${jobBox}`;
 
         if (runBtn) {
-            runBtn.hidden = !updateAvailable || !!job?.running;
+            runBtn.hidden = !canRun;
             runBtn.disabled = !!job?.running;
         }
         // Abgebrochener Lauf ohne neue Version: den aktuellen Stand erneut ausrollen.
-        if (!updateAvailable && job?.failed && !job.running) {
+        if (!updateAvailable && job?.failed && !job.running && armedCommit) {
             area.insertAdjacentHTML('beforeend', `<div class="setting-row"><span class="hint">${Lang.t('updRepairHint')}</span>
                 <button class="btn-secondary btn-sm" id="sys-update-repair" type="button">${Icon('wrench', 15)}${Lang.t('updRepair')}</button></div>`);
             q('#sys-update-repair').onclick = async () => {
@@ -2986,12 +3045,13 @@ export const AdminBoard = {
                 q('#sys-update-repair').disabled = true;
                 const result = await Store.runRepair(stepUp.password, stepUp.totpCode);
                 UI.toast(result && [200, 202].includes(result.httpStatus) ? Lang.t('updateStartedToast')
-                    : result?.error === 'wrong_password' ? Lang.t('wrongPassword') : result?.error === 'invalid_totp_code' ? Lang.t('invalidMfaCode') : Lang.t('updateDisabledOrUnreachable'));
+                    : result?.error === 'wrong_password' ? Lang.t('wrongPassword') : result?.error === 'invalid_totp_code' ? Lang.t('invalidMfaCode')
+                    : result?.error === 'update_not_armed' ? Lang.t('updNotApprovedToast') : Lang.t('updateDisabledOrUnreachable'));
                 await AdminBoard.renderUpdateStatus();
             };
         }
         // Zurueck auf die Version vor dem letzten Update (Daten bleiben erhalten).
-        if (status.rollbackAvailable && !job?.running) {
+        if (status.rollbackAvailable && !job?.running && armedCommit) {
             area.insertAdjacentHTML('beforeend', `<div class="setting-row"><span class="hint">${Lang.format('rollbackHint', { commit: `<code>${short(status.rollbackCommit)}</code>` })}</span>
                 <button class="btn-secondary btn-sm" id="sys-update-rollback" type="button">${Icon('undo-2', 15)}${Lang.t('rollback')}</button></div>`);
             q('#sys-update-rollback').onclick = async () => {
@@ -3000,7 +3060,8 @@ export const AdminBoard = {
                 q('#sys-update-rollback').disabled = true;
                 const result = await Store.runRollback(status.rollbackCommit, stepUp.password, stepUp.totpCode);
                 UI.toast(result && [200, 202].includes(result.httpStatus) ? Lang.t('rollbackStarted')
-                    : result?.error === 'wrong_password' ? Lang.t('wrongPassword') : result?.error === 'invalid_totp_code' ? Lang.t('invalidMfaCode') : Lang.t('rollbackFailed'));
+                    : result?.error === 'wrong_password' ? Lang.t('wrongPassword') : result?.error === 'invalid_totp_code' ? Lang.t('invalidMfaCode')
+                    : result?.error === 'update_not_armed' ? Lang.t('updNotApprovedToast') : Lang.t('rollbackFailed'));
                 await AdminBoard.renderUpdateStatus();
             };
         }
@@ -3342,56 +3403,16 @@ export const AdminBoard = {
                             </div>
                         </div>
 
-                        <!-- Update -->
+                        <!-- Domain & HTTPS -->
                         <div id="sys-domain" class="tab-content">
                             <div class="settings-section-title">${Lang.t('domainCurrentTitle')}</div>
                             <div id="sys-domain-status"><div class="empty-state compact">${Lang.t('notCheckedYet')}</div></div>
-                            <div class="settings-section-title">${Lang.t('domainSetupTitle')}</div>
-                            <div class="callout">${Lang.t('domainSetupCallout')}</div>
-                            <div class="form-grid" id="sys-domain-form">
-                                <div class="field">
-                                    <label for="sys-domain-name">${Lang.t('domainName')}</label>
-                                    <input id="sys-domain-name" type="text" autocomplete="off" spellcheck="false" placeholder="support.example.com">
-                                </div>
-                                <div class="field">
-                                    <label for="sys-domain-dir">${Lang.t('domainInstallDir')}</label>
-                                    <input id="sys-domain-dir" type="text" autocomplete="off" spellcheck="false" value="/opt/ticket-system">
-                                </div>
-                                <div class="field field-wide" role="radiogroup" aria-labelledby="sys-domain-mode-label">
-                                    <label id="sys-domain-mode-label">${Lang.t('domainMode')}</label>
-                                    <label class="check-row"><input type="radio" name="sys-domain-mode" id="sys-domain-mode-direct" value="direct" checked><span class="check-text"><strong>${Lang.t('domainModeDirect')}</strong><span>${Lang.t('domainModeDirectHint')}</span></span></label>
-                                    <label class="check-row"><input type="radio" name="sys-domain-mode" id="sys-domain-mode-proxy" value="proxy"><span class="check-text"><strong>${Lang.t('domainModeProxy')}</strong><span>${Lang.t('domainModeProxyHint')}</span></span></label>
-                                    <label class="check-row"><input type="radio" name="sys-domain-mode" id="sys-domain-mode-tunnel" value="tunnel"><span class="check-text"><strong>${Lang.t('domainModeTunnel')}</strong><span>${Lang.t('domainModeTunnelHint')}</span></span></label>
-                                </div>
-                                <div class="field" id="sys-domain-proxy-field">
-                                    <label for="sys-domain-proxy-ip">${Lang.t('domainProxyIp')}</label>
-                                    <input id="sys-domain-proxy-ip" type="text" autocomplete="off" spellcheck="false" placeholder="192.0.2.10">
-                                    <label class="check-row"><input type="checkbox" id="sys-domain-proxy-local"><span class="check-text"><span>${Lang.t('domainProxyLocal')}</span></span></label>
-                                </div>
-                                <div class="field" id="sys-domain-port-field">
-                                    <label for="sys-domain-http-port">${Lang.t('domainHttpPort')}</label>
-                                    <input id="sys-domain-http-port" type="number" min="1" max="65535" placeholder="80">
-                                </div>
-                                <div class="field field-wide" role="radiogroup" aria-labelledby="sys-domain-reach-label" id="sys-domain-reach-field">
-                                    <label id="sys-domain-reach-label">${Lang.t('domainReach')}</label>
-                                    <label class="check-row"><input type="radio" name="sys-domain-reach" id="sys-domain-public" value="acme"><span class="check-text"><strong>${Lang.t('domainReachPublic')}</strong><span>${Lang.t('domainReachPublicHint')}</span></span></label>
-                                    <label class="check-row"><input type="radio" name="sys-domain-reach" id="sys-domain-internal" value="internal" checked><span class="check-text"><strong>${Lang.t('domainReachInternal')}</strong><span>${Lang.t('domainReachInternalHint')}</span></span></label>
-                                </div>
-                                <div class="field" id="sys-domain-email-field">
-                                    <label for="sys-domain-email">${Lang.t('domainAcmeEmail')}</label>
-                                    <input id="sys-domain-email" type="email" autocomplete="off" placeholder="it@example.com">
-                                </div>
-                                <label class="check-row field-wide">
-                                    <input type="checkbox" id="sys-domain-office">
-                                    <span class="check-text"><strong>${Lang.t('domainOfficeEnable')}</strong><span id="sys-domain-office-hint">${Lang.t('domainOfficeEnableHint')}</span></span>
-                                </label>
-                                <div class="field" id="sys-domain-office-field">
-                                    <label for="sys-domain-office-host">${Lang.t('domainOfficeHost')}</label>
-                                    <input id="sys-domain-office-host" type="text" autocomplete="off" spellcheck="false">
-                                </div>
+                            <div class="settings-section-title">${Lang.t('webAccessChangeTitle')}</div>
+                            <div id="sys-domain-form" class="web-access-form-host"></div>
+                            <div class="setting-row web-access-actions">
+                                <span class="hint">${Lang.t('webAccessApplyHint')}</span>
+                                <button class="btn-primary btn-sm" id="sys-domain-apply" type="button">${Icon('check', 15)}${Lang.t('webAccessApply')}</button>
                             </div>
-                            <div class="settings-section-title">${Lang.t('domainGuideTitle')}</div>
-                            <div id="sys-domain-guide"></div>
                         </div>
 
                         <div id="sys-update" class="tab-content">
@@ -3419,7 +3440,7 @@ export const AdminBoard = {
                                     <button class="btn-secondary btn-sm" id="sys-backup-restore" type="button">${Icon('upload', 15)}${Lang.t('backupRestoreButton')}</button>
                                 </div>
                             </div>
-                            ${AdminBoard.updateGuideMarkup()}
+                            <div id="sys-update-guide">${AdminBoard.updateGuideMarkup()}</div>
                         </div>
 
                         <!-- LDAP -->
@@ -3764,6 +3785,7 @@ export const AdminBoard = {
                     else clearTimeout(AdminBoard.updatePollTimer);
                     if (btn.dataset.tab === 'sys-categories') AdminBoard.renderCategorySettings();
                     if (btn.dataset.tab === 'sys-domain') AdminBoard.renderDomainGuide();
+                    else clearTimeout(AdminBoard.webAccessPoll);
                     if (window.lucide) lucide.createIcons();
                 };
             });
@@ -3773,6 +3795,7 @@ export const AdminBoard = {
                 clearTimeout(AdminBoard.updatePollTimer);
             });
             q('#sys-update-check').onclick = () => AdminBoard.renderUpdateStatus();
+            q('#sys-domain-apply').onclick = () => AdminBoard.applyWebAccess();
             q('#sys-goto-categories').onclick = () => modal.querySelector('.sys-settings-nav [data-tab="sys-categories"]')?.click();
             q('#sys-cat-search').oninput = () => AdminBoard.renderCategorySettings();
             q('#sys-cat-add').onclick = () => AdminBoard.openEditCategoryModal(null);
@@ -3787,13 +3810,11 @@ export const AdminBoard = {
                 label.hidden = !buttons.some(btn => !btn.hidden);
             });
             q('#sys-update-run').onclick = async () => {
-                // Commit-Pinning: der Ziel-Commit ist IMMER der zuletzt angezeigte Stand (bei
-                // "neues Update verfügbar" der entfernte, bei "letztes Update erneut
-                // installieren" der bereits lokale) -- die Person bestätigt damit genau das, was
-                // sie zuletzt auf dem Bildschirm gesehen hat, siehe update.ts Commit-Pinning.
+                // Commit-Pinning: Ziel ist IMMER der auf dem Server freigegebene und hier angezeigte
+                // Commit -- die Person bestätigt genau das, was sie auf dem Bildschirm sieht (update.ts).
                 const status = AdminBoard._lastUpdateStatus || {};
-                const targetCommit = status.updateAvailable ? status.remoteCommit : null;
-                if (!targetCommit) { UI.toast(Lang.t('noTargetCommitKnown')); return; }
+                const targetCommit = status.armed && status.armedCommit !== status.localCommit ? status.armedCommit : null;
+                if (!targetCommit) { UI.toast(Lang.t('updNotApprovedToast')); await AdminBoard.renderUpdateStatus(); return; }
                 const stepUp = await AdminBoard.confirmStepUp(Lang.t('updateConfirmMessage'), targetCommit.slice(0, 12));
                 if (!stepUp) return;
                 q('#sys-update-run').disabled = true;
@@ -3802,6 +3823,7 @@ export const AdminBoard = {
                     const msg = result?.error === 'wrong_password' ? Lang.t('wrongPassword')
                         : result?.error === 'invalid_totp_code' ? Lang.t('invalidMfaCode')
                         : result?.error === 'commit_mismatch' ? Lang.t('commitMismatchError')
+                        : result?.error === 'update_not_armed' ? Lang.t('updNotApprovedToast')
                         : Lang.t('updateDisabledOrUnreachable');
                     UI.toast(msg);
                     await AdminBoard.renderUpdateStatus();

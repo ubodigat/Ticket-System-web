@@ -1,0 +1,8 @@
+# Betriebsart "custom": eigenes Zertifikat (z. B. aus der Firmen-PKI), im Setup hochgeladen bzw. mit
+# install.sh --tls=custom hinterlegt. Zertifikat (mit Kette) und Schluessel liegen in ops/tls/custom
+# (nur root). Erneuern: neues Zertifikat in den Systemeinstellungen hochladen.
+{$PUBLIC_DOMAIN} {
+	tls /etc/caddy/certs/cert.pem /etc/caddy/certs/key.pem
+	import app_routes
+	reverse_proxy app:3000
+}

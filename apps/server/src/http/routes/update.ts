@@ -22,9 +22,12 @@ export interface UpdateRouteDeps {
 // in einem Austauschverzeichnis ab und liest Statusdateien zurueck:
 //   <UPDATE_BRIDGE_DIR>/requests/*.req   eine Zeile "<aktion> <nonce> <commit|->"
 //   <UPDATE_BRIDGE_DIR>/state/*.env      key=value-Dateien des Host-Dienstes (nur lesbar)
-// Weitere Schutzschichten wie bisher: nur Superadmin, Step-up (Passwort + TOTP) vor jeder Aktion,
-// Commit-Pinning (der zuvor angezeigte Ziel-Commit muss exakt passen), Signaturpruefung des
-// Ziel-Commits bzw. Release-Tags auf dem Host und ein Audit-Eintrag je Aktion.
+// Jede Aenderung braucht eine Freigabe, die root auf dem Server erteilt (ops/online-updates.sh enable):
+// genau ein Commit, genau ein Lauf, hoechstens 24 Stunden; der Host verbraucht sie beim Start. Weitere
+// Schutzschichten: nur Superadmin, Step-up (Passwort + TOTP) vor jeder Aktion, Commit-Pinning (der
+// freigegebene und angezeigte Commit muss exakt passen), SHA-256-Pruefung aller Dateien gegen
+// install-manifest.sha256 auf dem Host (bei hinterlegtem Schluessel zusaetzlich die Signatur) und
+// ein Audit-Eintrag je Aktion.
 
 type Action = 'status' | 'run' | 'repair' | 'rollback';
 interface UpdateStatus { enabled: boolean; error?: string; remoteCommit?: string | null; [key: string]: unknown }
@@ -122,16 +125,18 @@ export function registerUpdateRoutes(app: FastifyInstance, deps: UpdateRouteDeps
     const state = await bridge.waitFor('status.env', nonce, 25_000);
     const job = jobFrom(await bridge.read('job.env'), await readJobLog(dir));
     if (!state) return { enabled: true, error: 'update_service_unreachable', job };
-    const enabled = state.enabled === '1';
     // Ein Wiederherstellungs-Kit (KEK, .env, privater Sicherungsschluessel) gehoert nicht auf den Server.
     const recoveryKits = Math.max(0, Number(state.recoveryKits) || 0);
-    if (enabled && state.signingKeys !== '1') return { enabled: false, error: 'update_signature_not_configured', job, recoveryKits };
     const commit = (value: string | undefined) => (value && /^[0-9a-f]{40}$/.test(value) ? value : null);
     const localCommit = commit(state.localCommit);
     const remoteCommit = commit(state.remoteCommit);
     const isoDate = (value: string | undefined) => (value && /^\d{4}-\d{2}-\d{2}T/.test(value) ? value : null);
+    // Freigabe durch root auf dem Server: nur mit gueltigem Commit und Ablaufzeit.
+    const armedCommit = state.armed === '1' ? commit(state.armedCommit) : null;
+    const armedUntil = armedCommit ? isoDate(state.armedUntil) : null;
     return {
-      enabled, branch: state.branch || null, localCommit, remoteCommit,
+      enabled: true, armed: !!armedCommit && !!armedUntil, armedCommit: armedUntil ? armedCommit : null, armedUntil,
+      signatureRequired: state.signingKeys === '1', branch: state.branch || null, localCommit, remoteCommit,
       localSubject: state.localSubject || null, remoteSubject: state.remoteSubject || null,
       localDate: isoDate(state.localDate), remoteDate: isoDate(state.remoteDate),
       backupReady: state.backupReady === '1', freeMb: Number(state.freeMb) || null, recoveryKits,
@@ -151,7 +156,7 @@ export function registerUpdateRoutes(app: FastifyInstance, deps: UpdateRouteDeps
     const accepted = await bridge.waitFor('accepted.env', nonce, 15_000);
     if (!accepted) throw { statusCode: 503, message: 'update_service_unreachable' };
     if (accepted.result !== 'started') {
-      throw { statusCode: accepted.result === 'update_already_running' ? 409 : accepted.result === 'update_runner_disabled' ? 403 : 409, message: accepted.result || 'update_failed' };
+      throw { statusCode: 409, message: accepted.result || 'update_failed' };
     }
     return nonce;
   }
@@ -159,7 +164,8 @@ export function registerUpdateRoutes(app: FastifyInstance, deps: UpdateRouteDeps
   app.get('/api/v2/update/status', async (req, reply) => {
     try {
       requireSuperadmin(req);
-      return reply.send(await freshStatus());
+      // installDir: fuer die angezeigten Befehle (absoluter Pfad statt "ops/..." im aktuellen Verzeichnis).
+      return reply.send({ ...await freshStatus(), installDir: deps.env.HOST_INSTALL_DIR ?? null });
     } catch (error) {
       return routeError(app, reply, error);
     }
@@ -170,15 +176,17 @@ export function registerUpdateRoutes(app: FastifyInstance, deps: UpdateRouteDeps
       const session = requireSuperadmin(req);
       await requireStepUp(app, deps, req, session.uid);
 
-      // Commit-Pinning: nur der Commit, den die Person zuletzt angezeigt bekommen und bestaetigt hat.
+      // Commit-Pinning: nur der auf dem Server freigegebene Commit, den die Person angezeigt bekommen
+      // und bestaetigt hat -- und nur, wenn er neuer ist als der installierte Stand.
       const parsed = z.object({ expected_commit: z.string().regex(/^[0-9a-f]{40}$/) }).safeParse(req.body);
       if (!parsed.success) return reply.code(400).send({ error: 'expected_commit_required' });
 
       const status = await freshStatus();
       if (status.error || !status.enabled) return reply.code(status.error === 'update_service_unreachable' ? 503 : 409).send(status);
-      if (!status.remoteCommit || status.remoteCommit !== parsed.data.expected_commit) {
-        await logUpdateAction(app, session, 'update.run_rejected_commit_mismatch', { expected: parsed.data.expected_commit, actual: status.remoteCommit ?? null });
-        return reply.code(409).send({ error: 'commit_mismatch', expected: parsed.data.expected_commit, actual: status.remoteCommit ?? null });
+      if (!status.armed) return reply.code(409).send({ error: 'update_not_armed' });
+      if (status.armedCommit !== parsed.data.expected_commit || status.armedCommit === status.localCommit) {
+        await logUpdateAction(app, session, 'update.run_rejected_commit_mismatch', { expected: parsed.data.expected_commit, actual: status.armedCommit ?? null });
+        return reply.code(409).send({ error: 'commit_mismatch', expected: parsed.data.expected_commit, actual: status.armedCommit ?? null });
       }
       await startJob('run', parsed.data.expected_commit);
       await logUpdateAction(app, session, 'update.run_triggered', { target_commit: parsed.data.expected_commit });
@@ -189,7 +197,8 @@ export function registerUpdateRoutes(app: FastifyInstance, deps: UpdateRouteDeps
   });
 
   // Aktuellen Stand erneut ausrollen (Sicherung, Build, Datenbankabgleich, Neustart) -- z.B. nach
-  // einem abgebrochenen Lauf. Kein neuer Code, deshalb ohne Commit-Pinning, aber mit Step-up.
+  // einem abgebrochenen Lauf. Kein neuer Code, deshalb ohne Commit-Pinning, aber mit Step-up; die
+  // Freigabe auf dem Server prueft und verbraucht der Host (sonst update_not_armed).
   app.post('/api/v2/update/repair', { config: { rateLimit: { max: 5, timeWindow: '10 minutes' } } }, async (req, reply) => {
     try {
       const session = requireSuperadmin(req);

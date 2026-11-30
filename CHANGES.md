@@ -1,5 +1,108 @@
 # Änderungen
 
+## 30.11.2026 – Ein Installationsbefehl, Erreichbarkeit im Setup, Office ohne eigene Domain, nur HTTPS, Sicherungen für jede Installation
+
+- **Nur HTTPS:** Caddy öffnet keinen Port 80 mehr und leitet nichts von `http://` weiter; Compose
+  veröffentlicht nur den HTTPS-Port, der Installer öffnet in der Firewall nur ihn (und ggf. den
+  Office-Port). Let’s Encrypt prüft per TLS-ALPN-01 über Port 443 (keine HTTP-Challenge), deshalb ist
+  mit Let’s Encrypt nur Port 443 möglich. Die Option `--http-port` und das Feld „HTTP-Port“ entfallen.
+  Auch hinter Reverse Proxy und Zero-Trust-Tunnel läuft die Verbindung zum Server per HTTPS: Caddy
+  nutzt dort ein Zertifikat der internen CA, Proxy bzw. Tunnel prüfen es (nginx-Beispiel im Formular,
+  Tunnel-Route `https://caddy:443` mit „Origin Server Name“ und „CA Pool“ `/etc/ticket-system/ca.crt`).
+  Die interne Prüfung des Installers läuft ebenfalls per HTTPS mit CA und Namen. Die CA liegt jetzt
+  unter `ops/tls/ca/ca.crt`.
+- **Sicherungen für jede Installation und Version** (Systemeinstellungen › Info & Updates):
+  - Neues Format 2: Die Datenschlüssel liegen im verschlüsselten Inhalt bei und werden beim
+    Einspielen mit dem Hauptschlüssel der Zielinstallation neu umhüllt; alle verschlüsselten Felder
+    werden für die Zielinstallation umgeschlüsselt, Verweise auf die Installation umgeschrieben
+    (`domain/backupRestore.ts`).
+  - Ältere Versionen werden wie bei einem Update angepasst, neuere abgelehnt. Nach dem Hochladen
+    zeigt die Oberfläche Version und Herkunft; bei Abweichungen wird erst nach ausdrücklicher
+    Bestätigung eingespielt (auch serverseitig geprüft). Danach nennt sie, was angepasst wurde.
+  - Die Passphrase muss beim Erstellen stark sein (nicht nur 16 Zeichen); die Oberfläche kann eine
+    sichere erzeugen. Der Ersteller steht nicht mehr unverschlüsselt im Dateikopf.
+  - Nach dem Einspielen wird der Fortschritt der Neuverschlüsselung zurückgesetzt. Vorher konnte er
+    als „fertig“ stehen bleiben, und alte Schlüsselversionen, die die eingespielten Daten noch
+    brauchten, hätten entfernt werden können.
+  - 2FA-Wiederherstellungscodes gelten ab jetzt auch nach dem Einspielen in eine andere Installation.
+  - Die ausstehende 2FA-Neueinrichtung (`users.totp_pending_secret_enc`) wird jetzt von Rotation und
+    Umschlüsselung erfasst.
+  - Sicherungen von vor dem 30.11.2026 lassen sich weiterhin in derselben Installation einspielen.
+  - Tests: `ops/tests/mariadb-backup-portability.mjs` (echte MariaDB, zwei Installationen mit
+    eigenem Hauptschlüssel, ältere/neuere Version, altes Format), `test/backup-restore.test.ts`,
+    `test/version.test.ts`.
+
+- **Ein Befehl:** Das README nennt nur noch einen Installationsbefehl. Der Installer richtet das
+  Ticketsystem lokal über die IP ein; alles Weitere passiert im Setup im Browser. Signiertes Release,
+  Installer-Optionen und Proxy-/Tunnel-Details stehen in `docs/OPERATIONS.md`.
+- **Erreichbarkeit im Setup und unter Domain & HTTPS** (neuer Setup-Schritt, gemeinsames Formular
+  `js/web-access-form.js`), mit wählbarem HTTPS-Port:
+  - lokal über die IP-Adresse
+  - eigener DNS-Name mit herunterladbarer CA
+  - eigener DNS-Name mit hochgeladenem Zertifikat
+  - Name im Ticketsystem `name.local` per mDNS
+  - öffentlich über die Firmen-Firewall (NAT, Reverse Proxy/WAF oder Zero-Trust-Tunnel)
+  - öffentlich im Internet mit Let’s Encrypt
+  
+  Alle lokalen Varianten funktionieren ohne Internet.
+- **Der Server stellt selbst um:** Der neue Host-Dienst `ops/host-web` (systemd, gleiche Bauweise
+  wie der Updater) nimmt nur geprüfte Werte an, keine Pfade, Befehle oder freien Text. Er sichert
+  den Stand und ruft `install.sh --web-only` auf. Schlägt etwas fehl, stellt er sofort zurück. Wird
+  die neue Adresse nicht innerhalb von 10 Minuten über sich selbst bestätigt (Link mit einmaligem
+  Code), stellt ein Zeitgeber automatisch zurück. Berechtigung: Superadmin mit Passwort und 2FA,
+  im Setup das Setup-Token.
+- **Eigenes Zertifikat** (`--tls=custom`): Kette und unverschlüsselter Schlüssel als PEM. Geprüft
+  werden Format, Ablauf, Name bzw. IP und ob der Schlüssel passt, in der App (`node:crypto`) und auf
+  dem Server (openssl). Der Server prüft die Webseite danach gegen genau diesen öffentlichen
+  Schlüssel (Pinning).
+- **Office ohne eigene Domain:** Die Office-Ansicht läuft standardmäßig über einen eigenen Port
+  derselben Adresse. Das ist eine eigene Herkunft wie bei einer Subdomain, nur ohne zweiten
+  DNS-Eintrag und mit demselben Zertifikat. Damit geht Office auch mit IP und `name.local`. Hinter
+  Proxy und Tunnel bleibt die Subdomain. Office und Virenscan lassen sich im Setup bzw. unter
+  Domain & HTTPS ein- und ausschalten. Fehlt die CA auf dem Arbeitsplatz, zeigt die Office-Seite
+  einen Hinweis mit Download.
+- **CA-Zertifikat:** Das öffentliche CA-Zertifikat liegt zum Download unter `/ticket-system-ca.crt`.
+  Den Fingerabdruck zeigen Setup und Systemeinstellungen an.
+- **Tests:**
+  - `ops/tests/host-web.sh`: ungültige Anfragen, Ports, Bestätigen, Zurückstellen, Rückfall bei
+    Fehlern, Geheimnisse nur als Dateien
+  - Erweiterungen in `ops/tests/web-tls.sh`: eigenes Zertifikat, Office über Port oder Subdomain,
+    Wiederherstellung nach fehlgeschlagener Prüfung
+  - `apps/server/test/web-access.test.ts`: Schema je Variante, Zertifikatsprüfung, Rechte, Step-up,
+    Bestätigung nur über die neue Adresse, CA-Download, Setup-Status nur mit Token
+  
+  Echte Caddy-Prüfung aller Kombinationen und Gegenproben für alle Sicherungen.
+
+## 30.11.2026 – Online-Updates: Freigabe je Update, danach automatisch gesperrt
+
+- **Neuer Ablauf:** Updates sind standardmäßig gesperrt. Root gibt jedes Update einzeln auf dem
+  Server frei (`bash <Installationsverzeichnis>/ops/online-updates.sh enable`). Beim ersten Mal wird
+  dabei der Update-Dienst eingerichtet. Der Befehl holt den neuen Stand, zeigt Version, Änderungen
+  und Prüfsummen und fragt nach einer Bestätigung. Ohne Terminal geht das mit `--commit=<hash>`.
+  Danach wird das Update in der Oberfläche mit „Jetzt aktualisieren“ eingespielt.
+- **Automatische Sperre:** Die Freigabe nennt genau einen Commit und gilt für einen Lauf, höchstens
+  24 Stunden (`/etc/ticket-system-updater/armed`, nur root). Der Host-Updater verbraucht sie beim
+  Start, auch wenn das Update scheitert. Ohne Freigabe meldet der Dienst nur den Stand.
+  „Erneut ausrollen“ und „Zurücksetzen“ brauchen ebenfalls eine Freigabe.
+- **Prüfsummen:** Vor jeder Freigabe und vor jedem Lauf werden alle Dateien des Ziel-Commits direkt
+  aus Git per SHA-256 gegen `install-manifest.sha256` geprüft, einschließlich der Dateiliste.
+  Eingespielt wird nur der freigegebene Commit, nur von `origin/main` und nur als Fast-Forward.
+- **Signatur optional:** Updates funktionieren jetzt auch ohne GPG-Signatur. Vorher lehnte der
+  Updater jedes unsignierte Update ab. Ist ein Schlüssel hinterlegt (`enable --key=…` oder
+  Installation über einen signierten Release-Tag), bleibt die Signatur Pflicht.
+- **Oberfläche:** „Neue Version verfügbar“ mit „Was ist neu?“, dazu der Freigabe-Befehl mit
+  absolutem Pfad. Mit Freigabe erscheint „Update freigegeben bis …“ und „Jetzt aktualisieren“. Der
+  Hinweis auf die Prüfung (Prüfsummen bzw. Signatur) wird angezeigt. Die Anleitung ist neu
+  geschrieben.
+- **Manuelles Update:** `ops/verify-and-pull.sh` nutzt dieselbe Prüfung: Änderungen zeigen,
+  Prüfsummen prüfen, Signatur nur bei hinterlegtem Schlüssel, Übernahme nach Bestätigung des Commits.
+- **Installer:** `ONLINE_UPDATES=true|false` ersetzt `UPDATE_ALLOW_MAIN_DEPLOY`; der alte Wert wird
+  übernommen. `--enable-updates` richtet nur den Dienst ein, die Freigabe bleibt ein eigener Schritt.
+- **Tests:** Freigabe (Commit-Pinning, einmalig, Ablauf, kaputte Freigabe), manipulierte Datei,
+  Datei außerhalb des Manifests, Signatur Pflicht bei hinterlegtem Schlüssel, manuelles Update,
+  Statusroute und Ablehnung ohne Freigabe in der App. Gegenprobe: Ohne Verbrauch, Ablaufprüfung,
+  Commit-Pinning, Hash-, Dateilisten- oder Signaturprüfung schlagen die Tests fehl.
+
 ## 29.11.2026 – Wissensdatenbank: mehrere Kategorien, sichtbare Anhänge und Lösungen; Tab und Enter
 
 - **Mehrere Kategorien je Wissensartikel:** neue Tabelle `kb_article_categories` (Reihenfolge, erste
@@ -22,6 +125,14 @@
   reagieren ebenfalls auf Enter.
 - Tests: mehrere Kategorien (Anlegen, Ersetzen, Anzeigen, Löschen einer Kategorie), Einrücken und
   verschachtelte Listen, CSS-Regressionstest für die sichtbaren Listen.
+- **Server-Befehle in der Oberfläche funktionierten nicht überall:** Info & Updates zeigte
+  `sudo bash ops/online-updates.sh …` – relativ zum Installationsverzeichnis und mit `sudo`, das auf
+  Servern mit root-Anmeldung oft fehlt. Der Installer meldet jetzt das Installationsverzeichnis
+  (`HOST_INSTALL_DIR`, nur einfache absolute Pfade, sonst Standard `/opt/ticket-system`). Die
+  Oberfläche zeigt alle Server-Befehle mit absolutem Pfad und ohne `sudo` – auch Sicherungsschlüssel,
+  Wiederherstellungs-Kit und die Domain-Anleitung. `ops/online-updates.sh` nennt in Hilfe und
+  Meldungen ebenfalls den absoluten Pfad. README und Betriebsdoku entsprechend. Tests: Pfadprüfung,
+  Statusroute liefert das Verzeichnis nur an Superadmins.
 
 ## 23.11.2026 – Reverse Proxy und Zero-Trust-Tunnel, Firmenlogo bis 200 MB, Popups und Einstellungsfenster
 

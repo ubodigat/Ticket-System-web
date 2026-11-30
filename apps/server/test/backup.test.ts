@@ -1,9 +1,9 @@
 import Fastify from 'fastify';
 import { describe, expect, it, vi } from 'vitest';
 import {
-  BACKUP_MAX_BYTES, BackupError, createBackupWriter, decodeValue, encodeValue, hashMatches, normalizeHash, openBackup, readBackupHeader, sha256Hex
+  BACKUP_MAX_BYTES, BackupError, backupPassphraseProblem, createBackupWriter, decodeValue, encodeValue, hashMatches, normalizeHash, openBackup, readBackupHeader, sha256Hex
 } from '../src/domain/backup.js';
-import { registerBackupRoutes } from '../src/http/routes/backup.js';
+import { backupPreview, registerBackupRoutes } from '../src/http/routes/backup.js';
 import { fieldCipher } from '../src/crypto/fieldCrypto.js';
 import { testDek } from './helpers/testDek.js';
 
@@ -13,7 +13,7 @@ vi.mock('../src/domain/totp.js', () => ({ verifyAndConsumeTotp: async (_db: unkn
 
 const FAST = { N: 2 ** 14, r: 8, p: 1 };
 const PASS = 'a very long backup passphrase';
-const meta = { installationId: 'install-a', schemaFingerprint: 'fp-1', createdBy: 'root' };
+const meta = { installationId: 'install-a', schemaFingerprint: 'fp-1', appRelease: '2026.11.30' };
 
 async function sampleBackup(passphrase = PASS, header = meta) {
   const writer = await createBackupWriter(passphrase, header, FAST);
@@ -29,7 +29,9 @@ async function sampleBackup(passphrase = PASS, header = meta) {
 describe('backup file format', () => {
   it('round-trips the encrypted payload and keeps the header readable', async () => {
     const file = await sampleBackup();
-    expect(readBackupHeader(file).header).toMatchObject({ installationId: 'install-a', schemaFingerprint: 'fp-1', createdBy: 'root' });
+    expect(readBackupHeader(file).header).toMatchObject({ format: 2, installationId: 'install-a', schemaFingerprint: 'fp-1', appRelease: '2026.11.30' });
+    // Der Ersteller steht ab Format 2 nur noch verschluesselt im Inhalt.
+    expect(readBackupHeader(file).header.createdBy).toBeUndefined();
     expect(file.includes(Buffer.from('IT'))).toBe(false);
     const opened = await openBackup(file, PASS);
     // Jeder Durchlauf entschluesselt erneut (Pruefen, dann Schreiben).
@@ -148,18 +150,21 @@ describe('backup routes', () => {
     await app.close();
   });
 
-  it('refuses a restore without the exact hash, confirmation and matching installation -- and logs each attempt', async () => {
+  it('refuses a restore without the exact hash, confirmation and confirmed differences -- and logs each attempt', async () => {
     const { app, audit } = backupApp('superadmin', true);
     const file = await sampleBackup(PASS, { ...meta, installationId: 'install-b' });
     const upload = await app.inject({ method: 'PUT', url: '/api/v2/system/backup/upload', headers: { 'content-type': 'application/octet-stream' }, payload: file });
     expect(upload.statusCode).toBe(200);
     expect(upload.body).not.toContain(sha256Hex(file));
+    // Andere Installation: einspielbar, aber nur nach ausdruecklicher Bestaetigung.
+    expect(upload.json()).toMatchObject({ format: 2, sameInstallation: false, relation: 'same', blocker: null, differences: true, backupRelease: '2026.11.30' });
     const base = { ...stepUp, passphrase: 'a very long backup passphrase', confirm: 'WIEDERHERSTELLEN' };
     const restore = (payload: any) => app.inject({ method: 'POST', url: '/api/v2/system/backup/restore', payload });
     expect((await restore({ ...base, confirm: 'ja', sha256: sha256Hex(file) })).json().error).toBe('confirmation_required');
     expect((await restore({ ...base, sha256: 'f'.repeat(64) })).json().error).toBe('backup_hash_mismatch');
-    expect((await restore({ ...base, sha256: sha256Hex(file) })).json().error).toBe('backup_installation_mismatch');
-    expect(audit.map(entry => JSON.parse(entry.detail_json).reason)).toEqual(['confirmation_required', 'backup_hash_mismatch', 'backup_installation_mismatch']);
+    expect((await restore({ ...base, sha256: sha256Hex(file) })).json().error).toBe('backup_differences_unconfirmed');
+    expect((await restore({ ...base, sha256: sha256Hex(file), accept_differences: 'yes' })).json().error).toBe('backup_differences_unconfirmed');
+    expect(audit.map(entry => JSON.parse(entry.detail_json).reason)).toEqual(['confirmation_required', 'backup_hash_mismatch', 'backup_differences_unconfirmed', 'backup_differences_unconfirmed']);
     await app.close();
   });
 
@@ -169,5 +174,47 @@ describe('backup routes', () => {
     expect(response.statusCode).toBe(400);
     expect(response.json().error).toBe('backup_invalid_file');
     await app.close();
+  });
+
+  it('refuses backups of a newer release before anything is decrypted', async () => {
+    const { app, audit } = backupApp('superadmin', true);
+    const file = await sampleBackup(PASS, { ...meta, appRelease: '2099.01.01' });
+    const upload = await app.inject({ method: 'PUT', url: '/api/v2/system/backup/upload', headers: { 'content-type': 'application/octet-stream' }, payload: file });
+    expect(upload.json()).toMatchObject({ relation: 'newer', blocker: 'backup_newer_version', sameInstallation: true });
+    const restore = await app.inject({ method: 'POST', url: '/api/v2/system/backup/restore',
+      payload: { ...stepUp, passphrase: PASS, confirm: 'WIEDERHERSTELLEN', sha256: sha256Hex(file), accept_differences: true } });
+    expect(restore.json().error).toBe('backup_newer_version');
+    expect(JSON.parse(audit.at(-1).detail_json).reason).toBe('backup_newer_version');
+    await app.close();
+  });
+
+  it('refuses weak passphrases when creating a backup', async () => {
+    const { app } = backupApp('superadmin', true);
+    const weak = await app.inject({ method: 'POST', url: '/api/v2/system/backup', payload: { ...stepUp, passphrase: 'aaaaaaaaaaaaaaaaaaaa' } });
+    expect(weak.statusCode).toBe(400);
+    expect(weak.json().error).toBe('passphrase_too_weak');
+    await app.close();
+  });
+});
+
+describe('backup passphrase and preview rules', () => {
+  it('accepts strong passphrases only', () => {
+    expect(backupPassphraseProblem('short')).toBe('passphrase_too_short');
+    expect(backupPassphraseProblem('aaaaaaaaaaaaaaaaaaaa')).toBe('passphrase_too_weak');
+    expect(backupPassphraseProblem('abcdefghijklmnopqrst')).toBe('passphrase_too_weak');
+    expect(backupPassphraseProblem('1234567890123456')).toBe('passphrase_too_weak');
+    expect(backupPassphraseProblem('passwortpasswort')).toBe('passphrase_too_weak');
+    expect(backupPassphraseProblem('Kx7#mQ2v!Lp9@wRz')).toBeNull();
+    expect(backupPassphraseProblem('tannenbaum fluss kerze wolke')).toBeNull();
+    expect(backupPassphraseProblem(PASS)).toBeNull();
+  });
+
+  it('allows foreign installations only for the portable format and never newer releases', () => {
+    const base = { installationId: 'a', schemaFingerprint: null, createdAt: '2026-11-01T00:00:00Z', kdf: { name: 'scrypt' as const, ...FAST, salt: '' }, iv: '' };
+    expect(backupPreview({ ...base, format: 1, createdBy: 'root' }, 'a')).toMatchObject({ relation: 'older', blocker: null, differences: true });
+    expect(backupPreview({ ...base, format: 1, createdBy: 'root' }, 'b').blocker).toBe('backup_installation_mismatch');
+    expect(backupPreview({ ...base, format: 2, appRelease: '2026.11.30' }, 'a')).toMatchObject({ relation: 'same', blocker: null, differences: false });
+    expect(backupPreview({ ...base, format: 2, appRelease: '2026.11.30' }, 'b')).toMatchObject({ blocker: null, differences: true, sameInstallation: false });
+    expect(backupPreview({ ...base, format: 2, appRelease: '2026.12.24' }, 'a').blocker).toBe('backup_newer_version');
   });
 });

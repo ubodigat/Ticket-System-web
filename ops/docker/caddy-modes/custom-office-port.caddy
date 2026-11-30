@@ -1,0 +1,8 @@
+# Office mit eigenem Zertifikat ueber einen eigenen Port derselben Adresse (siehe direct-office-port.caddy).
+{$PUBLIC_DOMAIN}:8443 {
+	tls /etc/caddy/certs/cert.pem /etc/caddy/certs/key.pem
+	import office_routes
+	reverse_proxy documentserver:80 {
+		header_up X-Forwarded-Proto https
+	}
+}

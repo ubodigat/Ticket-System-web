@@ -1,44 +1,62 @@
 #!/usr/bin/env bash
-# Online-Updates mit einem Befehl ein- oder ausschalten. Danach laeuft alles ueber die Weboberflaeche
-# (System > Info & Updates): pruefen, Update starten, Fortschritt, Rollback.
+# Online-Updates freigeben. Jedes Update wird einzeln auf dem Server freigegeben und danach in der
+# Weboberflaeche (Systemeinstellungen > Info & Updates > "Jetzt aktualisieren") eingespielt.
 #
-#   sudo bash ops/online-updates.sh enable [--fingerprint=<40 Hex-Zeichen>] [--key=<schluessel.asc>]
-#   sudo bash ops/online-updates.sh disable
-#   sudo bash ops/online-updates.sh status
+#   bash /opt/ticket-system/ops/online-updates.sh enable [--commit=<40 Hex-Zeichen>] [--key=<schluessel.asc> [--fingerprint=<40 Hex-Zeichen>]]
+#   bash /opt/ticket-system/ops/online-updates.sh disable
+#   bash /opt/ticket-system/ops/online-updates.sh status
 #
-# enable  prueft den Signaturschluessel (genau ein Schluessel, Fingerabdruck wie veroeffentlicht),
-#         hinterlegt ihn fuer den Host-Dienst und richtet den Host-Updater (systemd) ein. Updates
-#         werden nur eingespielt, wenn der Ziel-Commit oder ein darauf zeigender Tag von genau diesem
-#         Schluessel signiert ist. Ohne --fingerprint fragt das Skript nach einer Bestaetigung.
-# disable entfernt Host-Dienst, Konfiguration und hinterlegte Schluessel; die Oberflaeche zeigt dann
-#         "Online-Updates deaktiviert". Daten und laufende App bleiben unberuehrt.
+# Als root ausfuehren; /opt/ticket-system ist das Standard-Installationsverzeichnis. Wer als normaler
+# Benutzer angemeldet ist, stellt sudo voran. Mit absolutem Pfad funktioniert der Befehl aus jedem Verzeichnis.
+#
+# enable  richtet beim ersten Mal den Update-Dienst (systemd) ein, holt den neuen Stand von GitHub,
+#         prueft alle Dateien gegen install-manifest.sha256 (SHA-256) und zeigt Version, Aenderungen
+#         und Pruefsumme. Nach der Bestaetigung ist genau DIESER Commit freigegeben: fuer genau ein
+#         Update, hoechstens 24 Stunden. Der Updater verbraucht die Freigabe beim Start -- danach ist
+#         er wieder gesperrt, auch wenn das Update scheitert.
+#         Ohne Terminal (Automatisierung) den Commit mit --commit=<hash> bestaetigen.
+#         Optional --key: GPG-Schluessel des Herausgebers hinterlegen. Dann muss jede Version
+#         zusaetzlich mit diesem Schluessel signiert sein (Commit oder Release-Tag).
+# disable zieht eine Freigabe zurueck und entfernt Update-Dienst, Konfiguration und Schluessel.
+#         Daten und laufende Anwendung bleiben unberuehrt.
 set -euo pipefail
 umask 022
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 ENV_FILE="$REPO_DIR/ops/docker/.env"
+# Fuer Hinweise: derselbe Befehl mit absolutem Pfad, funktioniert aus jedem Verzeichnis.
+SELF="bash $REPO_DIR/ops/online-updates.sh"
 # Nur fuer Tests: alle Systempfade unter einem eigenen Wurzelverzeichnis.
 ROOT_PREFIX="${ONLINE_UPDATES_ROOT:-}"
 BRIDGE_DIR="$ROOT_PREFIX/var/lib/ticket-system-update"
 CONF_DIR="$ROOT_PREFIX/etc/ticket-system-updater"
 KEY_DIR="$CONF_DIR/keys"
+ARM_FILE="$CONF_DIR/armed"
 CONF_FILE="$ROOT_PREFIX/etc/ticket-system-updater.conf"
 BIN_FILE="$ROOT_PREFIX/usr/local/libexec/ticket-system-updater"
 UNIT_DIR="$ROOT_PREFIX/etc/systemd/system"
+UPDATER="$REPO_DIR/ops/host-updater/ticket-system-updater.sh"
+BRANCH=main
 APP_UID=10001
+ARM_HOURS=24
 
 die() { printf 'FEHLER: %s\n' "$1" >&2; exit 1; }
 info() { printf '==> %s\n' "$1"; }
 
 usage() {
-  sed -n '5,8p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+  printf '%s\n' "$SELF enable    Naechstes Update pruefen und freigeben (einmalig, hoechstens ${ARM_HOURS} Stunden)" \
+    "$SELF disable   Freigabe zurueckziehen und Online-Updates ganz entfernen" \
+    "$SELF status    Zustand anzeigen" \
+    "Als root ausfuehren; als normaler Benutzer sudo voranstellen."
   exit "${1:-1}"
 }
 
 require_root() {
-  [[ -n "$ROOT_PREFIX" || "${EUID:-$(id -u)}" -eq 0 ]] || die "Bitte mit sudo ausfuehren: sudo bash ops/online-updates.sh $1"
+  [[ -n "$ROOT_PREFIX" || "${EUID:-$(id -u)}" -eq 0 ]] || die "Bitte als root ausfuehren: $SELF $1 (als normaler Benutzer: sudo $SELF $1)"
 }
+
+git_repo() { git -C "$REPO_DIR" -c safe.directory="$REPO_DIR" "$@"; }
 
 set_env_var() {
   local key="$1" value="$2" tmp
@@ -63,28 +81,20 @@ key_fingerprint() {
   return 0
 }
 
+stored_fingerprints() {
+  [[ -d "$KEY_DIR" ]] || return 0
+  GNUPGHOME="$KEY_DIR" gpg --batch --with-colons --fingerprint 2>/dev/null | awk -F: '/^fpr:/ {print $10}' | paste -sd, - || true
+}
+
 systemd_call() {
   [[ -n "${ONLINE_UPDATES_NO_SYSTEMD:-}" ]] && return 0
   systemctl "$@"
 }
 
-enable_updates() {
-  local key="" expected="" arg fpr answer
-  for arg in "$@"; do
-    case "$arg" in
-      --key=*) key="${arg#--key=}" ;;
-      --fingerprint=*) expected="${arg#--fingerprint=}" ;;
-      *) die "Unbekannte Option: $arg" ;;
-    esac
-  done
-  require_root enable
-  [[ -n "${ONLINE_UPDATES_NO_SYSTEMD:-}" ]] || command -v systemctl >/dev/null 2>&1 || die "Online-Updates brauchen systemd auf dem Host."
+# Optional: GPG-Schluessel des Herausgebers hinterlegen (Fingerabdruck per Option oder Rueckfrage).
+store_key() { # datei erwarteter_fingerabdruck
+  local key="$1" expected="$2" fpr answer
   command -v gpg >/dev/null 2>&1 || die "gpg fehlt (z. B. apt install gnupg)."
-  [[ -f "$ENV_FILE" ]] || die "$ENV_FILE fehlt -- zuerst installieren (bash install.sh)."
-  if [[ -z "$key" ]]; then
-    key="$REPO_DIR/ops/release-signing-key.asc"
-    [[ -f "$key" ]] || die "Kein Signaturschluessel gefunden. Mit --key=<datei.asc> angeben (oeffentlicher Schluessel des Herausgebers)."
-  fi
   [[ -f "$key" && ! -L "$key" ]] || die "Schluesseldatei $key fehlt oder ist ein Symlink."
   fpr="$(key_fingerprint "$key")"
   [[ -n "$fpr" ]] || die "$key muss genau einen oeffentlichen Schluessel enthalten."
@@ -99,8 +109,14 @@ enable_updates() {
   else
     die "Ohne Terminal bitte --fingerprint=<40 Hex-Zeichen> angeben (Fingerabdruck aus unabhaengiger Quelle)."
   fi
+  info "Signaturschluessel $fpr hinterlegen -- ab jetzt muss jede Version damit signiert sein"
+  rm -rf "$KEY_DIR"
+  install -d -m 0700 "$CONF_DIR" "$KEY_DIR"
+  GNUPGHOME="$KEY_DIR" gpg --batch --quiet --import "$key"
+}
 
-  info "Austauschverzeichnis $BRIDGE_DIR"
+# Update-Dienst einrichten bzw. aktualisieren (ohne Freigabe kann er nichts einspielen).
+install_service() {
   mkdir -p "$BRIDGE_DIR/requests" "$BRIDGE_DIR/state" "$BRIDGE_DIR/work"
   if [[ -z "$ROOT_PREFIX" ]]; then
     chown root:root "$BRIDGE_DIR" "$BRIDGE_DIR/state" "$BRIDGE_DIR/work"
@@ -108,17 +124,11 @@ enable_updates() {
   fi
   chmod 0755 "$BRIDGE_DIR" "$BRIDGE_DIR/state"
   chmod 0700 "$BRIDGE_DIR/work" "$BRIDGE_DIR/requests"
-
-  info "Signaturschluessel $fpr fuer Updates hinterlegen"
-  rm -rf "$KEY_DIR"
-  install -d -m 0700 "$CONF_DIR" "$KEY_DIR"
-  GNUPGHOME="$KEY_DIR" gpg --batch --quiet --import "$key"
-
-  info "Host-Updater (systemd) einrichten"
+  install -d -m 0700 "$CONF_DIR"
   install -d -m 0755 "$(dirname "$BIN_FILE")" "$UNIT_DIR"
-  install -m 0755 "$REPO_DIR/ops/host-updater/ticket-system-updater.sh" "$BIN_FILE"
-  printf 'REPO_DIR=%q\nBRIDGE_DIR=%q\nUPDATE_BRANCH=main\nALLOW_MAIN_DEPLOY=true\nKEY_DIR=%q\n' \
-    "$REPO_DIR" "${BRIDGE_DIR#"$ROOT_PREFIX"}" "${KEY_DIR#"$ROOT_PREFIX"}" > "$CONF_FILE"
+  install -m 0755 "$UPDATER" "$BIN_FILE"
+  printf 'REPO_DIR=%q\nBRIDGE_DIR=%q\nUPDATE_BRANCH=%s\nKEY_DIR=%q\nARM_FILE=%q\n' \
+    "$REPO_DIR" "${BRIDGE_DIR#"$ROOT_PREFIX"}" "$BRANCH" "${KEY_DIR#"$ROOT_PREFIX"}" "${ARM_FILE#"$ROOT_PREFIX"}" > "$CONF_FILE"
   chmod 0600 "$CONF_FILE"
   install -m 0644 "$REPO_DIR/ops/host-updater/ticket-system-updater.service" "$UNIT_DIR/ticket-system-updater.service"
   install -m 0644 "$REPO_DIR/ops/host-updater/ticket-system-updater.path" "$UNIT_DIR/ticket-system-updater.path"
@@ -126,25 +136,110 @@ enable_updates() {
   systemd_call enable --now ticket-system-updater.path
   printf 'enabled=1\n' > "$BRIDGE_DIR/state/agent.env"
   chmod 0644 "$BRIDGE_DIR/state/agent.env"
-
-  # Damit ein spaeterer Installer-Lauf den Zustand beibehaelt.
-  set_env_var UPDATE_ALLOW_MAIN_DEPLOY true
+  # Damit ein spaeterer Installer-Lauf den Dienst beibehaelt.
+  sed -i '/^UPDATE_ALLOW_MAIN_DEPLOY=/d' "$ENV_FILE"
+  set_env_var ONLINE_UPDATES true
   set_env_var UPDATE_BRIDGE_HOST_DIR "${BRIDGE_DIR#"$ROOT_PREFIX"}"
+  set_env_var HOST_INSTALL_DIR "$REPO_DIR"
+}
 
+# Pruefsummen (und ggf. Signatur) mit genau der Logik des Updaters pruefen.
+verify_commit() { # commit
+  local conf rc=0
+  conf="$(mktemp)"
+  printf 'REPO_DIR=%q\nBRIDGE_DIR=%q\nKEY_DIR=%q\nARM_FILE=%q\n' "$REPO_DIR" "$BRIDGE_DIR" "$KEY_DIR" "$ARM_FILE" > "$conf"
+  TICKET_SYSTEM_UPDATER_CONF="$conf" bash "$UPDATER" verify "$1" || rc=$?
+  rm -f "$conf"
+  return "$rc"
+}
+
+write_arm() { # commit
+  local tmp expires
+  expires=$(( $(date +%s) + ARM_HOURS * 3600 ))
+  install -d -m 0700 "$CONF_DIR"
+  tmp="$(mktemp "$CONF_DIR/.armed.XXXXXX")"
+  printf 'commit=%s\nexpires=%s\n' "$1" "$expires" > "$tmp"
+  chmod 0600 "$tmp"
+  mv -f "$tmp" "$ARM_FILE"
+  ARM_UNTIL="$(date -d "@$expires" '+%d.%m.%Y %H:%M')"
+}
+
+enable_updates() {
+  local key="" expected_fpr="" confirm="" arg current target changes answer
+  for arg in "$@"; do
+    case "$arg" in
+      --commit=*) confirm="${arg#--commit=}" ;;
+      --key=*) key="${arg#--key=}" ;;
+      --fingerprint=*) expected_fpr="${arg#--fingerprint=}" ;;
+      *) die "Unbekannte Option: $arg" ;;
+    esac
+  done
+  [[ -z "$confirm" || "$confirm" =~ ^[0-9a-f]{40}$ ]] || die "--commit erwartet den vollstaendigen Commit-Hash (40 Hex-Zeichen, Kleinbuchstaben)."
+  [[ -z "$expected_fpr" || -n "$key" ]] || die "--fingerprint nur zusammen mit --key=<schluessel.asc>."
+  require_root enable
+  [[ -n "${ONLINE_UPDATES_NO_SYSTEMD:-}" ]] || command -v systemctl >/dev/null 2>&1 || die "Online-Updates brauchen systemd auf dem Host."
+  command -v git >/dev/null 2>&1 || die "git fehlt."
+  [[ -f "$ENV_FILE" ]] || die "$ENV_FILE fehlt -- zuerst installieren (bash install.sh)."
+  [[ -z "$(git_repo status --porcelain)" ]] || die "Im Installationsverzeichnis gibt es lokale Aenderungen am Code (git status). Bitte zuerst bereinigen."
+
+  if [[ -n "$key" ]]; then store_key "$key" "$expected_fpr"; fi
+
+  info "Neuen Stand von GitHub holen"
+  git_repo fetch --quiet --tags origin "$BRANCH" || die "GitHub nicht erreichbar -- bitte Netzwerk pruefen und erneut versuchen."
+  current="$(git_repo rev-parse HEAD)"
+  target="$(git_repo rev-parse "origin/$BRANCH")"
+  [[ "$target" =~ ^[0-9a-f]{40}$ ]] || die "origin/$BRANCH nicht gefunden."
+  git_repo merge-base --is-ancestor "$current" "$target" || die "Der installierte Stand ist kein Vorgaenger von origin/$BRANCH -- bitte manuell pruefen."
+
+  printf '\nInstalliert:   %s\n' "$(git_repo log -1 --date=short --pretty='%h  %ad  %s' "$current")"
+  if [[ "$target" == "$current" ]]; then
+    printf 'Neue Version:  keine -- der Server ist aktuell.\n\n'
+    info "Pruefsummen des installierten Stands"
+    verify_commit "$current" || die "Pruefung fehlgeschlagen -- nichts freigegeben."
+  else
+    printf 'Neue Version:  %s\n' "$(git_repo log -1 --date=short --pretty='%h  %ad  %s' "$target")"
+    printf 'Commit:        %s\n\nAenderungen:\n' "$target"
+    changes="$(git_repo log --no-merges --max-count=30 --date=short --pretty='  %ad %h %s' "$current..$target")"
+    printf '%s\n' "${changes:-  (nur Merge-Commits)}"
+    printf '\n'
+    info "Pruefsummen der neuen Version"
+    verify_commit "$target" || die "Pruefung fehlgeschlagen -- nichts freigegeben."
+  fi
+  printf '\n'
+
+  if [[ -n "$confirm" ]]; then
+    [[ "$confirm" == "$target" ]] || die "--commit passt NICHT zum aktuellen Stand auf GitHub ($target). Nichts freigegeben."
+  elif [[ -t 0 ]]; then
+    if [[ "$target" == "$current" ]]; then
+      printf 'Freigabe fuer "Erneut ausrollen" oder "Zuruecksetzen" erteilen? Zum Bestaetigen "ja" eingeben: '
+    else
+      printf 'Dieses Update freigeben? Zum Bestaetigen "ja" eingeben: '
+    fi
+    read -r answer
+    [[ "$answer" == "ja" || "$answer" == "yes" ]] || die "Nicht bestaetigt -- nichts freigegeben."
+  else
+    die "Ohne Terminal bitte den angezeigten Commit bestaetigen: $SELF enable --commit=$target"
+  fi
+
+  info "Update-Dienst einrichten"
+  install_service
+  write_arm "$target"
   cat <<EOF
 
-Online-Updates sind AKTIV.
-  - Weboberflaeche: System > Info & Updates > "Pruefen" und "Jetzt aktualisieren".
-  - Eingespielt wird nur, was mit dem Schluessel $fpr signiert ist.
-  - Vor jedem Update entsteht automatisch eine verschluesselte Datensicherung.
-  - Ausschalten: sudo bash ops/online-updates.sh disable
+FREIGEGEBEN bis $ARM_UNTIL: Version ${target:0:7}.
+  - Jetzt in der Weboberflaeche: Systemeinstellungen > Info & Updates > "Jetzt aktualisieren".
+  - Die Freigabe gilt fuer genau einen Lauf. Danach ist der Updater automatisch wieder gesperrt.
+  - Vor dem Update entsteht automatisch eine verschluesselte Datensicherung; bei einem Fehler wird
+    die bisherige Version wiederhergestellt.
+  - Freigabe zurueckziehen und Online-Updates ganz entfernen (als root): $SELF disable
 EOF
 }
 
 disable_updates() {
   [[ $# -eq 0 ]] || die "disable erwartet keine Optionen."
   require_root disable
-  info "Host-Updater entfernen"
+  info "Freigabe zurueckziehen und Update-Dienst entfernen"
+  rm -f "$ARM_FILE"
   if [[ -n "${ONLINE_UPDATES_NO_SYSTEMD:-}" ]] || command -v systemctl >/dev/null 2>&1; then
     systemd_call disable --now ticket-system-updater.path >/dev/null 2>&1 || true
   fi
@@ -155,23 +250,33 @@ disable_updates() {
   rm -f "$BIN_FILE" "$CONF_FILE" "$BRIDGE_DIR/state/agent.env"
   rm -rf "$KEY_DIR"
   if [[ -d "$BRIDGE_DIR/requests" ]]; then find "$BRIDGE_DIR/requests" -mindepth 1 -delete 2>/dev/null || true; fi
-  if [[ -f "$ENV_FILE" ]]; then set_env_var UPDATE_ALLOW_MAIN_DEPLOY false; fi
+  if [[ -f "$ENV_FILE" ]]; then sed -i '/^UPDATE_ALLOW_MAIN_DEPLOY=/d' "$ENV_FILE"; set_env_var ONLINE_UPDATES false; fi
   cat <<EOF
 
 Online-Updates sind AUS. Updates nur noch manuell (README: "Manuelles Update").
-  - Wieder einschalten: sudo bash ops/online-updates.sh enable
+  - Wieder einrichten und das naechste Update freigeben (als root): $SELF enable
 EOF
 }
 
 show_status() {
-  local fpr
+  local commit="" expires="" fpr
   if [[ -f "$BRIDGE_DIR/state/agent.env" ]] && grep -qx 'enabled=1' "$BRIDGE_DIR/state/agent.env"; then
-    echo "Online-Updates: AKTIV"
-    fpr="$(GNUPGHOME="$KEY_DIR" gpg --batch --with-colons --fingerprint 2>/dev/null | awk -F: '/^fpr:/ {print $10}' | paste -sd, - || true)"
-    echo "Hinterlegte Schluessel: ${fpr:-keine (jedes Update wird abgelehnt)}"
+    echo "Update-Dienst: eingerichtet"
   else
-    echo "Online-Updates: AUS"
+    echo "Online-Updates: AUS (einrichten und freigeben: $SELF enable)"
+    return 0
   fi
+  if [[ -f "$ARM_FILE" && ! -L "$ARM_FILE" ]]; then
+    commit="$(sed -n 's/^commit=\([0-9a-f]\{40\}\)$/\1/p' "$ARM_FILE" | head -n 1)"
+    expires="$(sed -n 's/^expires=\([0-9]\{1,12\}\)$/\1/p' "$ARM_FILE" | head -n 1)"
+  fi
+  if [[ -n "$commit" && -n "$expires" ]] && (( expires > $(date +%s) )); then
+    echo "Freigabe: Version ${commit:0:7} bis $(date -d "@$expires" '+%d.%m.%Y %H:%M') (einmalig)"
+  else
+    echo "Freigabe: keine -- Updates sind gesperrt (freigeben: $SELF enable)"
+  fi
+  fpr="$(stored_fingerprints)"
+  echo "Signaturpruefung: ${fpr:-aus (kein Schluessel hinterlegt; Pruefsummen werden immer geprueft)}"
 }
 
 case "${1:-}" in

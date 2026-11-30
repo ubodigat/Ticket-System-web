@@ -129,12 +129,15 @@ services:
       # Nur Anzeige (Systemeinstellungen > Domain & HTTPS): internal oder acme bzw. direct, proxy oder tunnel.
       TLS_MODE: ${TLS_MODE:-}
       WEB_MODE: ${WEB_MODE:-}
+      # Nur Anzeige: Installationsverzeichnis fuer die in der Oberflaeche gezeigten Server-Befehle.
+      HOST_INSTALL_DIR: ${HOST_INSTALL_DIR:-}
       ONLYOFFICE_ENABLED: ${ONLYOFFICE_ENABLED:-false}
       ONLYOFFICE_JWT_SECRET: ${ONLYOFFICE_JWT_SECRET:-}
       # Security-Audit R-24: eigene Office-Subdomain (leer = Office-Ansicht aus).
       ONLYOFFICE_PUBLIC_URL: ${OFFICE_PUBLIC_URL:-}
       # Security-Audit N-3: Updates ueber den Host-Dienst ops/host-updater, kein Docker-Socket.
       UPDATE_BRIDGE_DIR: /run/update-bridge
+      WEB_BRIDGE_DIR: /run/web-bridge
       SETUP_TOKEN: ${SETUP_TOKEN:-}
       # Security-Audit B7 (Virenscan): leer = Scan deaktiviert (Rueckwaertskompatibilitaet /
       # Installationen ohne das optionale "antivirus"-Profil, siehe install.sh --enable-antivirus).
@@ -146,6 +149,9 @@ services:
       # Austauschverzeichnis zum Host-Updater (von install.sh angelegt): Anfragen schreiben, Status nur lesen.
       - ${UPDATE_BRIDGE_HOST_DIR:-/var/lib/ticket-system-update}/requests:/run/update-bridge/requests
       - ${UPDATE_BRIDGE_HOST_DIR:-/var/lib/ticket-system-update}/state:/run/update-bridge/state:ro
+      # Erreichbarkeit aus Setup und Systemeinstellungen (ops/host-web): nur Anfragen ablegen, Zustand lesen.
+      - ${WEB_BRIDGE_HOST_DIR:-/var/lib/ticket-system-web}/requests:/run/web-bridge/requests
+      - ${WEB_BRIDGE_HOST_DIR:-/var/lib/ticket-system-web}/state:/run/web-bridge/state:ro
     # Haertung (Review 11/2026, Punkt 8): keine Linux-Capabilities, kein Rechtegewinn, Dateisystem
     # nur lesbar (die App schreibt nichts ausser nach /tmp), begrenzte Ressourcen.
     cap_drop: [ALL]
@@ -236,18 +242,23 @@ services:
     networks: [edge, office-edge, tunnel]
     depends_on: [app]
     ports:
-      - "${BIND_ADDRESS:-0.0.0.0}:${HTTP_PORT:-80}:80"
       - "${BIND_ADDRESS:-0.0.0.0}:${HTTPS_PORT:-443}:443"
+      # Office ueber einen eigenen Port (OFFICE_MODE=port, von install.sh gesetzt). Ohne Office ein
+      # zufaelliger, nur lokal erreichbarer Port -- kein Konflikt mit einem bereits belegten 8443.
+      - "${OFFICE_PORT_BINDING:-127.0.0.1::8443}"
     environment:
       PUBLIC_DOMAIN: ${PUBLIC_DOMAIN}
       ACME_EMAIL: ${ACME_EMAIL}
       TLS_POLICY: ${TLS_POLICY:-internal}
       OFFICE_DOMAIN: ${OFFICE_DOMAIN:-}
+      # Office-Variante: port (eigener Port derselben Adresse) oder subdomain.
+      OFFICE_MODE: ${OFFICE_MODE:-subdomain}
       # Betriebsart (install.sh --web-mode=…): direct oder proxy (Reverse Proxy und Tunnel).
       CADDY_SITE_MODE: ${CADDY_SITE_MODE:-direct}
       # Einziger Absender, von dem Caddy im Proxy-Betrieb Anfragen annimmt (Proxy-Adresse bzw. Tunnel-Netz).
       UPSTREAM_PROXY_CIDR: ${UPSTREAM_PROXY_CIDR:-127.0.0.1/32}
-    # Haertung (Review 11/2026, Punkt 8): nur das Binden der Ports 80/443.
+    # Haertung (Review 11/2026, Punkt 8): nur das Binden von Port 443. Nur HTTPS -- Port 80 wird
+    # weder veroeffentlicht noch von Caddy geoeffnet (Caddyfile: auto_https disable_redirects).
     cap_drop: [ALL]
     cap_add: [NET_BIND_SERVICE]
     security_opt: [no-new-privileges:true]
@@ -260,13 +271,17 @@ services:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - ./caddy-modes:/etc/caddy/modes:ro
       - ./caddy-sites:/etc/caddy/sites:ro
+      # Eigenes Zertifikat (Betriebsart "custom"); nur root-lesbar auf dem Host.
+      - ../tls/custom:/etc/caddy/certs:ro
       - caddy-data:/data
       - caddy-config:/config
 
   # Optionaler Zero-Trust-Tunnel (install.sh --web-mode=tunnel): baut nur AUSGEHENDE Verbindungen zu
   # Cloudflare auf, eingehende Ports braucht der Server dafuer nicht. Die oeffentlichen Hostnamen werden im
-  # Cloudflare-Dashboard auf http://caddy:80 geleitet; Caddy nimmt dann nur Anfragen aus dem Netz "tunnel"
-  # an. Der Tunnel-Token liegt als Datei vor (nicht in Umgebungsvariablen / docker inspect).
+  # Cloudflare-Dashboard per HTTPS auf https://caddy:443 geleitet (Origin Server Name = Hostname, CA Pool =
+  # /etc/ticket-system/ca.crt, also die interne CA des Ticketsystems; nur HTTPS, auch im Docker-Netz). Caddy
+  # nimmt nur Anfragen aus dem Netz "tunnel" an. Der Tunnel-Token liegt als Datei vor (nicht in
+  # Umgebungsvariablen / docker inspect).
   cloudflared:
     image: cloudflare/cloudflared:2026.10.7@sha256:4955524aeaa379e154023d5a027c250f7b35041a2e7e950cf13f144bc9b9c5ba
     logging: *diagnostics
@@ -279,6 +294,8 @@ services:
       TUNNEL_TOKEN_FILE: /run/secrets/tunnel-token
     volumes:
       - ../secrets/cloudflared-token:/run/secrets/tunnel-token:ro
+      # Oeffentliches CA-Zertifikat der internen CA (von install.sh abgelegt) zur Pruefung von Caddy.
+      - ../tls/ca:/etc/ticket-system:ro
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     read_only: true

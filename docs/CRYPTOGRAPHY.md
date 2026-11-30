@@ -56,9 +56,25 @@ MariaDB verschlüsselt Tabellen, Redo-/Undo-Logs, temporäre Dateien, Aria-Tabel
 
 ## Sicherungen
 
-Datensicherungen sind asymmetrisch (OpenPGP) verschlüsselt; der private Schlüssel liegt nur im
-Wiederherstellungs-Kit. Sicherungen enthalten weder KEK noch `.env`.
+Datensicherungen auf dem Server (`ops/docker/backup.sh`) sind asymmetrisch (OpenPGP)
+verschlüsselt; der private Schlüssel liegt nur im Wiederherstellungs-Kit. Sie enthalten weder KEK
+noch `.env`.
+
+Sicherungen aus der Oberfläche (`domain/backup.ts`, Format 2) sind mit AES-256-GCM verschlüsselt;
+der Schlüssel entsteht per scrypt (N = 2^17, r = 8, p = 1) aus der Sicherungs-Passphrase. Der
+unverschlüsselte Kopf ist als AAD authentifiziert. Damit die Sicherung in jede Installation passt,
+enthält der verschlüsselte Inhalt die Datenschlüssel (DEKs) ohne KEK-Umhüllung; beim Einspielen
+werden sie mit der KEK der Zielinstallation umhüllt und die an die Installation gebundenen Felder
+(AAD mit Installationskennung) umgeschlüsselt (`domain/backupRestore.ts`). Die Passphrase ist damit
+der einzige Schutz der Datei: mindestens 16 Zeichen, nicht trivial. Format 1 (bis 2026.11.29)
+enthielt die DEKs KEK-umhüllt und ist nur in derselben Installation einspielbar.
+
+2FA-Wiederherstellungscodes (128 Bit Zufall) werden ab 2026.11.30 als SHA-256 ohne geheimen
+Schlüssel gespeichert und bleiben so beim Einspielen in eine andere Installation gültig; ältere,
+mit `COOKIE_SECRET` verknüpfte Codes werden weiterhin angenommen.
 
 ## Transport
 
-HTTPS über Caddy (HSTS ohne `preload`), TLS zwischen App und MariaDB mit Zertifikatsprüfung.
+Nur HTTPS über Caddy (HSTS ohne `preload`, kein Port 80, keine Weiterleitung von HTTP, ACME nur
+per TLS-ALPN-01); hinter Reverse Proxy oder Tunnel ebenfalls HTTPS bis Caddy mit Prüfung gegen die
+interne CA. TLS zwischen App und MariaDB mit Zertifikatsprüfung.

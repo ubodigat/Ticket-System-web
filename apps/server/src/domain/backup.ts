@@ -3,11 +3,19 @@
 //
 // Aufbau einer Sicherungsdatei:
 //   MAGIC | uint32 (Laenge des Kopfes) | Kopf (JSON) | Chiffrat | GCM-Tag (16 Byte)
-// Der Kopf ist unverschluesselt lesbar (Installation, Schema-Stand, Zeitpunkt), aber als AAD
-// authentifiziert -- eine Veraenderung faellt beim Entschluesseln auf. Das Chiffrat ist der
+// Der Kopf ist unverschluesselt lesbar (Installation, Release-Stand, Schema-Stand, Zeitpunkt), aber
+// als AAD authentifiziert -- eine Veraenderung faellt beim Entschluesseln auf. Das Chiffrat ist der
 // gzip-komprimierte Inhalt (NDJSON), verschluesselt mit AES-256-GCM; der Schluessel entsteht per
 // scrypt aus der Sicherungs-Passphrase, die nie gespeichert wird. Zusaetzlich verlangt das
 // Einspielen den SHA-256-Hash der gesamten Datei, der beim Erstellen angezeigt wurde.
+//
+// Format 2 (ab 2026.11.30) ist in jede Installation einspielbar: Die Datenschluessel (DEKs) liegen
+// -- nur im verschluesselten Inhalt -- ohne die installationseigene KEK-Umhuellung bei und werden beim
+// Einspielen mit der KEK der Zielinstallation neu umhuellt; an die Installation gebundene Felder
+// werden umgeschluesselt (domain/backupRestore.ts). Wer Datei UND Passphrase hat, kann die Daten
+// deshalb lesen -- die Passphrase muss stark sein (backupPassphraseProblem) und getrennt von der
+// Datei aufbewahrt werden. Format 1 (bis 2026.11.29) enthielt die DEKs KEK-umhuellt und ist nur in
+// derselben Installation einspielbar.
 //
 // Speicherbedarf (Security-Audit R-29): Komprimieren und Verschluesseln laufen als Datenstrom; im
 // Speicher liegt hoechstens die fertige verschluesselte Datei (bis BACKUP_MAX_BYTES), nie zusaetzlich
@@ -17,6 +25,7 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 import { createGunzip, createGzip } from 'node:zlib';
 import { Readable } from 'node:stream';
+import { isRelease } from '../version.js';
 
 export const BACKUP_MAGIC = Buffer.from('TICKETSYSTEM-BACKUP-1\n', 'ascii');
 export const BACKUP_MAX_BYTES = 512 * 1024 * 1024;
@@ -28,20 +37,45 @@ const MAX_HEADER_BYTES = 16 * 1024;
 const SCRYPT = { N: 2 ** 17, r: 8, p: 1 };
 
 export interface BackupHeader {
-  format: 1;
+  format: 1 | 2;
   installationId: string;
+  // Release-Stand beim Erstellen (version.ts, nur Format 2) -- Grundlage fuer die Warnung bei
+  // abweichender Version und fuer die Anpassung aelterer Sicherungen.
+  appRelease?: string;
   // Schema-Fingerabdruck beim Erstellen (db/schemaSync.ts) -- nur zur Information; ob eine Sicherung
   // eingespielt werden kann, entscheidet der Abgleich der Tabellen und Spalten.
   schemaFingerprint: string | null;
   createdAt: string;
-  createdBy: string;
+  // Nur Format 1; ab Format 2 steht der Ersteller verschluesselt im Inhalt (meta.createdBy).
+  createdBy?: string;
   kdf: { name: 'scrypt'; N: number; r: number; p: number; salt: string };
   iv: string;
 }
 
+export const BACKUP_FORMAT = 2;
+
 export class BackupError extends Error {
   constructor(public readonly code: string) { super(code); }
 }
+
+// Mindestanforderung an die Sicherungs-Passphrase beim ERSTELLEN (eingespielt werden auch aeltere
+// Sicherungen mit schwaecherer Passphrase): mindestens 16 Zeichen, nicht ueberwiegend ein Zeichen und
+// genug Abwechslung -- entweder drei Zeichenarten oder eine lange Wortfolge (ab 24 Zeichen).
+export function backupPassphraseProblem(passphrase: string): 'passphrase_too_short' | 'passphrase_too_weak' | null {
+  const value = String(passphrase ?? '');
+  if (value.length < BACKUP_PASSPHRASE_MIN) return 'passphrase_too_short';
+  const chars = [...value];
+  const counts = new Map<string, number>();
+  for (const char of chars) counts.set(char, (counts.get(char) ?? 0) + 1);
+  const classes = [/[a-zäöüß]/, /[A-ZÄÖÜ]/, /[0-9]/, /[^A-Za-z0-9äöüßÄÖÜ]/].filter(pattern => pattern.test(value)).length;
+  const sequential = chars.every((char, i) => i === 0 || Math.abs(char.codePointAt(0)! - chars[i - 1]!.codePointAt(0)!) <= 1);
+  if (counts.size < 8 || Math.max(...counts.values()) > chars.length / 3 || sequential) return 'passphrase_too_weak';
+  if (classes < 3 && chars.length < 24) return 'passphrase_too_weak';
+  return null;
+}
+
+// Datenschluessel im (verschluesselten) Inhalt einer Sicherung im Format 2.
+export interface BackupKey { purpose: string; version: number; active: boolean; dek: string }
 
 export function sha256Hex(data: Buffer): string {
   return createHash('sha256').update(data).digest('hex');
@@ -79,13 +113,15 @@ const SLICE_BYTES = 1024 * 1024;
 // Schreibt NDJSON-Zeilen gzip-komprimiert und direkt verschluesselt in eine Liste von Teilstuecken
 // (mit Groessenlimit). Der Kopf steht vorab fest (Salz, IV), damit er als AAD dienen kann.
 export async function createBackupWriter(passphrase: string,
-  meta: Pick<BackupHeader, 'installationId' | 'schemaFingerprint' | 'createdBy'>,
+  meta: { installationId: string; schemaFingerprint: string | null; appRelease: string },
   params: { N: number; r: number; p: number } = SCRYPT, maxBytes = BACKUP_MAX_BYTES) {
-  if (passphrase.length < BACKUP_PASSPHRASE_MIN) throw new BackupError('passphrase_too_short');
+  const weak = backupPassphraseProblem(passphrase);
+  if (weak) throw new BackupError(weak);
   const salt = randomBytes(16);
   const iv = randomBytes(12);
   const header: BackupHeader = {
-    format: 1, ...meta, createdAt: new Date().toISOString(),
+    format: BACKUP_FORMAT, installationId: meta.installationId, appRelease: meta.appRelease,
+    schemaFingerprint: meta.schemaFingerprint, createdAt: new Date().toISOString(),
     kdf: { name: 'scrypt', ...params, salt: salt.toString('base64') }, iv: iv.toString('base64')
   };
   const prefix = headerBlock(header);
@@ -139,7 +175,10 @@ export function readBackupHeader(file: Buffer): { header: BackupHeader; prefixLe
   let header: BackupHeader;
   try { header = JSON.parse(file.subarray(BACKUP_MAGIC.length + 4, prefixLength).toString('utf8')); } catch { throw new BackupError('backup_invalid_file'); }
   const kdf = header?.kdf;
-  const valid = header?.format === 1 && typeof header.installationId === 'string' && typeof header.iv === 'string'
+  const formatOk = header?.format === 1 ? typeof header.createdBy === 'string'
+    : header?.format === 2 ? isRelease(header.appRelease) && header.createdBy === undefined : false;
+  const valid = formatOk && typeof header.installationId === 'string' && /^[0-9a-zA-Z-]{1,64}$/.test(header.installationId)
+    && typeof header.createdAt === 'string' && !Number.isNaN(Date.parse(header.createdAt)) && typeof header.iv === 'string'
     && kdf?.name === 'scrypt' && Number.isInteger(kdf.N) && kdf.N >= 2 ** 14 && kdf.N <= 2 ** 20 && (kdf.N & (kdf.N - 1)) === 0
     && Number.isInteger(kdf.r) && kdf.r >= 8 && kdf.r <= 16 && Number.isInteger(kdf.p) && kdf.p >= 1 && kdf.p <= 4 && typeof kdf.salt === 'string';
   if (!valid) throw new BackupError('backup_invalid_file');
@@ -203,7 +242,15 @@ export function decodeValue(value: unknown): unknown {
 }
 
 export interface BackupTableMeta { name: string; columns: string[] }
-export type BackupLine = { kind: 'meta'; tables: BackupTableMeta[] } | { t: string; r: unknown[] };
+// Erste Zeile des Inhalts. keys/createdBy/webauthnOrigin gibt es ab Format 2.
+export interface BackupMetaLine {
+  kind: 'meta';
+  tables: BackupTableMeta[];
+  keys?: BackupKey[];
+  createdBy?: string;
+  webauthnOrigin?: string | null;
+}
+export type BackupLine = BackupMetaLine | { t: string; r: unknown[] };
 
 // Liest die NDJSON-Zeilen aus dem entschluesselten, gzip-komprimierten Inhalt -- gestreamt,
 // damit weder der Klartext noch der entpackte Inhalt vollstaendig im Speicher liegen muss.

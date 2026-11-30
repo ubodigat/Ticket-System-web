@@ -2,6 +2,12 @@
 	# Produktions-Admin-API nicht exponiert; email für ACME wird von install.sh eingetragen.
 	email {$ACME_EMAIL:admin@example.invalid}
 	default_sni {$PUBLIC_DOMAIN:localhost}
+	# Nur HTTPS: kein Listener auf Port 80, keine Weiterleitung von HTTP. Let's Encrypt prueft
+	# ausschliesslich per TLS-ALPN-01 ueber Port 443 (keine HTTP-01-Challenge).
+	auto_https disable_redirects
+	cert_issuer acme {
+		disable_http_challenge
+	}
 	servers {
 		protocols h1 h2
 		# Betriebsart (install.sh --web-mode=…): "direct" = Caddy beantwortet HTTPS selbst; "proxy" =

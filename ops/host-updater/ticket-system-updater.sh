@@ -8,12 +8,16 @@
 #   $BRIDGE/state     (gehoert root, fuer die App nur lesbar): status.env, accepted.env, job.env, job.log,
 #                     changes.log, backup.env
 #   $BRIDGE/work      (nur root): Anfragen werden vor dem Lesen hierher verschoben (kein Symlink-/TOCTOU-Trick)
-# Die Anfragen koennen nichts Beliebiges ausloesen: aktualisiert wird nur auf den aktuellen Stand von
-# origin/<branch>, und nur wenn dieser Commit (oder ein darauf zeigender Release-Tag) eine gueltige
-# GPG-Signatur eines vom Betreiber hinterlegten Schluessels traegt.
+# Die Anfragen koennen nichts Beliebiges ausloesen. Jede Aenderung (Update, erneut ausrollen,
+# Zuruecksetzen) braucht eine FREIGABE, die root direkt auf dem Server erteilt
+# (ops/online-updates.sh enable). Die Freigabe nennt genau einen Commit von origin/<branch>, gilt fuer
+# genau einen Lauf und hoechstens 24 Stunden; jeder gestartete Lauf verbraucht sie, auch wenn er
+# scheitert. Vor jedem Lauf werden alle Dateien des Ziel-Commits gegen install-manifest.sha256
+# (SHA-256) geprueft. Ist ein GPG-Schluessel hinterlegt, muss der Commit oder ein darauf zeigender
+# Release-Tag zusaetzlich damit signiert sein.
 #
 # Ablauf eines Updates (ein Klick in der Oberflaeche):
-#   check     Vorabpruefung: Signatur, keine lokalen Aenderungen, genug Speicherplatz
+#   check     Vorabpruefung: Pruefsummen, ggf. Signatur, keine lokalen Aenderungen, genug Speicherplatz
 #   backup    verschluesselte Datensicherung der Datenbank (ops/docker/backup.sh)
 #   download  Code auf den geprueften Commit bringen
 #   build     neues App-Image bauen (die laufende App bleibt bis dahin erreichbar)
@@ -29,12 +33,13 @@ CONF_FILE="${TICKET_SYSTEM_UPDATER_CONF:-/etc/ticket-system-updater.conf}"
 # shellcheck disable=SC1090
 source "$CONF_FILE"
 : "${REPO_DIR:?REPO_DIR fehlt}" "${BRIDGE_DIR:=/var/lib/ticket-system-update}" "${UPDATE_BRANCH:=main}"
-: "${ALLOW_MAIN_DEPLOY:=false}" "${KEY_DIR:=/etc/ticket-system-updater/keys}" "${MIN_FREE_MB:=2048}"
+: "${KEY_DIR:=/etc/ticket-system-updater/keys}" "${ARM_FILE:=/etc/ticket-system-updater/armed}" "${MIN_FREE_MB:=2048}"
 REQ_DIR="$BRIDGE_DIR/requests"; STATE_DIR="$BRIDGE_DIR/state"; WORK_DIR="$BRIDGE_DIR/work"
 COMPOSE=(docker compose -f "$REPO_DIR/ops/docker/docker-compose.yml" --env-file "$REPO_DIR/ops/docker/.env")
 HISTORY_FILE="$REPO_DIR/.git/ticket-system-update-history"
 LOCK_FILE="$BRIDGE_DIR/job.lock"
 SELF="$(readlink -f "$0")"
+JOB_LOG="$STATE_DIR/job.log"
 
 git_repo() { git -C "$REPO_DIR" -c safe.directory="$REPO_DIR" "$@"; }
 
@@ -52,7 +57,38 @@ write_state() {
   mv -f "$tmp" "$STATE_DIR/$file"
 }
 
-log_line() { clean "$1" >>"$STATE_DIR/job.log"; printf '\n' >>"$STATE_DIR/job.log"; }
+log_line() { clean "$1" >>"$JOB_LOG"; printf '\n' >>"$JOB_LOG"; }
+
+# Freigabe von root (ops/online-updates.sh enable): "commit=<40 Hex>" und "expires=<Unix-Zeit>".
+# Ungueltige oder abgelaufene Freigaben werden geloescht.
+read_arm() {
+  ARM_COMMIT=""; ARM_EXPIRES=""
+  [[ -f "$ARM_FILE" && ! -L "$ARM_FILE" ]] || return 1
+  ARM_COMMIT="$(sed -n 's/^commit=\([0-9a-f]\{40\}\)$/\1/p' "$ARM_FILE" | head -n 1)"
+  ARM_EXPIRES="$(sed -n 's/^expires=\([0-9]\{1,12\}\)$/\1/p' "$ARM_FILE" | head -n 1)"
+  if [[ -z "$ARM_COMMIT" || -z "$ARM_EXPIRES" ]] || (( ARM_EXPIRES <= $(date +%s) )); then
+    rm -f -- "$ARM_FILE"; ARM_COMMIT=""; ARM_EXPIRES=""; return 1
+  fi
+}
+
+# Alle Dateien eines Commits muessen exakt install-manifest.sha256 entsprechen (SHA-256, gleiche
+# Dateiliste wie beim Installer). Geprueft wird der Inhalt aus Git selbst, vor dem Auschecken.
+verify_manifest() { # commit
+  local commit="$1" manifest line hash path count=0
+  manifest="$(git_repo cat-file blob "$commit:install-manifest.sha256" 2>/dev/null)" || { log_line "install-manifest.sha256 fehlt im Ziel-Commit."; return 1; }
+  while IFS= read -r line; do
+    [[ "$line" =~ ^([0-9a-f]{64})\ \ (.+)$ ]] || { log_line "Ungueltige Zeile in install-manifest.sha256."; return 1; }
+    hash="${BASH_REMATCH[1]}"; path="${BASH_REMATCH[2]}"
+    [[ "$(git_repo cat-file blob "$commit:$path" 2>/dev/null | sha256sum | cut -c1-64)" == "$hash" ]] \
+      || { log_line "Pruefsumme passt nicht: $path"; return 1; }
+    count=$((count + 1))
+  done <<<"$manifest"
+  if ! diff -q <(git_repo ls-tree -r --name-only "$commit" | grep -vxE 'README\.md|install-manifest\.sha256' | LC_ALL=C sort) \
+    <(sed 's/^[a-f0-9]\{64\}  //' <<<"$manifest" | LC_ALL=C sort) >/dev/null; then
+    log_line "Dateiliste des Ziel-Commits passt nicht zu install-manifest.sha256."; return 1
+  fi
+  log_line "Pruefsummen OK: $count Dateien entsprechen install-manifest.sha256 (SHA-256 des Manifests $(printf '%s\n' "$manifest" | sha256sum | cut -c1-64))."
+}
 
 # Signaturpruefung mit einer frischen, privaten Kopie des Schluesselbunds (der Bestand bleibt unveraendert).
 with_keyring() {
@@ -66,24 +102,28 @@ with_keyring() {
   return "$rc"
 }
 has_signing_keys() { with_keyring sh -c 'gpg --batch --list-keys --with-colons 2>/dev/null | grep -q "^pub:"'; }
-# Gueltig ist eine Signatur auf dem Commit selbst ODER auf einem Release-Tag, der genau darauf zeigt.
-verify_target() {
+# Ist ein Schluessel hinterlegt, ist eine Signatur Pflicht: auf dem Commit selbst ODER auf einem
+# Release-Tag, der genau darauf zeigt. Ohne Schluessel entscheidet die Freigabe durch root.
+verify_signature() { # commit
   local commit="$1" tag
-  if with_keyring git -C "$REPO_DIR" -c safe.directory="$REPO_DIR" verify-commit "$commit" >>"$STATE_DIR/job.log" 2>&1; then return 0; fi
+  if ! has_signing_keys; then log_line "Keine Signaturpruefung (kein GPG-Schluessel hinterlegt) -- Grundlage ist die Freigabe durch root."; return 0; fi
+  if with_keyring git -C "$REPO_DIR" -c safe.directory="$REPO_DIR" verify-commit "$commit" >>"$JOB_LOG" 2>&1; then log_line "Signatur OK."; return 0; fi
   while read -r tag; do
     [[ "$tag" =~ ^(v|release-)[0-9A-Za-z._-]+$ ]] || continue
-    if with_keyring git -C "$REPO_DIR" -c safe.directory="$REPO_DIR" verify-tag "$tag" >>"$STATE_DIR/job.log" 2>&1; then
+    if with_keyring git -C "$REPO_DIR" -c safe.directory="$REPO_DIR" verify-tag "$tag" >>"$JOB_LOG" 2>&1; then
       log_line "Signierter Release-Tag: $tag"; return 0
     fi
   done < <(git_repo tag --points-at "$commit")
+  log_line "Keine gueltige Signatur eines hinterlegten Schluessels."
   return 1
 }
+verify_target() { verify_manifest "$1" && verify_signature "$1"; }
 backup_ready() { [[ -f "$REPO_DIR/ops/secrets/backup-recipient.asc" ]]; }
 
 do_status() {
-  local nonce="$1" error="" local_commit remote_commit behind rollback signed=0
-  [[ "$ALLOW_MAIN_DEPLOY" == "true" ]] || error="update_runner_disabled"
+  local nonce="$1" error="" local_commit remote_commit behind rollback signed=0 armed=0 armed_until=""
   has_signing_keys && signed=1
+  if read_arm; then armed=1; armed_until="$(date -u -d "@$ARM_EXPIRES" +%Y-%m-%dT%H:%M:%SZ)"; fi
   if ! timeout 20 git -C "$REPO_DIR" -c safe.directory="$REPO_DIR" fetch --quiet --tags origin "$UPDATE_BRANCH" 2>/dev/null; then error="${error:-github_unreachable}"; fi
   local_commit="$(git_repo rev-parse HEAD 2>/dev/null || true)"
   remote_commit="$(git_repo rev-parse "origin/$UPDATE_BRANCH" 2>/dev/null || true)"
@@ -96,7 +136,7 @@ do_status() {
   git_repo log --no-merges --max-count=30 --date=short --pretty='%ad %h %s' "HEAD..origin/$UPDATE_BRANCH" 2>/dev/null \
     | while IFS= read -r line; do clean "$line"; printf '\n'; done >"$tmp" || true
   chmod 0644 "$tmp"; mv -f "$tmp" "$STATE_DIR/changes.log"
-  write_state status.env "nonce=$nonce" "enabled=$([[ "$ALLOW_MAIN_DEPLOY" == "true" ]] && echo 1 || echo 0)" "signingKeys=$signed" \
+  write_state status.env "nonce=$nonce" "armed=$armed" "armedCommit=$ARM_COMMIT" "armedUntil=$armed_until" "signingKeys=$signed" \
     "backupReady=$(backup_ready && echo 1 || echo 0)" "freeMb=$(df -Pm "$REPO_DIR" | awk 'NR==2 {print $4}')" \
     "recoveryKits=$(find "$REPO_DIR/ops" -maxdepth 1 -type f -name 'recovery-kit-*' 2>/dev/null | wc -l | tr -d ' ')" \
     "branch=$UPDATE_BRANCH" "localCommit=$local_commit" "remoteCommit=$remote_commit" \
@@ -155,7 +195,7 @@ preflight() { # commit
   [[ -z "$(git_repo status --porcelain)" ]] || { log_line "Auf dem Server gibt es lokale Aenderungen am Code. Update abgebrochen; nichts wurde veraendert."; return 1; }
   free="$(df -Pm "$REPO_DIR" | awk 'NR==2 {print $4}')"
   [[ "$free" -ge "$MIN_FREE_MB" ]] || { log_line "Zu wenig freier Speicher (${free} MB, benoetigt ${MIN_FREE_MB} MB). Update abgebrochen."; return 1; }
-  verify_target "$1" || { log_line "Ziel-Commit hat keine gueltige Signatur eines hinterlegten Schluessels -- Update abgebrochen."; return 1; }
+  verify_target "$1" || { log_line "Pruefung des Ziel-Commits fehlgeschlagen -- Update abgebrochen; nichts wurde veraendert."; return 1; }
 }
 
 backup_before_change() {
@@ -186,9 +226,13 @@ auto_rollback() { # previous failed_step
 run_update() {
   local expected="$1" previous changed needs_installer=0
   step check git -C "$REPO_DIR" -c safe.directory="$REPO_DIR" fetch --tags origin "$UPDATE_BRANCH" || return 1
-  TARGET="$(git_repo rev-parse "origin/$UPDATE_BRANCH")"
-  [[ "$TARGET" =~ ^[0-9a-f]{40}$ && "$TARGET" == "$expected" ]] || { log_line "Auf GitHub gibt es inzwischen einen neueren Stand (erwartet $expected, aktuell $TARGET). Bitte erneut pruefen."; return 1; }
   JOB_STEP=check; job_state 1 0 0 check
+  # Eingespielt wird genau der freigegebene Commit: er muss auf origin/<branch> liegen und den
+  # installierten Stand fortsetzen (nur Fast-Forward).
+  TARGET="$expected"
+  git_repo cat-file -e "$TARGET^{commit}" 2>/dev/null || { log_line "Freigegebener Commit $TARGET ist nicht vorhanden."; return 1; }
+  git_repo merge-base --is-ancestor "$TARGET" "origin/$UPDATE_BRANCH" || { log_line "Freigegebener Commit liegt nicht auf origin/$UPDATE_BRANCH. Abgebrochen."; return 1; }
+  git_repo merge-base --is-ancestor HEAD "$TARGET" || { log_line "Freigegebener Commit setzt den installierten Stand nicht fort. Abgebrochen."; return 1; }
   preflight "$TARGET" || return 1
   backup_before_change || return 1
   previous="$(git_repo rev-parse HEAD)"
@@ -212,7 +256,7 @@ run_repair() {
   head="$(git_repo rev-parse HEAD)"
   JOB_STEP=check; job_state 1 0 0 check
   [[ -z "$(git_repo status --porcelain)" ]] || { log_line "Lokale Aenderungen vorhanden. Abgebrochen."; return 1; }
-  verify_target "$head" || { log_line "Der aktuelle Stand ist nicht gueltig signiert. Abgebrochen."; return 1; }
+  verify_target "$head" || { log_line "Pruefung des aktuellen Stands fehlgeschlagen. Abgebrochen."; return 1; }
   backup_before_change || return 1
   deploy_commit "$head" ""
 }
@@ -223,7 +267,7 @@ run_rollback() {
   [[ "$previous" =~ ^[0-9a-f]{40}$ && "$previous" == "$expected" ]] || { log_line "Rollback-Ziel passt nicht zum bekannten vorherigen Commit. Abgebrochen."; return 1; }
   [[ -z "$(git_repo status --porcelain)" ]] || { log_line "Lokale Aenderungen vorhanden. Rollback abgebrochen."; return 1; }
   JOB_STEP=check; job_state 1 0 0 check
-  verify_target "$previous" || { log_line "Rollback-Ziel ist nicht gueltig signiert. Abgebrochen."; return 1; }
+  verify_target "$previous" || { log_line "Pruefung des Rollback-Ziels fehlgeschlagen. Abgebrochen."; return 1; }
   backup_before_change || return 1
   current="$(git_repo rev-parse HEAD)"
   step download git -C "$REPO_DIR" -c safe.directory="$REPO_DIR" switch --detach "$previous" || return 1
@@ -269,9 +313,11 @@ dispatch() {
     [[ "$line" =~ ^(status|run|repair|rollback)\ ([0-9a-f]{32})\ ([0-9a-f]{40}|-)$ ]] || continue
     action="${BASH_REMATCH[1]}"; nonce="${BASH_REMATCH[2]}"; commit="${BASH_REMATCH[3]}"
     if [[ "$action" == status ]]; then do_status "$nonce"; continue; fi
-    if [[ "$ALLOW_MAIN_DEPLOY" != "true" ]]; then write_state accepted.env "nonce=$nonce" "result=update_runner_disabled"; continue; fi
-    if ! has_signing_keys; then write_state accepted.env "nonce=$nonce" "result=update_signature_not_configured"; continue; fi
+    if ! read_arm; then write_state accepted.env "nonce=$nonce" "result=update_not_armed"; continue; fi
+    if [[ "$action" == run && "$commit" != "$ARM_COMMIT" ]]; then write_state accepted.env "nonce=$nonce" "result=commit_mismatch"; continue; fi
     if ! flock -n "$LOCK_FILE" true; then write_state accepted.env "nonce=$nonce" "result=update_already_running"; continue; fi
+    # Freigabe verbrauchen, bevor der Lauf startet: genau ein Lauf je Freigabe, auch wenn er scheitert.
+    rm -f -- "$ARM_FILE"
     systemd-run --quiet --collect --unit "ticket-system-update-job-${nonce:0:12}" --property=TimeoutStartSec=3600 \
       "$SELF" job "$action" "$nonce" "$commit"
     write_state accepted.env "nonce=$nonce" "result=started"
@@ -280,6 +326,12 @@ dispatch() {
 
 case "${1:-dispatch}" in
   dispatch) dispatch ;;
+  # Fuer ops/online-updates.sh: Pruefsummen (und ggf. Signatur) eines Commits vor der Freigabe pruefen.
+  verify)
+    [[ "${2:-}" =~ ^[0-9a-f]{40}$ ]] || exit 2
+    JOB_LOG="$(mktemp)"; rc=0
+    verify_target "$2" || rc=$?
+    cat "$JOB_LOG"; rm -f "$JOB_LOG"; exit "$rc" ;;
   job) [[ "${2:-}" =~ ^(run|repair|rollback)$ && "${3:-}" =~ ^[0-9a-f]{32}$ && "${4:-}" =~ ^([0-9a-f]{40}|-)$ ]] && run_job "$2" "$3" "$4" ;;
-  *) echo "Verwendung: $0 [dispatch|job <aktion> <nonce> <commit>]" >&2; exit 2 ;;
+  *) echo "Verwendung: $0 [dispatch|verify <commit>|job <aktion> <nonce> <commit>]" >&2; exit 2 ;;
 esac

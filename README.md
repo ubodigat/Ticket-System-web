@@ -5,126 +5,66 @@ Benachrichtigungen und Dokumentenvorschau. Daten werden serverseitig in MariaDB 
 
 ## Installation mit einem Befehl
 
-Ausgangspunkt ist ein **frischer Debian-/Ubuntu-Server**, ohne vorhandenes Ticketsystem,
-Repository, Docker-Installation oder Datenbank. Auf diesem Zielserver **als root** ausführen.
-Auf dem Arbeitsplatz-PC muss nichts installiert werden. Docker, Docker Compose und die
-benötigten Pakete werden automatisch installiert. Empfohlen: mindestens 3 GB RAM;
-für den optionalen Virenscanner zusätzlich 1-2 GB, für die Office-Oberfläche zusätzlich
-4 GB. Die Grundinstallation verwendet die PDF-Vorschau; die Office-Oberfläche wird mit
-`--enable-office-viewer` aktiviert (Anleitung unten).
+Ausgangspunkt ist ein **frischer Debian-/Ubuntu-Server** (ohne vorhandenes Ticketsystem, Docker
+oder Datenbank). Auf diesem Server **als root** ausführen; Docker und alle benötigten Pakete
+installiert der Befehl selbst. Empfohlen: mindestens 3 GB RAM, für den optionalen Virenscan
+zusätzlich 1–2 GB, für die optionale Office-Ansicht zusätzlich 4 GB.
 
 ```bash
-bash -c 'set -euo pipefail; if ! command -v curl >/dev/null; then apt-get update && apt-get install -y curl ca-certificates; fi; f=$(mktemp); trap "rm -f \"$f\"" EXIT; curl -fsSL https://raw.githubusercontent.com/ubodigat/Ticket-System-web/main/install.sh -o "$f"; printf "%s  %s\n" "5f28fb543ce01bf06468963356af7495830ebfbf36011e35d71a7e02758a5096" "$f" | sha256sum -c -; INSTALL_MANIFEST_SHA256=afb678d0700f49e4ddc7ab770ccc18cc4b4cf1e18535789fc40508355c3f4275 bash "$f"'
+bash -c 'set -euo pipefail; if ! command -v curl >/dev/null; then apt-get update && apt-get install -y curl ca-certificates; fi; f=$(mktemp); trap "rm -f \"$f\"" EXIT; curl -fsSL https://raw.githubusercontent.com/ubodigat/Ticket-System-web/main/install.sh -o "$f"; printf "%s  %s\n" "133c2b55df7c8bef72519a2f028929fd42b2b302bfc0185e9ed9a909f789cd6b" "$f" | sha256sum -c -; INSTALL_MANIFEST_SHA256=0251cb014ca0585676217ee0f7c8c61c3533511f2f3ec2047d21674734f6dce3 bash "$f"'
 ```
 
-Der Befehl prüft das Installationsskript **vor seiner Ausführung** und anschließend die
-Dateien des gesamten Installationsstands gegen ein festgelegtes SHA-256-Manifest. Bei
-Abweichungen wird abgebrochen. Immer den vollständigen Befehl aus diesem README verwenden,
-nicht durch ein ungeprüftes `curl | bash` ersetzen. Skript, Manifest und README müssen
-gemeinsam veröffentlicht sein; vor dem Push ist der neue Befehl noch nicht verwendbar.
+Der Befehl prüft das Installationsskript **vor der Ausführung** und danach alle Dateien des
+Installationsstands gegen ein festgelegtes SHA-256-Manifest; bei Abweichungen bricht er ab. Immer
+den vollständigen Befehl aus diesem README verwenden, nicht durch ein ungeprüftes `curl | bash`
+ersetzen. Für den Produktivbetrieb gibt es zusätzlich signierte Releases:
+[docs/OPERATIONS.md](docs/OPERATIONS.md#signiertes-release-installieren).
 
-### Signiertes Release installieren (empfohlen für den Produktivbetrieb)
+Am Ende zeigt der Installer die Adresse (`https://<IP-des-Servers>`), das **Setup-Token** und den
+Fingerabdruck des CA-Zertifikats. Installationsverzeichnis: `/opt/ticket-system`.
 
-Der Befehl oben prüft gegen Hashes aus diesem README – das schützt vor Übertragungsfehlern, nicht vor
-einem kompromittierten Repository. Für den Produktivbetrieb daher ein signiertes Release verwenden.
-`TAG` ist die aktuelle Version von der Releases-Seite, `FPR` der Fingerabdruck des
-Signaturschlüssels von einer **zweiten, unabhängigen Stelle** (Website des Herausgebers):
+## Einrichtung im Browser
 
-```bash
-TAG=vJJJJ.MM.N FPR=<40-stelliger-Fingerabdruck> bash -c 'set -euo pipefail; apt-get update -qq && apt-get install -y -qq curl gnupg ca-certificates >/dev/null; d=$(mktemp -d); trap "rm -rf \"$d\"" EXIT; export GNUPGHOME="$d/gpg"; mkdir -m 700 "$GNUPGHOME"; gpg --batch --keyserver hkps://keys.openpgp.org --recv-keys "$FPR"; u=https://github.com/ubodigat/Ticket-System-web/releases/download/$TAG; curl -fsSL "$u/install.sh" -o "$d/install.sh"; curl -fsSL "$u/install.sh.asc" -o "$d/install.sh.asc"; curl -fsSL "$u/install-manifest.sha256.txt" -o "$d/manifest-hash"; gpg --batch --status-fd 1 --verify "$d/install.sh.asc" "$d/install.sh" | grep -q "VALIDSIG $FPR"; INSTALL_REF=$TAG INSTALL_SIGNER_FINGERPRINT=$FPR INSTALL_MANIFEST_SHA256=$(cat "$d/manifest-hash") bash "$d/install.sh"'
-```
+Alles Weitere passiert im Setup-Assistenten – ohne weitere Befehle auf dem Server:
 
-Geprüft wird in dieser Reihenfolge: Schlüssel über den vollständigen Fingerabdruck, Signatur von
-`install.sh` vor der Ausführung, danach im Installer die Signatur des Release-Tags und das
-Installationsmanifest. Wie ein Release erstellt wird: [docs/OPERATIONS.md](docs/OPERATIONS.md#release-erstellen-maintainer).
+1. **Adresse öffnen.** Beim ersten Aufruf zeigt der Browser eine Zertifikatswarnung, weil das
+   Zertifikat von der internen Zertifizierungsstelle (CA) des Ticketsystems stammt. Den
+   Fingerabdruck mit der Ausgabe des Installers vergleichen und fortfahren – oder gleich das
+   CA-Zertifikat unter `https://<IP-des-Servers>/ticket-system-ca.crt` laden und auf dem Arbeitsplatz
+   als vertrauenswürdige Stammzertifizierungsstelle einrichten.
+2. **Konto:** Setup-Token, Unternehmen und das erste Superadmin-Konto.
+3. **Erreichbarkeit:** Wie Arbeitsplätze das Ticketsystem erreichen, dazu Ports sowie optional die
+   Office-Ansicht und der Virenscan.
+4. **Abschluss:** Der Server stellt selbst um. Danach die neue Adresse öffnen und dort bestätigen –
+   ohne Bestätigung stellt er nach 10 Minuten automatisch zurück, man sperrt sich also nicht aus.
 
-Nach erfolgreichem Start zeigt der Installer die Adresse und das Setup-Token an.
-Vor der Erfolgsmeldung prüft er die öffentliche Anmeldeseite, JavaScript-Module und
-Stylesheets über Caddy. Fehlen erforderliche Dateien oder startet der Webzugang nicht,
-bricht er mit einer Fehlermeldung ab. `/health` ist öffentlich absichtlich gesperrt
-(404); dieser Pfad wird nur intern für den Container-Healthcheck verwendet.
-Adresse öffnen, Token eingeben und das erste Superadmin-Konto einrichten.
-Installation: `/opt/ticket-system`; Konfiguration: `ops/docker/.env`.
+| Erreichbarkeit | Was nötig ist | Zertifikat |
+|---|---|---|
+| Lokal über die IP-Adresse | nichts | interne CA (herunterladbar) |
+| Lokal mit eigenem DNS-Namen | A-Eintrag im eigenen DNS-Server | interne CA (herunterladbar) |
+| Lokal mit eigenem DNS-Namen und eigenem Zertifikat | A-Eintrag, Zertifikat und Schlüssel (PEM) aus der Firmen-PKI | eigenes, im Setup hochgeladen |
+| Lokal mit Namen im Ticketsystem (`name.local`) | nichts – der Server meldet den Namen per mDNS selbst an | interne CA (herunterladbar) |
+| Öffentlich über die Firmen-Firewall | Portweiterleitung (NAT), Reverse Proxy/WAF oder Zero-Trust-Tunnel | Let’s Encrypt bzw. vom Proxy/Tunnel |
+| Öffentlich im Internet mit eigener Domain | öffentlicher DNS-Eintrag, Port 443 offen | Let’s Encrypt |
 
-**Zugriff:** Ports 80/443 müssen vom Arbeitsplatz aus erreichbar sein. Bei Zugriff über
-eine lokale IP verwendet Caddy ein internes Zertifikat; dessen CA muss auf den Endgeräten
-als vertrauenswürdig eingerichtet werden. Ein gesunder Container allein bestätigt noch
-nicht die Erreichbarkeit durch eine externe Firewall oder einen vorgelagerten Virtualisierungs-Host.
+Es gibt **nur HTTPS**: Port 80 bleibt geschlossen, auch eine Weiterleitung von `http://` gibt es
+nicht – die Adresse immer mit `https://` aufrufen. Der HTTPS-Port ist im Setup frei wählbar
+(Standard 443; mit Let’s Encrypt nur 443, geprüft wird ohne Port 80). Alles lässt sich später unter
+**Systemeinstellungen › Domain & HTTPS** ändern, wieder mit Bestätigung über die neue Adresse.
 
-### Mit öffentlich erreichbarer Domain
+Gut zu wissen:
 
-Öffentliches DNS und die ACME-Validierung über Port 80/443 müssen den Server erreichen.
-Für eine nur intern erreichbare Domain den folgenden Abschnitt verwenden.
-Beispielwerte im Befehl ersetzen:
+- **Ohne Internet** funktionieren alle lokalen Varianten. Let’s Encrypt sowie das Einschalten von
+  Office und Virenscan brauchen Internet (einmaliger Download).
+- **`name.local`** funktioniert unter Windows 10/11, macOS, iOS/iPadOS und Linux (Avahi), aber nur
+  im selben Netzsegment, nicht über VPN oder Router hinweg.
+- **HTTPS ist immer aktiv**, weil die Anmeldung nur über sichere Verbindungen läuft. Ohne gekauftes
+  Zertifikat stellt das Ticketsystem eines über seine interne CA aus.
+- **Passkeys** brauchen einen Namen statt einer IP-Adresse und ein vertrauenswürdiges Zertifikat.
+- Details zu Reverse Proxy, Tunnel, Zertifikaten und Diagnose:
+  [docs/OPERATIONS.md](docs/OPERATIONS.md#https-und-domainwechsel).
 
-```bash
-bash -c 'set -euo pipefail; if ! command -v curl >/dev/null; then apt-get update && apt-get install -y curl ca-certificates; fi; f=$(mktemp); trap "rm -f \"$f\"" EXIT; curl -fsSL https://raw.githubusercontent.com/ubodigat/Ticket-System-web/main/install.sh -o "$f"; printf "%s  %s\n" "5f28fb543ce01bf06468963356af7495830ebfbf36011e35d71a7e02758a5096" "$f" | sha256sum -c -; INSTALL_MANIFEST_SHA256=afb678d0700f49e4ddc7ab770ccc18cc4b4cf1e18535789fc40508355c3f4275 bash "$f" --domain=support.example.com --acme-email=admin@example.com'
-```
-
-### Mit interner Domain (nur im eigenen Netz erreichbar)
-
-Ist die Domain nur im internen DNS eingetragen und von außen nicht erreichbar, kann kein öffentlich
-vertrauenswürdiges Zertifikat ausgestellt werden. Dann `--tls=internal` verwenden: Caddy stellt das
-Zertifikat über eine eigene, interne CA aus.
-
-Voraussetzung: Im internen DNS zeigt ein Eintrag (A/AAAA) für die gewünschte Domain auf die
-IP-Adresse des Servers. Die Beispieldomain im Befehl ersetzen:
-
-```bash
-bash -c 'set -euo pipefail; if ! command -v curl >/dev/null; then apt-get update && apt-get install -y curl ca-certificates; fi; f=$(mktemp); trap "rm -f \"$f\"" EXIT; curl -fsSL https://raw.githubusercontent.com/ubodigat/Ticket-System-web/main/install.sh -o "$f"; printf "%s  %s\n" "5f28fb543ce01bf06468963356af7495830ebfbf36011e35d71a7e02758a5096" "$f" | sha256sum -c -; INSTALL_MANIFEST_SHA256=afb678d0700f49e4ddc7ab770ccc18cc4b4cf1e18535789fc40508355c3f4275 bash "$f" --domain=support.example.com --tls=internal'
-```
-
-Der Installer installiert die benötigten Pakete und Docker, lädt den geprüften Projektstand,
-erstellt Konfiguration und Schlüssel, baut die App, richtet die Datenbank ein und startet den
-gesamten Stack. Danach die angezeigte Setup-Adresse öffnen und mit dem ausgegebenen Setup-Token
-das erste Superadmin-Konto erstellen.
-
-Der Installer exportiert das **öffentliche** CA-Zertifikat nach `ops/tls/caddy-root.crt`
-und zeigt dessen SHA-256-Fingerabdruck. Das Zertifikat über einen
-vertrauenswürdigen Weg auf die Endgeräte übertragen, den Fingerabdruck vergleichen und dort
-als vertrauenswürdige Stammzertifizierungsstelle importieren. Private CA-Schlüssel bleiben
-auf dem Server. Es wird nichts automatisch auf den Endgeräten installiert.
-
-Domain später einrichten oder ändern, auch zusammen mit der Office-Oberfläche: In den
-Systemeinstellungen unter **Domain & HTTPS** die gewünschte Domain, die Anbindung und die
-Erreichbarkeit angeben; daraus entsteht eine Schritt-für-Schritt-Anleitung (DNS, Proxy bzw.
-Tunnel, Ports, Zertifikat) mit dem passenden Befehl, der als root auf dem Server ausgeführt wird.
-
-### Hinter einem Reverse Proxy oder über einen Zero-Trust-Tunnel
-
-Statt das Zertifikat selbst zu holen, kann das Ticketsystem auch hinter einem vorhandenen
-Reverse Proxy (z. B. Nginx, Nginx Proxy Manager, Traefik, HAProxy) oder über einen
-Cloudflare-Zero-Trust-Tunnel betrieben werden. Die Optionen lassen sich bei der Erstinstallation
-an den geprüften Befehl oben anhängen oder später im Installationsverzeichnis ausführen:
-
-```bash
-cd /opt/ticket-system
-# Reverse Proxy mit der Adresse 192.0.2.10; er leitet https://support.example.com an http://<dieser Server>:8080 weiter
-bash install.sh --web-only --domain=support.example.com --web-mode=proxy --trusted-proxy=192.0.2.10 --http-port=8080
-# Zero-Trust-Tunnel; der Tunnel-Token wird verdeckt abgefragt
-bash install.sh --web-only --domain=support.example.com --web-mode=tunnel
-```
-
-- **Reverse Proxy:** Der Proxy beendet HTTPS und spricht per HTTP mit diesem Server. Caddy
-  nimmt dann nur noch Verbindungen von der mit `--trusted-proxy` angegebenen Adresse an (eine
-  IPv4-Adresse oder ein Netz von /16 bis /32; `local`, wenn der Proxy direkt auf dem Server läuft)
-  und trennt alle anderen. Nur diesem Proxy wird die Client-Adresse aus `X-Forwarded-For`
-  geglaubt. Der Proxy muss den Host-Header unverändert weitergeben, WebSockets erlauben und darf
-  Anfragen nicht zusätzlich in der Größe begrenzen.
-- **Zero-Trust-Tunnel:** Im Cloudflare-Dashboard unter *Zero Trust › Networks › Tunnels* einen
-  Tunnel anlegen, nur dessen Token kopieren und unter *Public Hostnames* die Domain (und ggf. die
-  Office-Subdomain) auf `HTTP` mit der URL `caddy:80` leiten. Der Installer startet `cloudflared`
-  abgesichert im Container. Der Server braucht keine eingehenden Ports; Caddy lauscht danach nur
-  noch lokal. Den Token nie in die Befehlszeile schreiben: Er wird verdeckt abgefragt oder mit
-  `--tunnel-token-file=/pfad/zur/datei` aus einer nur für root lesbaren Datei gelesen.
-
-Mit `--web-mode=direct --tls=…` geht es zurück zum direkten Betrieb.
-
-Die lokale Prüfung verwendet den eingestellten Hostnamen einschließlich SNI und prüft das
-Zertifikat, ohne `-k`. Client-DNS, externe Firewalls und der Vertrauensspeicher des Browsers
-müssen zusätzlich stimmen. [HTTPS-Diagnose und Grenzen](docs/OPERATIONS.md#https-und-domainwechsel).
-
-### Was enthalten ist
+## Was enthalten ist
 
 - Benutzerkontoanfragen, optionale Kontogültigkeit, Rollen und serverseitige Berechtigungsprüfung.
 - Ticket-Board und Listenansicht, Prioritäten, Fristen, Geschäftszeiten, Archiv und Störungen.
@@ -154,7 +94,7 @@ Betreiberentscheidungen stehen in [Datenschutz](docs/DATENSCHUTZ.md). Der Instal
 keine allgemeine DSGVO-Konformität her.
 
 <details>
-<summary>Office-Oberfläche aktivieren (nur lesen)</summary>
+<summary>Office-Ansicht (nur lesen)</summary>
 
 Die Office-Ansicht nutzt einen zusätzlichen ONLYOFFICE-Dienst: Tabellen mit Arbeitsblättern,
 Word-Dokumente und Präsentationen werden in dessen Office-Oberfläche geöffnet. Die Ansicht
@@ -163,33 +103,22 @@ besondere Office-Funktionen können weiterhin zu Abweichungen von Microsoft Offi
 Neue Office-Uploads sind für DOCX, XLSX, PPTX und ODT/ODS/ODP freigegeben; die zusätzlichen
 Formate müssen zur erkannten Dateistruktur passen. Makroformate bleiben gesperrt.
 
-Die Office-Oberfläche läuft aus Sicherheitsgründen unter einer **eigenen Subdomain**
-(Standard: `office.<deine-domain>`, abweichend mit `--office-domain=…`). So kann eine
-Schwachstelle im Office-Dienst nicht auf die Anmeldung im Ticketsystem zugreifen. Deshalb ist
-eine Domain nötig: öffentlich mit `--domain=… --acme-email=…` oder nur intern mit
-`--domain=… --tls=internal`. Für die Subdomain muss ein DNS-Eintrag (A/AAAA) auf denselben Server zeigen. Mit einer reinen IP-Adresse lässt sich die Office-Oberfläche
-nicht aktivieren; die PDF-Vorschau funktioniert weiterhin.
+Eingeschaltet wird sie im Setup oder unter **Systemeinstellungen › Domain & HTTPS**. Aus
+Sicherheitsgründen läuft sie unter einer **eigenen Herkunft**, damit eine Schwachstelle im
+Office-Dienst nicht an die Anmeldung im Ticketsystem kommt:
 
-Bei der Erstinstallation diesen verifizierten Befehl verwenden und `--domain=… --acme-email=…`
-hinter `--enable-office-viewer` ergänzen:
+- **Eigener Port** derselben Adresse (Standard, z. B. `https://helpdesk.local:8443`): funktioniert
+  mit IP-Adresse, eigenem DNS-Namen und `name.local`, ohne zweiten DNS-Eintrag und mit demselben
+  Zertifikat. Den Port gegebenenfalls in der Firewall freigeben.
+- **Eigene Subdomain** (z. B. `office.example.com`): für öffentliche Varianten möglich, hinter
+  Reverse Proxy oder Tunnel Pflicht. Dafür braucht es einen DNS-Eintrag bzw. eine Proxy- oder
+  Tunnel-Route.
 
-```bash
-bash -c 'set -euo pipefail; if ! command -v curl >/dev/null; then apt-get update && apt-get install -y curl ca-certificates; fi; f=$(mktemp); trap "rm -f \"$f\"" EXIT; curl -fsSL https://raw.githubusercontent.com/ubodigat/Ticket-System-web/main/install.sh -o "$f"; printf "%s  %s\n" "5f28fb543ce01bf06468963356af7495830ebfbf36011e35d71a7e02758a5096" "$f" | sha256sum -c -; INSTALL_MANIFEST_SHA256=afb678d0700f49e4ddc7ab770ccc18cc4b4cf1e18535789fc40508355c3f4275 bash "$f" --enable-office-viewer'
-```
-
-Bei einem bereits aktualisierten Checkout auf dem Server:
-
-```bash
-cd /opt/ticket-system
-bash install.sh --enable-office-viewer --domain=support.example.com --acme-email=it@example.com
-```
-
-Der Installer aktiviert das Compose-Profil `office-viewer`, erstellt ein dauerhaftes
-JWT-Geheimnis, legt die Caddy-Site für die Office-Subdomain an (`ops/docker/caddy-sites/office.caddy`)
-und startet den Dienst ohne öffentliche Zusatzports in einem eigenen Netz. Beim ersten Start
-braucht ONLYOFFICE einige Minuten. Bis er bereit ist, bleibt die PDF-Vorschau verfügbar.
-Mindestens etwa **7 GB RAM für den gesamten Stack** vorsehen, mit Virenscanner entsprechend
-mehr. Dateien über 15 MiB bleiben auf den Download beschränkt. Die Dokumentendienste halten
+Mit interner CA muss das CA-Zertifikat auf dem Arbeitsplatz eingerichtet sein, sonst kann der
+Browser die eingebettete Office-Ansicht nicht laden (die Seite zeigt dann einen Hinweis mit Link).
+Beim ersten Start braucht ONLYOFFICE einige Minuten; bis dahin bleibt die PDF-Vorschau verfügbar.
+Mindestens etwa **7 GB RAM für den gesamten Stack** vorsehen, mit Virenscanner entsprechend mehr.
+Dateien über 15 MiB bleiben auf den Download beschränkt. Die Dokumentendienste halten
 entschlüsselte Arbeitskopien im Container; Zugriff auf Docker/Server bleibt deshalb privilegiert.
 
 Technische Grundlage: [ONLYOFFICE Docker-Installation](https://helpcenter.onlyoffice.com/docs/installation/docs-community-install-docker.aspx)
@@ -286,6 +215,10 @@ Arbeitsspeicher, höchstens zwei gleichzeitig: Bei 1 GB mindestens 6 GB RAM einp
 2000 MB mindestens 8 GB. Die In-App-Datenbanksicherung (Systeminfo) ist auf 512 MB begrenzt;
 Installationen mit großen Anhängen zusätzlich auf Datenbankebene sichern (`mariadb-dump`).
 
+Die In-App-Sicherung ist mit einer Passphrase verschlüsselt (AES-256-GCM, Schlüssel per scrypt) und
+lässt sich in **jede** Installation einspielen – auch in eine neuere Version (mit Warnhinweis und
+Bestätigung). Details: [docs/OPERATIONS.md](docs/OPERATIONS.md#sicherung-in-der-oberfläche).
+
 Optionaler vollständiger 500-MiB-Test (isolierte Datenbank-Nachbildung, ca. 1–2 GB RAM):
 
 ```bash
@@ -361,7 +294,7 @@ Tickets ohne persönliche Zuweisung zurück an das Team. Bereits übertragene Ti
 
 ## Aktualisieren
 
-Vorher ein Backup erstellen. In einem bewusst geprüften lokalen Repository:
+Am einfachsten über die Oberfläche (siehe **Online-Updates** unten). Manuell, auf dem Server als root:
 
 ```bash
 cd /opt/ticket-system
@@ -370,10 +303,10 @@ bash ops/verify-and-pull.sh
 bash install.sh
 ```
 
-`verify-and-pull.sh` holt neue Commits und bricht ab, falls weder der neue Stand noch ein darauf
-zeigender Release-Tag mit einem bekannten Schlüssel signiert ist (Security-Audit R-14) -- bis ein öffentlicher
-Signaturschlüssel importiert ist (`gpg --import ...`), muss die Änderung dann bewusst manuell
-geprüft werden, statt ungeprüft übernommen zu werden.
+`verify-and-pull.sh` holt den neuen Stand, zeigt die Änderungen, prüft alle Dateien per SHA-256
+gegen `install-manifest.sha256` und übernimmt erst nach Bestätigung des angezeigten Commits
+(Fast-Forward). Ist für Online-Updates ein GPG-Schlüssel hinterlegt, muss der Stand zusätzlich damit
+signiert sein (Security-Audit R-14).
 
 Der Installer übernimmt bestehende Daten und Schlüssel, sichert die Datenbank, prüft das
 Laufzeit-Datenbankkonto und bringt die Datenbank auf das aktuelle Schema. Es gibt keine
@@ -382,10 +315,10 @@ legt nur Fehlendes an und erweitert Spalten verlustfrei – **vorhandene Daten w
 Würde eine Anpassung Daten kosten, bricht er ab, bevor etwas geändert wird. Der dauerhaft laufende
 App-Container besitzt absichtlich keine DDL-Zugangsdaten. Details: [docs/OPERATIONS.md](docs/OPERATIONS.md).
 
-**Online-Updates:** Standardmäßig deaktiviert. Der optionale Updater läuft als systemd-Dienst
-direkt auf dem Server; kein Container erhält Zugriff auf den Docker-Socket. Er übernimmt
-ausschließlich Stände, deren Commit oder Release-Tag mit einem vom Betreiber hinterlegten
-Schlüssel signiert ist. Ohne Schlüssel bleiben Updates gesperrt. Details unten.
+**Online-Updates:** Standardmäßig gesperrt. Jedes Update wird einzeln auf dem Server freigegeben
+und dann in der Oberfläche eingespielt; danach sperrt sich der Updater automatisch wieder. Er läuft
+als systemd-Dienst direkt auf dem Server, kein Container erhält Zugriff auf den Docker-Socket.
+Details unten.
 
 <details>
 <summary>Betrieb, Fehlersuche, optionale Dienste und Entwicklung</summary>
@@ -430,60 +363,64 @@ das tatsächliche bestehende Root-Passwort einmalig als `DB_ROOT_PASSWORD` in
 `ops/docker/.env` eingetragen werden. Der Installer kann ein verlorenes Passwort nicht
 rekonstruieren und bricht dann ab, ohne Daten oder Volumes zu löschen.
 
-### Online-Updater bewusst aktivieren
+### Online-Updates: Freigabe je Update
 
-Der Updater ist ein systemd-Dienst auf dem Host (`ops/host-updater`). Die App legt lediglich
-eng begrenzte Anfragen (Status, Update auf den angezeigten Commit, erneut ausrollen, Rollback) in
-`/var/lib/ticket-system-update/requests` ab; der Dienst prüft vor jedem Update die Signatur des
-Ziel-Commits bzw. eines darauf zeigenden Release-Tags (`v…` oder `release-…`). Kein Container
-hat Zugriff auf den Docker-Socket.
+Updates sind standardmäßig gesperrt. Ein Update läuft in drei Schritten:
 
-Ein Befehl richtet alles ein; danach läuft jedes Update über die Oberfläche
-(System › Info & Updates):
+1. **Freigeben** – per SSH als root auf dem Server (`/opt/ticket-system` ist das
+   Standard-Installationsverzeichnis; als normaler Benutzer `sudo` voranstellen):
+
+   ```bash
+   bash /opt/ticket-system/ops/online-updates.sh enable
+   ```
+
+   Beim ersten Mal richtet der Befehl den Update-Dienst ein. Er holt den neuen Stand, zeigt Version,
+   Änderungen und das Ergebnis der Prüfsummenkontrolle und fragt nach einer Bestätigung. Freigegeben
+   ist danach genau dieser Commit – für ein Update und höchstens 24 Stunden.
+2. **Einspielen** – in der Oberfläche unter Systemeinstellungen › Info & Updates auf
+   **Jetzt aktualisieren** klicken und mit Passwort (und 2FA-Code) bestätigen.
+3. **Automatisch gesperrt** – der Updater verbraucht die Freigabe beim Start. Danach ist er wieder
+   gesperrt, auch wenn das Update scheitert.
+
+Die Oberfläche zeigt neue Versionen mit „Was ist neu?“ und den Freigabe-Befehl bereits mit dem
+tatsächlichen Installationsverzeichnis.
+
+Schutzmaßnahmen:
+
+- Der Updater ist ein systemd-Dienst auf dem Host (`ops/host-updater`). Die App legt nur eng
+  begrenzte Anfragen in `/var/lib/ticket-system-update/requests` ab. Kein Container hat Zugriff auf
+  den Docker-Socket. Ohne Freigabe kann der Dienst nur den Stand melden.
+- Eingespielt wird nur der freigegebene Commit, nur von `origin/main` und nur als Fortsetzung des
+  installierten Stands (Fast-Forward).
+- Vor jedem Lauf prüft der Server alle Dateien des Ziel-Commits per SHA-256 gegen
+  `install-manifest.sha256`, einschließlich der Dateiliste. Eine geänderte oder zusätzliche Datei
+  bricht ab.
+- Vorher entsteht eine verschlüsselte Datensicherung. Schlägt ein Schritt fehl, wird automatisch die
+  bisherige Version wiederhergestellt.
+- Nur Superadmins können Updates starten, mit erneuter Bestätigung von Passwort und 2FA-Code. Jede
+  Aktion wird protokolliert.
+- Optional: `enable --key=/pfad/schluessel.asc` hinterlegt den GPG-Schlüssel des Herausgebers. Der
+  Befehl zeigt den Fingerabdruck zum Vergleich. Danach muss jede Version zusätzlich mit diesem
+  Schlüssel signiert sein (Commit oder Release-Tag `v…`/`release-…`). Bei einer Installation über
+  einen signierten Release-Tag ist dieser Schlüssel automatisch hinterlegt.
+
+Weitere Befehle (als root):
 
 ```bash
-cd /opt/ticket-system
-sudo bash ops/online-updates.sh enable
+bash /opt/ticket-system/ops/online-updates.sh status                   # Dienst, Freigabe, Signaturprüfung
+bash /opt/ticket-system/ops/online-updates.sh enable --commit=<HASH>   # ohne Rückfrage (Automatisierung)
+bash /opt/ticket-system/ops/online-updates.sh disable                  # Freigabe zurückziehen, Dienst entfernen
 ```
 
-Das Skript nimmt den Signaturschlüssel aus `ops/release-signing-key.asc` (oder
-`--key=/pfad/schluessel.asc`), verlangt genau einen Schlüssel, zeigt dessen Fingerabdruck und fragt
-nach einer Bestätigung. Ohne Terminal (Automatisierung) den unabhängig veröffentlichten
-Fingerabdruck mitgeben: `sudo bash ops/online-updates.sh enable --fingerprint=<40 Hex-Zeichen>`.
-Der Schlüssel landet in `/etc/ticket-system-updater/keys` (nur für root lesbar), der Host-Dienst
-wird als systemd-Unit eingerichtet. Solange Online-Updates aktiv sind, zeigt die Oberfläche einen
-Warnhinweis. `sudo bash ops/online-updates.sh status` zeigt den Zustand.
+`disable` entfernt Dienst, Konfiguration und hinterlegte Schlüssel. Daten und Einstellungen bleiben
+erhalten. Ein Lauf von `install.sh` behält den Zustand bei (`ONLINE_UPDATES` in `ops/docker/.env`).
+Rollbacks mit Schemaänderungen sind gesperrt und erfordern eine Wiederherstellung mit passendem
+Datenbank-Backup.
 
-Unsignierte Stände und unbekannte Signaturen werden abgelehnt. Rollbacks mit Schemaänderungen sind
-gesperrt und erfordern eine Wiederherstellung mit passendem Datenbank-Backup. Commits, die direkt
-auf GitHub entstehen (Copilot Autofix, Merge-Button), sind mit GitHubs eigenem Schlüssel signiert
-und werden abgelehnt, solange kein signierter Release-Tag darauf zeigt.
+### Installer-Optionen
 
-**Releases signieren (Maintainer):** entweder jeden Commit signieren
-(`git config commit.gpgsign true`) oder Releases als signierten Tag veröffentlichen
-(`git tag -s v1.2.3 -m "Release 1.2.3" && git push origin v1.2.3`). Den Fingerprint des
-Signaturschlüssels an einer zweiten, unabhängigen Stelle veröffentlichen.
-
-### Online-Updater wieder deaktivieren
-
-Entfernt den systemd-Dienst, seine Konfiguration und die hinterlegten Schlüssel und setzt
-`UPDATE_ALLOW_MAIN_DEPLOY=false`. Daten und Einstellungen bleiben erhalten:
-
-```bash
-cd /opt/ticket-system
-sudo bash ops/online-updates.sh disable
-```
-
-Ein Lauf von `install.sh` behält den jeweiligen Zustand bei.
-
-### Weitere Optionen
-
-- `--enable-updates` / `--disable-updates`: wie `ops/online-updates.sh`, aber als Teil eines vollständigen Installer-Laufs (Schlüssel vorher hinterlegen).
-- `--enable-office-viewer` und optional `--office-domain=office.example.com`: Office-Oberfläche unter eigener Subdomain, siehe oben.
-- `--enable-antivirus`: ClamAV aktivieren; ohne funktionierenden Scanner schlagen Uploads bei aktivierter Prüfung fehl.
-- `--dev`: lokale Testkonfiguration, nicht für öffentliche Produktionsinstallationen.
-- `--domain=... --acme-email=...`: öffentlich vertrauenswürdiges HTTPS über ACME.
-- `--no-assume-yes`: Paketinstallationen nicht automatisch bestätigen.
+Für den normalen Betrieb nicht nötig – alles Übrige wird im Setup bzw. in den Systemeinstellungen
+eingestellt. Für Automatisierung und Sonderfälle: [docs/OPERATIONS.md](docs/OPERATIONS.md#installer-optionen-automatisierung).
 
 ### Backups und Mailzustellung
 

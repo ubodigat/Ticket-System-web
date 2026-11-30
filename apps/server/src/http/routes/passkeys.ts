@@ -344,7 +344,12 @@ export function registerPasskeyRoutes(app: FastifyInstance, deps: MfaRouteDeps,
     try { const { uid } = requireSession(req); return { keys: await app.db.selectFrom('user_passkeys').select(['id', 'label', 'created_at']).where('user_id', '=', uid).execute() }; }
     catch (error) { return fail(reply, error); }
   });
-  const recoveryHash = (uid: string, code: string) => createHmac('sha256', deps.env.COOKIE_SECRET).update(`mfa-recovery:${uid}:${code.replace(/[^a-f0-9]/gi, '').toLowerCase()}`).digest('hex');
+  // Wiederherstellungscodes haben 128 Bit Zufall -- ein ungeschluesselter SHA-256 genuegt und bleibt nach
+  // dem Einspielen einer Sicherung in eine ANDERE Installation gueltig. Codes, die vor 2026.11.30 erzeugt
+  // wurden, sind mit COOKIE_SECRET verknuepft und werden weiter angenommen (nur in ihrer Installation).
+  const normalizeRecovery = (code: string) => code.replace(/[^a-f0-9]/gi, '').toLowerCase();
+  const recoveryHash = (uid: string, code: string) => createHash('sha256').update(`mfa-recovery-v2:${uid}:${normalizeRecovery(code)}`).digest('hex');
+  const legacyRecoveryHash = (uid: string, code: string) => createHmac('sha256', deps.env.COOKIE_SECRET).update(`mfa-recovery:${uid}:${normalizeRecovery(code)}`).digest('hex');
   app.post('/api/v2/mfa/recovery/generate', limits, async (req, reply) => {
     try {
       const session = requireSession(req); const { user, flow, state } = await flowFor(req.body);
@@ -367,7 +372,7 @@ export function registerPasskeyRoutes(app: FastifyInstance, deps: MfaRouteDeps,
       if (await isSourceLocked(app.db, user.id, req.ip)) return reply.code(429).send({ error: 'too_many_attempts' });
       if (await secondFactorBlocked(reply, user.id)) return reply;
       const valid = await withLiveFlow(flow, state, async trx => {
-        const consumed = await trx.deleteFrom('mfa_recovery_codes').where('user_id', '=', user.id).where('code_hash', '=', recoveryHash(user.id, code)).executeTakeFirst();
+        const consumed = await trx.deleteFrom('mfa_recovery_codes').where('user_id', '=', user.id).where('code_hash', 'in', [recoveryHash(user.id, code), legacyRecoveryHash(user.id, code)]).executeTakeFirst();
         if (Number(consumed.numDeletedRows) !== 1) return false;
         await trx.updateTable('users').set({ totp_enabled: false, totp_secret_enc: null, totp_pending_secret_enc: null, totp_last_step: null }).where('id', '=', user.id).execute();
         await trx.deleteFrom('user_passkeys').where('user_id', '=', user.id).execute();

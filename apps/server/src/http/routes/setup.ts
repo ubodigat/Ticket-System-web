@@ -17,6 +17,7 @@ import { fieldCipher, computeBlindIndex } from '../../crypto/fieldCrypto.js';
 import { SETUP_HTML, SETUP_CSS, SETUP_JS } from '../assets/setupPage.js';
 import { ADMIN_CODE_TTL_MS, enrollCodeHash, generateAdminEnrollCode } from '../../domain/mfaEnrollment.js';
 import { SETUP_MFA_POLICY } from '../../domain/securityPolicy.js';
+import { createWebBridge, normalizeCustomCertificate, submitWebAccessChange, webAccessSchema, webAccessStatus } from '../../domain/webAccess.js';
 
 // Setup-Wizard gemäß docs/ARCHITECTURE.md: erscheint einmalig nach der Installation, fragt
 // Unternehmenseinstellungen + ersten (superadmin-)Benutzer ab. Danach ist die Seite gesperrt
@@ -37,8 +38,21 @@ const setupRequestSchema = z.object({
   // Verhindert, dass eine fremde Person zwischen Installation und erstem Aufruf durch den
   // Betreiber das erste (Superadmin-)Konto anlegt (Security-Audit B4) -- install.sh gibt den
   // Token einmalig in der Konsole aus.
-  setupToken: z.string().max(256).optional()
+  setupToken: z.string().max(256).optional(),
+  // Erreichbarkeit, Ports, Office und Virenscan aus dem Setup-Assistenten (optional). Wird nach dem
+  // Anlegen des Kontos an den Host-Dienst ops/host-web uebergeben, berechtigt durch das Setup-Token.
+  webAccess: webAccessSchema.optional()
 });
+
+// Konstanter Vergleich des Setup-Tokens (kein Zeit-Orakel).
+function setupTokenMatches(env: Env, provided: string | undefined): boolean {
+  if (!env.SETUP_TOKEN) return env.NODE_ENV === 'development';
+  const expected = Buffer.from(env.SETUP_TOKEN);
+  const given = Buffer.from(provided ?? '');
+  return given.length === expected.length && timingSafeEqual(given, expected);
+}
+// Status der Umstellung aus dem Setup nur kurz nach der Einrichtung (danach: Systemeinstellungen).
+const SETUP_WEB_STATUS_WINDOW_MS = 24 * 60 * 60 * 1000;
 
 export interface SetupRouteDeps {
   env: Env;
@@ -46,6 +60,19 @@ export interface SetupRouteDeps {
 }
 
 export function registerSetupRoutes(app: FastifyInstance, deps: SetupRouteDeps): void {
+  const webBridge = createWebBridge(deps.env.WEB_BRIDGE_DIR);
+
+  // Aktuelle Erreichbarkeit (Adressen des Servers, Ports, .local verfuegbar) und Fortschritt einer
+  // Umstellung -- fuer den Setup-Assistenten, nur mit Setup-Token (Kopfzeile x-setup-token).
+  app.get('/api/v1/setup/web-access-status', { config: { rateLimit: { max: 120, timeWindow: '1 minute' } } }, async (req, reply) => {
+    const token = typeof req.headers['x-setup-token'] === 'string' ? req.headers['x-setup-token'] : undefined;
+    if (!setupTokenMatches(deps.env, token)) return reply.code(403).send({ error: 'invalid_setup_token' });
+    const row = await app.db.selectFrom('app_settings').select('setup_completed_at').where('id', '=', 1).executeTakeFirst();
+    if (row?.setup_completed_at && Date.now() - new Date(row.setup_completed_at).getTime() > SETUP_WEB_STATUS_WINDOW_MS) {
+      return reply.code(409).send({ error: 'setup_completed' });
+    }
+    return reply.header('cache-control', 'no-store').send(await webAccessStatus(webBridge, !!deps.env.WEB_BRIDGE_DIR));
+  });
   app.get('/setup', async (_req, reply) => {
     return reply.type('text/html; charset=utf-8').send(SETUP_HTML);
   });
@@ -108,6 +135,13 @@ export function registerSetupRoutes(app: FastifyInstance, deps: SetupRouteDeps):
           status: 403,
           detail: 'Das Setup-Token ist falsch oder fehlt. Es steht in der Konsolenausgabe von install.sh bzw. in ops/docker/.env.'
         });
+      }
+    }
+    // Eigenes Zertifikat vor dem Anlegen des Kontos pruefen, damit ein Fehler nichts halb einrichtet.
+    if (input.webAccess?.variant === 'dns-custom') {
+      const checked = normalizeCustomCertificate(input.webAccess.certificate ?? '', input.webAccess.privateKey ?? '', input.webAccess.domain ?? '');
+      if ('error' in checked) {
+        return reply.code(400).send({ type: 'about:blank', title: 'Ungültiges Zertifikat', status: 400, detail: checked.error, error: checked.error });
       }
     }
 
@@ -206,7 +240,18 @@ export function registerSetupRoutes(app: FastifyInstance, deps: SetupRouteDeps):
         });
       }
 
-      return reply.code(201).send({ success: true, mfaEnrollCode });
+      // Erreichbarkeit umstellen (berechtigt durch das eben gepruefte Setup-Token). Ein Fehler hier
+      // macht die Einrichtung nicht rueckgaengig; die Oberflaeche zeigt ihn an.
+      let webAccess: { url: string; confirmUrl: string } | { error: string } | undefined;
+      if (input.webAccess) {
+        try {
+          webAccess = await submitWebAccessChange(webBridge, input.webAccess);
+        } catch (error) {
+          const message = (error as { message?: unknown })?.message;
+          webAccess = { error: typeof message === 'string' && /^[a-z_]{1,40}$/.test(message) ? message : 'web_change_failed' };
+        }
+      }
+      return reply.code(201).send({ success: true, mfaEnrollCode, ...(webAccess ? { webAccess } : {}) });
     } catch (err) {
       app.log.error({ err }, 'Einrichtung fehlgeschlagen');
       return reply.code(500).send({

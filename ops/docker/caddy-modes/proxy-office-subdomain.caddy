@@ -1,5 +1,6 @@
 # Office-Subdomain in der Betriebsart "proxy" (gleiche Regeln wie caddy-modes/proxy.caddy).
-http://{$OFFICE_DOMAIN} {
+{$OFFICE_DOMAIN} {
+	tls internal
 	@outside not remote_ip {$UPSTREAM_PROXY_CIDR:127.0.0.1/32} 127.0.0.1/32
 	abort @outside
 	import office_routes

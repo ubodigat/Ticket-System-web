@@ -1,9 +1,12 @@
-# Betriebsart "proxy": Ein vorgeschalteter Reverse Proxy bzw. der Zero-Trust-Tunnel beendet HTTPS und
-# leitet per HTTP hierher weiter. Angenommen werden nur Verbindungen von genau diesem Dienst
-# (UPSTREAM_PROXY_CIDR) -- alle anderen werden ohne Antwort getrennt, damit niemand den Proxy umgehen
-# und unverschlüsselt mit dem Ticketsystem sprechen kann. 127.0.0.1 ist nur innerhalb des
-# Caddy-Containers erreichbar (Prüfung durch install.sh).
-http://{$PUBLIC_DOMAIN} {
+# Betriebsart "proxy": Ein vorgeschalteter Reverse Proxy bzw. der Zero-Trust-Tunnel nimmt die
+# Verbindungen der Browser an und leitet sie per HTTPS hierher weiter -- auch dieser Abschnitt ist
+# verschluesselt (nur HTTPS, kein HTTP). Das Zertifikat stammt von der internen CA des Ticketsystems;
+# Proxy bzw. Tunnel pruefen es gegen diese CA (/ticket-system-ca.crt) und den Namen PUBLIC_DOMAIN.
+# Angenommen werden nur Verbindungen von genau diesem Dienst (UPSTREAM_PROXY_CIDR) -- alle anderen
+# werden ohne Antwort getrennt, damit niemand den Proxy umgehen kann. 127.0.0.1 ist nur innerhalb
+# des Caddy-Containers erreichbar (Pruefung durch install.sh).
+{$PUBLIC_DOMAIN} {
+	tls internal
 	@outside not remote_ip {$UPSTREAM_PROXY_CIDR:127.0.0.1/32} 127.0.0.1/32
 	abort @outside
 	import app_routes

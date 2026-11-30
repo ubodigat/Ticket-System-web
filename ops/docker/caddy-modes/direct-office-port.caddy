@@ -1,0 +1,10 @@
+# Office in der Betriebsart "direct" ueber einen EIGENEN PORT derselben Adresse (Security-Audit R-24:
+# eigene Herkunft wie eine Subdomain, aber ohne zweiten DNS-Eintrag und mit demselben Zertifikat bzw.
+# derselben internen CA). Der Container lauscht auf 8443; nach aussen gilt OFFICE_PORT (docker-compose.yml).
+{$PUBLIC_DOMAIN}:8443 {
+	tls {$TLS_POLICY:internal}
+	import office_routes
+	reverse_proxy documentserver:80 {
+		header_up X-Forwarded-Proto https
+	}
+}

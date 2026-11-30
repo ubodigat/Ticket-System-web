@@ -107,7 +107,7 @@ bash -n "$root/ops/host-updater/ticket-system-updater.sh"
 bridge="$fixture/bridge"
 mkdir -p "$bridge/requests" "$bridge/state" "$fixture/updrepo" "$fixture/keys"
 git -C "$fixture/updrepo" init -q
-printf 'REPO_DIR=%q\nBRIDGE_DIR=%q\nALLOW_MAIN_DEPLOY=false\nKEY_DIR=%q\n' "$fixture/updrepo" "$bridge" "$fixture/keys" > "$fixture/updater.conf"
+printf 'REPO_DIR=%q\nBRIDGE_DIR=%q\nKEY_DIR=%q\nARM_FILE=%q\n' "$fixture/updrepo" "$bridge" "$fixture/keys" "$fixture/armed" > "$fixture/updater.conf"
 run_nonce=0123456789abcdef0123456789abcdef
 status_nonce=fedcba9876543210fedcba9876543210
 printf 'run %s %s\n' "$run_nonce" aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa > "$bridge/requests/1-a.req"
@@ -124,9 +124,9 @@ ln -s "$fixture/outside2" "$bridge/requests/8-h/link"
 if [[ "$(uname -s)" == Linux && ! -L "$bridge/requests/4-d.req" ]]; then echo 'Symlink fixture was not created' >&2; exit 1; fi
 TICKET_SYSTEM_UPDATER_CONF="$fixture/updater.conf" bash "$root/ops/host-updater/ticket-system-updater.sh" dispatch
 grep -q "^nonce=$run_nonce$" "$bridge/state/accepted.env"
-grep -q '^result=update_runner_disabled$' "$bridge/state/accepted.env"
+grep -q '^result=update_not_armed$' "$bridge/state/accepted.env"
 grep -q "^nonce=$status_nonce$" "$bridge/state/status.env"
-grep -q '^enabled=0$' "$bridge/state/status.env"
+grep -q '^armed=0$' "$bridge/state/status.env"
 [[ -z "$(ls -A "$bridge/requests")" ]] || { echo "Updater left request entries behind: $(ls -A "$bridge/requests")" >&2; exit 1; }
 grep -q '^keep me$' "$fixture/outside"
 grep -q '^keep me too$' "$fixture/outside2"

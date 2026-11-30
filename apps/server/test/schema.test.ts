@@ -46,8 +46,8 @@ describe('Datenbankschema ohne Migrationen', () => {
 
 describe('Wiederherstellung aelterer Sicherungen nach einem Update', () => {
   const live = new Map([
-    ['users', { name: 'users', columns: ['id', 'name_enc', 'profile_enc'], primaryKey: ['id'], required: ['id', 'name_enc'] }],
-    ['tickets', { name: 'tickets', columns: ['id', 'title'], primaryKey: ['id'], required: ['id', 'title'] }]
+    ['users', { name: 'users', columns: ['id', 'name_enc', 'profile_enc'], primaryKey: ['id'], required: ['id', 'name_enc'], types: {} }],
+    ['tickets', { name: 'tickets', columns: ['id', 'title'], primaryKey: ['id'], required: ['id', 'title'], types: {} }]
   ]);
 
   it('nimmt eine Sicherung ohne spaeter hinzugekommene Spalten/Tabellen an', () => {

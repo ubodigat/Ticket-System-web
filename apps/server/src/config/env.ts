@@ -8,6 +8,14 @@ Contributors: see CONTRIBUTORS.md and CHANGES.md.
 */
 import { z } from 'zod';
 
+// Absoluter Pfad aus einfachen Segmenten (keine Leerzeichen, kein "..", hoechstens 200 Zeichen);
+// alles andere -- auch "/" -- ergibt undefined, dann zeigt die Oberflaeche das Standardverzeichnis.
+export function hostInstallDir(value: unknown): string | undefined {
+  if (typeof value !== 'string' || value.length > 200 || !/^(?:\/[A-Za-z0-9._-]+)+\/?$/.test(value)) return undefined;
+  const path = value.replace(/\/$/, '');
+  return path.split('/').some(segment => segment === '.' || segment === '..') ? undefined : path;
+}
+
 // Alle Secrets kommen ausschließlich aus Umgebungsvariablen (vom install.sh-Skript generiert
 // und in die Container-Umgebung injiziert). Es gibt bewusst keine Default-Werte für Secrets --
 // ein fehlender Wert muss den Start verhindern, nicht stillschweigend einen unsicheren Default liefern.
@@ -56,12 +64,17 @@ const envSchema = z.object({
   TLS_MODE: z.preprocess(value => value === 'internal' || value === 'acme' ? value : undefined, z.enum(['internal', 'acme']).optional()),
   // Nur Anzeige: Betriebsart der Webseite (install.sh --web-mode); unbekannte Werte werden ignoriert.
   WEB_MODE: z.preprocess(value => value === 'direct' || value === 'proxy' || value === 'tunnel' ? value : undefined, z.enum(['direct', 'proxy', 'tunnel']).optional()),
+  // Nur Anzeige: Installationsverzeichnis auf dem Server (install.sh), damit die Oberflaeche
+  // Befehle mit absolutem Pfad zeigt. Nur einfache absolute Pfade, sonst wird der Wert ignoriert.
+  HOST_INSTALL_DIR: z.preprocess(hostInstallDir, z.string().optional()),
   WEBAUTHN_ORIGIN: z.preprocess(value => value === '' ? undefined : value, z.string().url().optional()),
   ONLYOFFICE_ENABLED: z.enum(['true', 'false']).default('false').transform(value => value === 'true'),
   ONLYOFFICE_JWT_SECRET: z.preprocess(value => value === '' ? undefined : value, z.string().min(32).optional()),
   // Security-Audit N-3: Austauschverzeichnis zum Host-Updater (ops/host-updater) statt eines
   // Updater-Containers mit Docker-Socket. Leer = In-App-Updates nicht eingerichtet.
   UPDATE_BRIDGE_DIR: z.preprocess(value => value === '' ? undefined : value, z.string().startsWith('/').optional()),
+  // Erreichbarkeit aus Setup und Systemeinstellungen (Host-Dienst ops/host-web).
+  WEB_BRIDGE_DIR: z.preprocess(value => value === '' ? undefined : value, z.string().startsWith('/').optional()),
   // Security-Audit R-24: ONLYOFFICE laeuft unter einer eigenen Subdomain (eigene Herkunft).
   ONLYOFFICE_PUBLIC_URL: z.preprocess(value => value === '' ? undefined : value, z.string().url().refine(value => value.startsWith('https://'), 'https_required').optional()),
   SETUP_TOKEN: z.preprocess(value => value === '' ? undefined : value, z.string().min(16).optional()),

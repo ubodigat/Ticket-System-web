@@ -1,0 +1,31 @@
+/* Erreichbarkeit waehlen (js/web-access-form.js): Setup-Assistent und Systemeinstellungen > Domain & HTTPS.
+   Nutzt die Farben der jeweiligen Seite (style.css bzw. Setup-Seite) mit Rueckfallwerten. */
+.wa-form { display: grid; gap: 12px; }
+.wa-form [hidden] { display: none !important; }
+.wa-title { font-weight: 600; margin-top: 6px; }
+.wa-group-label { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--text-sec, var(--muted, #9ca3af)); margin-top: 4px; }
+.wa-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }
+.wa-card {
+    display: flex; gap: 10px; align-items: flex-start; padding: 12px; cursor: pointer;
+    border: 1px solid var(--border, #2a2e3a); border-radius: var(--radius-md, 10px); background: var(--card-bg, rgba(255,255,255,.04));
+}
+.wa-card:hover { border-color: var(--hover-border, rgba(99,102,241,.35)); }
+.wa-card:has(input:checked) { border-color: var(--sel-border, rgba(99,102,241,.6)); background: var(--sel-bg, rgba(99,102,241,.14)); }
+.wa-card.is-disabled { opacity: .55; cursor: not-allowed; }
+.wa-card input { width: auto; margin-top: 3px; flex: none; }
+.wa-card-text { display: grid; gap: 4px; font-size: 13px; }
+.wa-card-text span, .wa-card-text em { color: var(--text-sec, var(--muted, #9ca3af)); }
+.wa-sub { display: grid; gap: 6px; padding: 10px 12px; border-left: 3px solid var(--sel-border, rgba(99,102,241,.6)); }
+.wa-option { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; cursor: pointer; margin: 0; }
+.wa-option input { width: auto; margin-top: 3px; flex: none; }
+.wa-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px 14px; }
+.wa-field { display: grid; gap: 4px; }
+.wa-field label { font-size: 13px; margin: 0; }
+.wa-field input, .wa-field select { width: 100%; }
+.wa-hint { font-size: 12px; color: var(--text-sec, var(--muted, #9ca3af)); }
+.wa-suffix { display: flex; align-items: center; gap: 6px; }
+.wa-suffix input { flex: 1 1 auto; min-width: 0; }
+.wa-next { border: 1px solid var(--border, #2a2e3a); border-radius: var(--radius-md, 10px); padding: 10px 14px; font-size: 13px; }
+.wa-next ul { margin: 6px 0 0; padding-left: 18px; display: grid; gap: 6px; }
+.wa-code { overflow-x: auto; max-width: 100%; padding: 10px; border-radius: 8px; background: rgba(0,0,0,.25); font-size: 12px; }
+.wa-errors { color: var(--danger, var(--error, #ef4444)); font-size: 13px; display: grid; gap: 4px; }

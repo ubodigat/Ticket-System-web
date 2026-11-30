@@ -35,9 +35,10 @@ Für eine lokale Entwicklungsumgebung ohne öffentliches TLS: `./install.sh --de
 
 ## Update
 
-Über die Oberfläche: Systemeinstellungen › Info & Updates › **Jetzt aktualisieren** (Sicherung,
-Signaturprüfung, Build, Schema-Abgleich, Neustart, automatisches Zurücksetzen bei Fehlern).
-Manuell:
+Über die Oberfläche: zuerst auf dem Server als root freigeben
+(`bash /opt/ticket-system/ops/online-updates.sh enable`), dann Systemeinstellungen › Info & Updates ›
+**Jetzt aktualisieren** (Prüfsummen, Sicherung, Build, Schema-Abgleich, Neustart, automatisches
+Zurücksetzen bei Fehlern; danach automatisch wieder gesperrt). Manuell:
 
 ```bash
 bash ops/docker/backup.sh

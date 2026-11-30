@@ -60,8 +60,11 @@ jobs:
       - name: Signed release regressions (release tags, foreign keys, release assets)
         run: bash ops/tests/release-signature.sh
 
-      - name: Online updates toggle (one command on/off, fingerprint check)
+      - name: Online updates (approval per update, checksums, optional signature)
         run: bash ops/tests/online-updates.sh
+
+      - name: Reachability service (setup and Domain & HTTPS, confirm or automatic revert)
+        run: bash ops/tests/host-web.sh
 
       - name: Backup and restore regressions (asymmetric backups, recovery kit)
         run: bash ops/tests/backup-roundtrip.sh
@@ -84,6 +87,17 @@ jobs:
 
       - name: MariaDB schema sync, upgrade, key rotation and time zone integration
         run: node ops/tests/mariadb-security.mjs
+        env:
+          NODE_ENV: test
+          DB_HOST: 127.0.0.1
+          DB_NAME: ticketsystem_security_ci
+          DB_USER: ticketapp
+          DB_PASSWORD: ci-password-with-equals==
+          COOKIE_SECRET: ci-cookie-secret-32-characters-minimum
+          INSTALLATION_ID: 33333333-3333-4333-8333-333333333333
+
+      - name: Backup restore into another installation and version (MariaDB)
+        run: node ops/tests/mariadb-backup-portability.mjs
         env:
           NODE_ENV: test
           DB_HOST: 127.0.0.1

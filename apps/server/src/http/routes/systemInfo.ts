@@ -87,7 +87,7 @@ export function registerSystemInfoRoutes(app: FastifyInstance, deps: UsersRouteD
           reencryptPending: reencryptOpen === true },
         installation: { installationId: deps.env.INSTALLATION_ID, environment: deps.env.NODE_ENV,
           publicUrl: deps.env.PUBLIC_BASE_URL ?? null, setupCompletedAt: settings?.setup_completed_at ?? null,
-          tlsMode: deps.env.TLS_MODE ?? null, webMode: deps.env.WEB_MODE ?? null,
+          tlsMode: deps.env.TLS_MODE ?? null, webMode: deps.env.WEB_MODE ?? null, installDir: deps.env.HOST_INSTALL_DIR ?? null,
           officeUrl: deps.env.ONLYOFFICE_ENABLED ? deps.env.ONLYOFFICE_PUBLIC_URL ?? null : null },
         integrations: {
           smtp: !!smtp, ldap: !!ldap, outlook: !!outlook, passkeys: !!deps.env.WEBAUTHN_ORIGIN, antivirus: !!deps.env.CLAMAV_HOST,
