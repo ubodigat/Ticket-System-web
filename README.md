@@ -11,7 +11,7 @@ installiert der Befehl selbst. Empfohlen: mindestens 3 GB RAM, für den optional
 zusätzlich 1–2 GB, für die optionale Office-Ansicht zusätzlich 4 GB.
 
 ```bash
-bash -c 'set -euo pipefail; if ! command -v curl >/dev/null; then apt-get update && apt-get install -y curl ca-certificates; fi; f=$(mktemp); trap "rm -f \"$f\"" EXIT; curl -fsSL https://raw.githubusercontent.com/ubodigat/Ticket-System-web/main/install.sh -o "$f"; printf "%s  %s\n" "133c2b55df7c8bef72519a2f028929fd42b2b302bfc0185e9ed9a909f789cd6b" "$f" | sha256sum -c -; INSTALL_MANIFEST_SHA256=9b6f69ca9b426de32ce00398dbf84bd14872ba85865bc8e1334f8c24cf1824d8 bash "$f"'
+bash -c 'set -euo pipefail; if ! command -v curl >/dev/null; then apt-get update && apt-get install -y curl ca-certificates; fi; f=$(mktemp); trap "rm -f \"$f\"" EXIT; curl -fsSL https://raw.githubusercontent.com/ubodigat/Ticket-System-web/main/install.sh -o "$f"; printf "%s  %s\n" "133c2b55df7c8bef72519a2f028929fd42b2b302bfc0185e9ed9a909f789cd6b" "$f" | sha256sum -c -; INSTALL_MANIFEST_SHA256=b1f72927d46f9f941339eb136b1b0385adbc91a3ce4048ef501719f9c3966dbf bash "$f"'
 ```
 
 Der Befehl prüft das Installationsskript **vor der Ausführung** und danach alle Dateien des

@@ -14,11 +14,13 @@ vi.mock('../src/domain/totp.js', () => ({ verifyAndConsumeTotp: async (_db: unkn
 const FAST = { N: 2 ** 14, r: 8, p: 1 };
 const PASS = 'a very long backup passphrase';
 const meta = { installationId: 'install-a', schemaFingerprint: 'fp-1', appRelease: '2026.11.30' };
+// Lang genug, dass er nicht zufaellig im Chiffretext vorkommt (zwei Bytes wie "IT" tun das regelmaessig).
+const PLAINTEXT_MARKER = 'plaintext-marker-6f1c9a2e4b7d3058aa';
 
 async function sampleBackup(passphrase = PASS, header = meta) {
   const writer = await createBackupWriter(passphrase, header, FAST);
   await writer.write({ kind: 'meta', tables: [{ name: 'groups', columns: ['id', 'name', 'blob', 'created_at'] }] });
-  await writer.write({ t: 'groups', r: ['g1', 'IT', Buffer.from([1, 2, 3]), new Date('2026-10-31T10:00:00Z')].map(encodeValue) });
+  await writer.write({ t: 'groups', r: ['g1', PLAINTEXT_MARKER, Buffer.from([1, 2, 3]), new Date('2026-10-31T10:00:00Z')].map(encodeValue) });
   const sealed = await writer.finish();
   const file = Buffer.concat(sealed.chunks);
   expect(sealed.size).toBe(file.length);
@@ -32,7 +34,7 @@ describe('backup file format', () => {
     expect(readBackupHeader(file).header).toMatchObject({ format: 2, installationId: 'install-a', schemaFingerprint: 'fp-1', appRelease: '2026.11.30' });
     // Der Ersteller steht ab Format 2 nur noch verschluesselt im Inhalt.
     expect(readBackupHeader(file).header.createdBy).toBeUndefined();
-    expect(file.includes(Buffer.from('IT'))).toBe(false);
+    expect(file.includes(Buffer.from(PLAINTEXT_MARKER))).toBe(false);
     const opened = await openBackup(file, PASS);
     // Jeder Durchlauf entschluesselt erneut (Pruefen, dann Schreiben).
     for (let pass = 0; pass < 2; pass++) {
@@ -43,6 +45,7 @@ describe('backup file format', () => {
     const lines = [];
     for await (const line of opened.lines()) lines.push(line);
     const row = (lines[1] as { r: unknown[] }).r.map(decodeValue);
+    expect(row[1]).toBe(PLAINTEXT_MARKER);
     expect(row[2]).toEqual(Buffer.from([1, 2, 3]));
     expect((row[3] as Date).toISOString()).toBe('2026-10-31T10:00:00.000Z');
   });
