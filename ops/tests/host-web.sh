@@ -8,7 +8,9 @@ case "$fixture" in */ticket-host-web.*) ;; *) exit 1;; esac
 trap 'rm -rf -- "$fixture"' EXIT
 repo="$fixture/repo"; bridge="$fixture/bridge"; bin="$fixture/bin"
 mkdir -p "$repo/ops/docker" "$repo/ops/host-web" "$bridge/requests" "$bridge/state" "$bin"
-cp "$root/ops/host-web/ticket-system-web.sh" "$repo/ops/host-web/"
+# Wie install.sh (install -m 0755): das Git-Dateirecht darf keine Rolle spielen, der Dienst startet sich per
+# systemd-run selbst.
+install -m 0755 "$root/ops/host-web/ticket-system-web.sh" "$repo/ops/host-web/ticket-system-web.sh"
 agent="$repo/ops/host-web/ticket-system-web.sh"
 cat > "$repo/ops/docker/.env" <<'ENV'
 DB_PASSWORD=keep-this-secret
