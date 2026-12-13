@@ -1,7 +1,7 @@
 import Fastify from 'fastify';
 import { APP_RELEASE } from '../src/version.js';
 import { createHash, randomFillSync } from 'node:crypto';
-import { readdirSync } from 'node:fs';
+import { existsSync, readdirSync } from 'node:fs';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -204,6 +204,21 @@ describe('backup routes', () => {
     const response = await app.inject({ method: 'PUT', url: '/api/v2/system/backup/upload', headers: { 'content-type': 'application/octet-stream' }, payload: Buffer.from('<html>no backup</html>') });
     expect(response.statusCode).toBe(400);
     expect(response.json().error).toBe('backup_invalid_file');
+    await app.close();
+  });
+
+  it('never takes a file path from the request', async () => {
+    const { app } = backupApp('superadmin', true);
+    const victim = join(dir, 'victim.tsbackup');
+    await writeFile(victim, await sampleBackup());
+    for (const payload of [{ path: victim }, { path: victim, size: 1 }]) {
+      const response = await app.inject({ method: 'PUT', url: '/api/v2/system/backup/upload', payload });
+      expect(response.statusCode).toBe(400);
+      expect(response.json().error).toBe('backup_invalid_file');
+    }
+    const text = await app.inject({ method: 'PUT', url: '/api/v2/system/backup/upload', headers: { 'content-type': 'text/plain' }, payload: victim });
+    expect(text.statusCode).toBe(400);
+    expect(existsSync(victim)).toBe(true);
     await app.close();
   });
 

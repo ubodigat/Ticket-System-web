@@ -25,6 +25,7 @@ import { currentTicketSequence } from '../../domain/ticketCounter.js';
 import { recalculateOpenTickets, SLA_SETTING_KEYS } from '../../domain/slaCalendar.js';
 import { isTimeZone } from '../../domain/sla.js';
 import { modulesFromConfig } from '../../domain/modules.js';
+import { THEMES } from '../../domain/appearance.js';
 import { MAX_UPLOAD_LIMIT_MB, MIN_UPLOAD_LIMIT_MB, uploadLimitBytesFromConfig } from '../../domain/uploadLimits.js';
 import { contactVisibilitySchema, forbiddenSettingsKey, hasPermission, loadPermissions, SELF_SERVICE_FIELDS } from '../../domain/adminPermissions.js';
 import { categoryFaqSchema, parseCategoryFaq } from '../../domain/categoryFaq.js';
@@ -154,6 +155,7 @@ const settingsConfigSchema = z.object({
   uploadConfig: z.object({ maxFileMb: z.number().int().min(MIN_UPLOAD_LIMIT_MB).max(MAX_UPLOAD_LIMIT_MB) }).strict().optional(),
   // Profilbilder aktiv (anpassbar) oder ganz aus (siehe domain/avatar.ts).
   avatarConfig: z.object({ enabled: z.boolean() }).strict().optional(),
+  appearanceConfig: z.object({ defaultTheme: z.enum(THEMES) }).strict().optional(),
   approvalWorkflow: z.object({
     enabled: z.boolean().default(false),
     priorities: z.array(z.enum(['Niedrig', 'Normal', 'Hoch', 'Kritisch'])).default([]),
@@ -269,7 +271,7 @@ const ldapConfigSchema = z.object({
 // (Legacy-)Schluessel in config_json gelangen so nie versehentlich an normale Konten.
 const USER_VISIBLE_CONFIG_KEYS = ['slaHoursByPriority', 'showSlaToUsers', 'defaultPrio', 'ticketFormConfig', 'businessHours', 'ticketNumberFormat',
   'ticketNumberCategoryFormats', 'ticketNumberCategoryCodes', 'accountSelfServiceFields', 'autoArchiveClosedAfterDays', 'waitingReminderDays',
-  'waitingAutoCloseDays', 'waitingAfterAction', 'waitingReminderEnabled', 'approvalWorkflow', 'notifPolicy', 'companyBrandingConfig', 'notifConfig', 'modules', 'avatarConfig', 'timeTrackingConfig'] as const;
+  'waitingAutoCloseDays', 'waitingAfterAction', 'waitingReminderEnabled', 'approvalWorkflow', 'notifPolicy', 'companyBrandingConfig', 'notifConfig', 'modules', 'avatarConfig', 'appearanceConfig', 'timeTrackingConfig'] as const;
 function removeAdminOnlyConfig(config: Record<string, any>): Record<string, any> {
   const source = config || {};
   const clone: Record<string, any> = {};

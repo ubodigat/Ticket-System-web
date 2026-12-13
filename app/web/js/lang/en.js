@@ -1550,6 +1550,8 @@ export const en = {
     mfaPolicyRolesAdmin: 'Admins and superadmins',
     mfaPolicyRolesUser: 'Users only',
     mfaPolicyHint: 'Affected accounts set up the second factor at their next sign-in – confirmed by an e-mail code or a setup code from user management.',
+    defaultThemeLabel: 'Default theme',
+    defaultThemeHint: 'Applies to the sign-in page and to everyone who has not chosen a theme in their personal settings yet. A personal choice always takes precedence.',
     avatarModeLabel: 'Profile pictures',
     avatarModeOn: 'On – everyone can personalise their profile picture',
     avatarModeOff: 'Off – no profile pictures',

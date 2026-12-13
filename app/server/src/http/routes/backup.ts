@@ -22,7 +22,7 @@ import { Transform, type Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { sql, type Kysely } from 'kysely';
 import { z } from 'zod';
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { requireSuperadmin } from './session.js';
 import { routeError } from './routeError.js';
 import { requireStepUp } from './stepUp.js';
@@ -254,7 +254,10 @@ export function registerBackupRoutes(app: FastifyInstance, deps: BackupRouteDeps
   // Die Antwort nennt Version und Herkunft aus dem Kopf, damit die Oberflaeche vor dem Einspielen warnt.
   app.register(async scoped => {
     // Direkt auf die Platte; die Berechtigung prueft onRequest, bevor das erste Byte gelesen wird.
-    scoped.addContentTypeParser('application/octet-stream', async (_req: unknown, body: Readable) => {
+    // Der Pfad steht nie im Inhalt der Anfrage (req.body), sondern nur hier: Ein anders uebermittelter Inhalt
+    // kann deshalb keinen Pfad vorgeben.
+    const received = new WeakMap<FastifyRequest, string>();
+    scoped.addContentTypeParser('application/octet-stream', async (req: FastifyRequest, body: Readable) => {
       const path = await newFile();
       let size = 0;
       const limit = new Transform({ transform(chunk: Buffer, _encoding, done) {
@@ -267,7 +270,8 @@ export function registerBackupRoutes(app: FastifyInstance, deps: BackupRouteDeps
         await removeFile(path);
         throw (error as NodeJS.ErrnoException).code === 'ENOSPC' ? Object.assign(new Error('backup_storage_full'), { statusCode: 507 }) : error;
       }
-      return { path, size };
+      received.set(req, path);
+      return null;
     });
     scoped.put('/api/v2/system/backup/upload', {
       bodyLimit: BACKUP_MAX_BYTES,
@@ -276,9 +280,8 @@ export function registerBackupRoutes(app: FastifyInstance, deps: BackupRouteDeps
       },
       config: { rateLimit: { max: 10, timeWindow: '1 hour', keyGenerator: req => req.ticketSession?.uid ?? req.ip } }
     }, async (req, reply) => {
-      const file = req.body as { path?: unknown; size?: number } | undefined;
-      if (typeof file?.path !== 'string') return reply.code(400).send({ error: 'backup_invalid_file' });
-      const { path } = file;
+      const path = received.get(req);
+      if (!path) return reply.code(400).send({ error: 'backup_invalid_file' });
       try {
         const session = requireSuperadmin(req);
         const { header, size } = await readBackupHeader(path);

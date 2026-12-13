@@ -15,7 +15,6 @@ Contributors: see CONTRIBUTORS.md and CHANGES.md.
 import { X509Certificate } from 'node:crypto';
 import { chmod, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { request } from 'node:http';
-import { connect as tlsConnect } from 'node:tls';
 import { connect as netConnect } from 'node:net';
 import { resolve4 } from 'node:dns/promises';
 import { availableMemoryMb } from './serverMemory.js';
@@ -26,6 +25,7 @@ import {
   type ServerFacts, type WebConfig, type WebServerPaths
 } from './serverConfig.js';
 import { caCovers, certificateUsable, createLocalCa, issueLocalCertificate, parseLocalCa } from './localCertificates.js';
+import { storedCertificate, trustedCertificate, type CertificateInfo } from './webProbe.js';
 
 // Der Scanner haelt seine Signaturen im Arbeitsspeicher. Reicht er nicht, wuerde das Betriebssystem
 // beliebige Prozesse beenden -- dann waere das ganze Ticketsystem weg. Deshalb vorher pruefen.
@@ -125,23 +125,14 @@ export function createServerRuntime(options: RuntimeOptions) {
     }
   });
 
-  // Zertifikat, das der Webserver fuer die eingestellte Adresse gerade wirklich ausliefert.
-  function servedCertificate(name: string): Promise<{ issuer: string; validTo: string } | null> {
-    return new Promise(resolve => {
-      const socket = tlsConnect({ host: '127.0.0.1', port: paths.port, ...(isIpv4(name) ? {} : { servername: name }), rejectUnauthorized: false, timeout: 4000 }, () => {
-        const cert = socket.getPeerCertificate();
-        socket.destroy();
-        const issuer = cert?.issuer as Record<string, string | string[]> | undefined;
-        const label = issuer?.O ?? issuer?.CN;
-        resolve(cert?.valid_to ? { issuer: String(Array.isArray(label) ? label[0] : label ?? '').slice(0, 120), validTo: new Date(cert.valid_to).toISOString() } : null);
-      });
-      socket.on('error', () => { socket.destroy(); resolve(null); });
-      socket.on('timeout', () => { socket.destroy(); resolve(null); });
-    });
-  }
-
   const readText = (path: string) => readFile(path, 'utf8').catch(() => null);
   const readCa = async () => parseLocalCa(await readText(caFile) ?? '');
+  // Zertifikat fuer die eingestellte Adresse. Let's Encrypt: Caddy holt es selbst, deshalb zaehlt, was er
+  // ausliefert (erst wenn es gueltig ist); die anderen Zertifikate hat die App selbst hinterlegt.
+  async function currentCertificate(): Promise<CertificateInfo | null> {
+    if (state.web.certificate !== 'letsencrypt') return storedCertificate(await readText(state.web.certificate === 'custom' ? paths.certFile : paths.localCertFile));
+    return options.loadConfig || !state.web.address ? null : trustedCertificate(state.web.address, paths.port);
+  }
   async function internalCa(): Promise<{ pem: string; fingerprint: string } | null> {
     const ca = managed ? await readCa() : null;
     return ca && { pem: ca.root, fingerprint: new X509Certificate(ca.root).fingerprint256 };
@@ -246,11 +237,8 @@ export function createServerRuntime(options: RuntimeOptions) {
     async status() {
       const ca = await internalCa();
       const address = state.web.address ?? null;
-      const name = address ?? facts.addresses[0] ?? 'localhost';
-      const [served, dns] = managed && !options.loadConfig
-        ? await Promise.all([servedCertificate(name), address && isHostName(address)
-          ? Promise.race([resolve4(address).catch(() => [] as string[]), new Promise<string[]>(resolve => setTimeout(() => resolve([]), 3000).unref())]) : null])
-        : [null, null];
+      const [served, dns] = await Promise.all([managed ? currentCertificate() : null, managed && !options.loadConfig && address && isHostName(address)
+        ? Promise.race([resolve4(address).catch(() => [] as string[]), new Promise<string[]>(resolve => setTimeout(() => resolve([]), 3000).unref())]) : null]);
       return {
         available: managed,
         web: { address, certificate: state.web.certificate, email: state.web.email ?? null, proxy: state.web.proxy ?? null,

@@ -56,6 +56,13 @@ Ersetzt die Erreichbarkeitsvarianten, den Host-Dienst und die Office-Ansicht vom
   - **Kontaktdaten:** Ohne eigene Auswahl sehen Admins nur E-Mail, Telefon und Abteilung.
   - **Systemprotokoll:** Ereignisse bleiben mindestens 365 Tage; kürzere Einstellungen werden angehoben.
   - **Vorschau großer Uploads** liest jetzt die gespeicherten Teilstücke statt nur deren Verzeichnis.
+  - **Hochladen einer Sicherung:** Der Dateipfad kommt nur noch vom Server. Bisher konnte ein Superadmin über eine
+    selbst gebaute Anfrage einen anderen Pfad angeben; eine für die App beschreibbare Datei ließ sich so löschen.
+  - **Interne Abfragen prüfen das Zertifikat:** Zustandsabfrage und Zertifikatsanzeige bauen keine ungeprüfte
+    TLS-Verbindung mehr auf. Die Zustandsabfrage läuft als App-Benutzer statt als root.
+  - **Startprogramm:** startet keine Shell mehr; jedes Programm bekommt seine Argumente einzeln.
+- **Standarddesign:** Unter Systemeinstellungen › Allgemein lässt sich festlegen, ob das Ticketsystem zunächst hell
+  oder dunkel erscheint. Es gilt auf der Anmeldeseite und für alle ohne eigene Auswahl.
 - **Setup-Seite:** neues Hintergrundbild, 160 KB statt 2,5 MB.
 - **Updates ab der Ersteinrichtung:** Das Setup fragt, ob Updates aktiviert werden. Dann genügt in der
   Oberfläche ein Klick auf „Jetzt aktualisieren“, ohne Freigabe auf dem Server. Voreinstellung ist

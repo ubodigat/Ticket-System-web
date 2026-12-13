@@ -12,37 +12,27 @@ Contributors: see CONTRIBUTORS.md and CHANGES.md.
 //   node dist/cli/server.js url      eingestellte Adresse der Oberflaeche
 //   node dist/cli/server.js reset    Adresse, Zertifikat und Proxy auf den Auslieferungszustand setzen
 //                                    (wirksam nach einem Neustart des Containers)
-import type { IncomingMessage, ClientRequest } from 'node:http';
-import { request as httpsRequest } from 'node:https';
 import { readFile, writeFile } from 'node:fs/promises';
 import { DEFAULT_WEB_CONFIG, isIpv4, publicUrl, webConfigSchema } from '../domain/serverConfig.js';
 import { parseLocalCa } from '../domain/localCertificates.js';
 import { LOCAL_CA_FILE } from '../domain/serverRuntime.js';
+import { healthStatus } from '../domain/webProbe.js';
 import { DATA } from '../supervisor/services.js';
 
-const get = (open: (done: (res: IncomingMessage) => void) => ClientRequest) => new Promise<{ status: number; text: string }>((resolve, reject) => {
-  const req = open(res => {
-    let text = '';
-    res.setEncoding('utf8');
-    res.on('data', (chunk: string) => { text += chunk; });
-    res.on('end', () => resolve({ status: res.statusCode ?? 0, text }));
-  });
-  req.setTimeout(8000, () => req.destroy(new Error('timeout')));
-  req.on('error', reject);
-  req.end();
-});
+async function localCa() {
+  const ca = parseLocalCa(await readFile(`${DATA}/server/${LOCAL_CA_FILE}`, 'utf8').catch(() => ''));
+  if (!ca) throw new Error('Kein Stammzertifikat vorhanden');
+  return ca;
+}
 
 async function main(): Promise<void> {
   const command = process.argv[2];
   const file = `${DATA}/server/server.json`;
   if (command === 'health') {
-    // Nur Loopback innerhalb des Containers: hier zaehlt, ob geantwortet wird, nicht das Zertifikat.
-    const result = await get(done => httpsRequest({ host: '127.0.0.1', port: 8443, path: '/health', rejectUnauthorized: false, headers: { host: '127.0.0.1' } }, done));
-    if (result.status !== 200) throw new Error(`health ${result.status}`);
+    const status = await healthStatus((await localCa()).root, 8443);
+    if (status !== 200) throw new Error(`health ${status}`);
   } else if (command === 'ca') {
-    const ca = parseLocalCa(await readFile(`${DATA}/server/${LOCAL_CA_FILE}`, 'utf8').catch(() => ''));
-    if (!ca) throw new Error('Kein Stammzertifikat vorhanden');
-    process.stdout.write(ca.root);
+    process.stdout.write((await localCa()).root);
   } else if (command === 'reset') {
     const state = await readFile(file, 'utf8').then(text => JSON.parse(text) as Record<string, unknown>).catch(() => ({}));
     await writeFile(file, JSON.stringify({ ...state, web: DEFAULT_WEB_CONFIG }, null, 2) + '\n', { mode: 0o600 });

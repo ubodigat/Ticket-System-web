@@ -471,7 +471,8 @@ export const Settings = {
                 b.onclick = async () => {
                     const s = await Store.getSettings();
                     s.theme = b.dataset.val;
-                    await Store.saveSettings(s);
+                    // Auch merken, wenn es gerade dem Standard entspricht: der kann sich spaeter aendern.
+                    await Store.saveSettings(s, 'theme');
                     Settings.apply(s);
                     Settings.renderState(modal, s);
                 };

@@ -39,6 +39,7 @@ describe('Servereinstellungen: Adresse & HTTPS', () => {
     expect(f.env.PUBLIC_BASE_URL).toBe('https://192.0.2.10');
     expect(f.env.WEBAUTHN_ORIGIN).toBe('https://192.0.2.10');
     expect(f.loaded).toHaveLength(1);
+    expect((await f.runtime.status()).web.served).toEqual({ issuer: 'Ticketsystem (selbst signiert)', validTo: expect.any(String) });
   });
   it('wendet eine Aenderung sofort an und merkt sie sich', async () => {
     const f = await setup();

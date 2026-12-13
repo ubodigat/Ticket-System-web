@@ -1550,6 +1550,8 @@ export const de = {
     mfaPolicyRolesAdmin: 'Admins und Superadmins',
     mfaPolicyRolesUser: 'Nur Benutzer',
     mfaPolicyHint: 'Betroffene Konten richten den zweiten Faktor bei der nächsten Anmeldung ein – bestätigt per E-Mail-Code oder mit einem Einrichtungscode aus der Benutzerverwaltung.',
+    defaultThemeLabel: 'Standarddesign',
+    defaultThemeHint: 'Gilt auf der Anmeldeseite und für alle, die in ihren persönlichen Einstellungen noch kein Design gewählt haben. Die eigene Auswahl geht immer vor.',
     avatarModeLabel: 'Profilbilder',
     avatarModeOn: 'Aktiv – jede Person kann ihr Profilbild anpassen',
     avatarModeOff: 'Aus – keine Profilbilder',

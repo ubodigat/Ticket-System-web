@@ -51,12 +51,18 @@ Object.assign(Store, {
                 if (res?.ok) serverSettings = await res.json();
                 else {
                     const pub = await fetch('/api/v1/public-settings', { credentials: 'same-origin' }).catch(() => null);
-                    if (pub && pub.ok) serverSettings = { portalName: (await pub.json()).portalName, companyName: undefined, config: {} };
+                    if (pub && pub.ok) {
+                        const { portalName, defaultTheme } = await pub.json();
+                        serverSettings = { portalName, companyName: undefined, config: { appearanceConfig: { defaultTheme } } };
+                    }
                 }
             } catch {
                 // Einstellungen bleiben auch ohne Server-Antwort nutzbar (zuletzt bekannter Stand).
             }
         }
+        // Design, solange niemand selbst eines gewaehlt hat (Systemeinstellungen > Allgemein).
+        const defaultTheme = serverSettings?.config?.appearanceConfig?.defaultTheme === 'light' ? 'light' : Settings.defaults.theme;
+        if (localOnly.theme === undefined) settings.theme = defaultTheme;
         if (serverSettings) {
             const cfg = serverSettings.config || {};
             settings.generalConfig = {
@@ -92,6 +98,7 @@ Object.assign(Store, {
             settings.modules = Store.applyModules(cfg.modules);
             if (Number(cfg.uploadLimitBytes) > 0) Store.uploadLimitBytes = Number(cfg.uploadLimitBytes);
             Store.applyAvatarSetting(cfg.avatarConfig?.enabled !== false);
+            settings.appearanceConfig = { defaultTheme };
             settings.avatarConfig = { enabled: Utils.avatarsEnabled };
             settings.uploadConfig = { maxFileMb: Math.round(Store.uploadLimitBytes / (1024 * 1024)) };
             settings.approvalConfig = {
@@ -141,6 +148,7 @@ Object.assign(Store, {
         if (personalUser) {
             // Never seed another account with this browser's previous user's appearance.
             Store.personalKeys.forEach(key => { settings[key] = Settings.defaults[key]; });
+            settings.theme = defaultTheme;
             const preferences = await Store.getPersonalPreferences();
             Store.personalKeys.forEach(key => { if (preferences[key] !== undefined) settings[key] = preferences[key]; });
         }
@@ -152,15 +160,18 @@ Object.assign(Store, {
     // Firmenname, Kategorien, ...) laufen ausschliesslich ueber Store.updateServerSettings bzw.
     // die Kategorien-API und werden bei jedem getSettings() ueberschrieben -- was hier fuer diese
     // Schluessel geschrieben wird, ist also folgenlos.
-    saveSettings: async (settings) => {
+    // chosen: ausdruecklich gewaehlter Schluessel, wird auch ohne Aenderung gespeichert.
+    saveSettings: async (settings, chosen = null) => {
+        const before = Store.personalSnapshots.get(settings) || {};
+        const patch = Object.fromEntries(Store.personalKeys.filter(key => key === chosen || settings[key] !== before[key]).map(key => [key, settings[key]]));
         if (await Store.currentUser()) {
-            const before = Store.personalSnapshots.get(settings) || {};
-            const patch = Object.fromEntries(Store.personalKeys.filter(key => settings[key] !== before[key]).map(key => [key, settings[key]]));
             if (Object.keys(patch).length) await Store.patchPersonalPreferences(patch);
-            Store.personalSnapshots.set(settings, Object.fromEntries(Store.personalKeys.map(key => [key, settings[key]])));
-        } else await Store.writePersistent('app_settings', location.protocol.startsWith('http')
-            ? Object.fromEntries(Store.personalKeys.map(key => [key, settings[key]]))
-            : settings);
+        } else if (location.protocol.startsWith('http')) {
+            // Nur das Gewaehlte merken, sonst bliebe das Design auf dem heutigen Standard stehen.
+            const stored = Object.entries(await Store.readPersistent('app_settings', {}) || {}).filter(([key]) => Store.personalKeys.includes(key));
+            await Store.writePersistent('app_settings', { ...Object.fromEntries(stored), ...patch });
+        } else await Store.writePersistent('app_settings', settings);
+        Store.personalSnapshots.set(settings, Object.fromEntries(Store.personalKeys.map(key => [key, settings[key]])));
     },
     // Schreibt gezielt gegen PATCH /api/v2/settings (nur Superadmin). patch: { companyName?,
     // portalName?, config?: {...} } -- config wird serverseitig mit dem bestehenden Stand gemerged.

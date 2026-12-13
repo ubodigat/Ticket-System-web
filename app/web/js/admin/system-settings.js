@@ -307,7 +307,7 @@ Object.assign(AdminBoard, {
 
     // Einstellungsbereiche je Recht (Server: domain/adminPermissions.ts SETTINGS_SECTION_KEYS).
     SETTINGS_SECTION_KEYS: {
-        settingsGeneral: ['portalName', 'autoArchiveClosedAfterDays', 'uploadConfig', 'avatarConfig', 'timeTrackingConfig', 'defaultPrio',
+        settingsGeneral: ['portalName', 'autoArchiveClosedAfterDays', 'uploadConfig', 'avatarConfig', 'appearanceConfig', 'timeTrackingConfig', 'defaultPrio',
             'waitingReminderDays', 'waitingAutoCloseDays', 'waitingAfterAction', 'waitingReminderEnabled'],
         settingsTicketForm: ['ticketFormConfig'],
         settingsSla: ['slaHoursByPriority', 'showSlaToUsers', 'businessHours', 'slaCalendars'],

@@ -148,7 +148,9 @@ async function runScanner(run: number): Promise<void> {
     await Promise.all(['clamd', 'freshclam'].map(name => children.get(name)).filter(child => child !== undefined).map(waitForExit));
     if (!active()) return;
     notifyApp({ type: 'antivirus', state: 'starting' });
-    await waitForExit(launch('cleanup', 'sh', ['-c', `rm -rf ${DATA}/clamav/tmp && mkdir -m 0700 ${DATA}/clamav/tmp`]));
+    // Ohne Shell: jedes Argument geht unveraendert an das Programm.
+    await waitForExit(launch('cleanup', 'rm', ['-rf', `${DATA}/clamav/tmp`]));
+    await waitForExit(launch('cleanup', 'mkdir', ['-m', '0700', `${DATA}/clamav/tmp`]));
     const update = await waitForExit(launch('freshclam', 'freshclam', ['--config-file=/app/clamav/freshclam.conf', '--stdout']));
     if (!active()) return;
     // Ohne Internet sind die vorhandenen Signaturen noch brauchbar; ganz ohne Signaturen startet clamd nicht.

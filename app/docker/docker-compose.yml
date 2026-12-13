@@ -122,7 +122,8 @@ services:
     mem_limit: 4g
     pids_limit: 512
     healthcheck:
-      test: ["CMD", "node", "dist/cli/server.js", "health"]
+      # Als App-Benutzer: nur er darf das Stammzertifikat lesen, mit dem die Abfrage das Zertifikat prueft.
+      test: ["CMD", "setpriv", "--reuid=10001", "--regid=10001", "--clear-groups", "node", "dist/cli/server.js", "health"]
       interval: 15s
       timeout: 10s
       retries: 5

@@ -26,7 +26,7 @@ export const userPermissionsSchema = z.object({
 // nicht steht (Sicherheit, E-Mail, LDAP, Module, Selbstverwaltung, Sichtbarkeit von
 // Kontaktdaten), bleibt Superadmins vorbehalten.
 export const SETTINGS_SECTION_KEYS: Readonly<Record<string, readonly string[]>> = {
-  settingsGeneral: ['portalName', 'autoArchiveClosedAfterDays', 'uploadConfig', 'avatarConfig', 'timeTrackingConfig', 'defaultPrio',
+  settingsGeneral: ['portalName', 'autoArchiveClosedAfterDays', 'uploadConfig', 'avatarConfig', 'appearanceConfig', 'timeTrackingConfig', 'defaultPrio',
     'waitingReminderDays', 'waitingAutoCloseDays', 'waitingAfterAction', 'waitingReminderEnabled'],
   settingsTicketForm: ['ticketFormConfig'],
   settingsSla: ['slaHoursByPriority', 'showSlaToUsers', 'businessHours', 'slaCalendars'],

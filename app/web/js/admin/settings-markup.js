@@ -303,6 +303,14 @@ export const settingsMarkup = () => `
                                 <div class="hint">${Lang.t('uploadLimitHint')}</div>
                             </div>
                             <div class="field">
+                                <label for="sys-default-theme">${Lang.t('defaultThemeLabel')}</label>
+                                <select id="sys-default-theme">
+                                    <option value="dark">${Lang.t('dark')}</option>
+                                    <option value="light">${Lang.t('light')}</option>
+                                </select>
+                                <div class="hint">${Lang.t('defaultThemeHint')}</div>
+                            </div>
+                            <div class="field">
                                 <label for="sys-avatars">${Lang.t('avatarModeLabel')}</label>
                                 <select id="sys-avatars">
                                     <option value="on">${Lang.t('avatarModeOn')}</option>

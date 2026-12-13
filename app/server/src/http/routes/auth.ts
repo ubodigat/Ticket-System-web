@@ -17,6 +17,7 @@ import type { KeyProvider } from '../../crypto/keyProvider.js';
 import { ensureDek } from '../../crypto/dekService.js';
 import { fieldCipher } from '../../crypto/fieldCrypto.js';
 import { APP_JS, AUTH_CSS, LOGIN_JS } from '../assets/authPage.js';
+import { defaultThemeFromConfig } from '../../domain/appearance.js';
 import { authenticateLdap } from '../../auth/ldap.js';
 import { loadSecurityPolicy, force2faAppliesToRole, type SecurityPolicy } from '../../domain/securityPolicy.js';
 import { isAccountExpired } from '../../domain/accountValidity.js';
@@ -170,7 +171,7 @@ async function setupCompleted(app: FastifyInstance): Promise<boolean> {
 async function publicSettings(app: FastifyInstance) {
   return app.db
     .selectFrom('app_settings')
-    .select(['company_name', 'portal_name', 'setup_completed_at'])
+    .select(['company_name', 'portal_name', 'config_json'])
     .where('id', '=', 1)
     .executeTakeFirstOrThrow();
 }
@@ -572,9 +573,12 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRouteDeps): v
 
   app.get('/api/v1/public-settings', async (_req, reply) => {
     const settings = await publicSettings(app);
+    let config: unknown = null;
+    try { config = JSON.parse(settings.config_json || 'null'); } catch { /* Standard gilt */ }
     return reply.send({
       companyName: settings.company_name,
-      portalName: settings.portal_name
+      portalName: settings.portal_name,
+      defaultTheme: defaultThemeFromConfig(config)
     });
   });
 
