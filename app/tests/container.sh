@@ -48,6 +48,8 @@ bash "$REPO/install/install.sh" --https-port="$PORT"
 step "Genau zwei Container, beide betriebsbereit"
 [[ "$(compose ps --services --status running | sort | tr '\n' ' ')" == "app mariadb " ]] || fail "Andere Container als app und mariadb"
 [[ "$(docker ps --quiet | wc -l)" == "${EXPECTED_CONTAINERS:-2}" ]] || { docker ps >&2; fail "Es laufen weitere Container"; }
+compose exec -T --user 10002:10002 app /usr/local/bin/caddy version \
+  || fail "Caddy kann unter dem Web-Benutzer mit den Container-Sicherheitsregeln nicht starten"
 
 step "Nur HTTPS, /health nicht von aussen, fremde Namen abgewiesen"
 published="$(docker ps --format '{{.Ports}}')"

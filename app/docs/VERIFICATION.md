@@ -12,6 +12,11 @@ Logauszug zeigt nur einen Medium-Fund und nicht die vollständige Liste, die zum
 
 ## Automatisch in der CI bei jeder Änderung
 
+Der Caddy-Build prüft zusätzlich fehlende Datei-Capabilities und startet das fertige Binary im
+Laufzeit-Image als Web-Benutzer mit leerem Capability-Bounding-Set und `no-new-privs`.
+Dies deckt den im CI-Lauf #170 aufgetretenen `spawn EPERM` ab. Dieser Linux-Starttest wird
+beim nächsten Container-Build ausgeführt; er wurde auf dem lokalen Windows-PC nicht ausgeführt.
+
 | Bereich | Prüfung | Grenze |
 | --- | --- | --- |
 | Server | Typprüfung, Build und Tests unter `app/server/test/` | Die Datenbank ist hier ein Testersatz |

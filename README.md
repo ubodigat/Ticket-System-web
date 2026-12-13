@@ -10,7 +10,7 @@ oder Datenbank). Auf diesem Server **als root** ausführen; Docker und alle ben�
 installiert der Befehl selbst. Empfohlen: mindestens 4 GB RAM, mit Virenscanner 6 GB.
 
 ```bash
-bash -c 'set -euo pipefail; if ! command -v curl >/dev/null; then apt-get update && apt-get install -y curl ca-certificates; fi; f=$(mktemp); trap "rm -f \"$f\"" EXIT; curl -fsSL https://raw.githubusercontent.com/ubodigat/Ticket-System-web/main/install/install.sh -o "$f"; printf "%s  %s\n" "d518333d393b0b3f311c79db40b3dad685d11e273ce55f58900e5a4a88e35bc9" "$f" | sha256sum -c -; INSTALL_MANIFEST_SHA256=10924cd3461a475053038a3e0ea1c6a2cbe92efedf7a5f0774a5d5187c6b95bd bash "$f"'
+bash -c 'set -euo pipefail; if ! command -v curl >/dev/null; then apt-get update && apt-get install -y curl ca-certificates; fi; f=$(mktemp); trap "rm -f \"$f\"" EXIT; curl -fsSL https://raw.githubusercontent.com/ubodigat/Ticket-System-web/main/install/install.sh -o "$f"; printf "%s  %s\n" "d518333d393b0b3f311c79db40b3dad685d11e273ce55f58900e5a4a88e35bc9" "$f" | sha256sum -c -; INSTALL_MANIFEST_SHA256=cfb82b3a902191f0a597fbc832c191d2edaf529ba9b28617048f856eaa5fdcb4 bash "$f"'
 ```
 
 Der Befehl prüft das Installationsskript **vor der Ausführung** und danach alle Dateien des

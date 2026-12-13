@@ -28,8 +28,12 @@ RUN npm ci --omit=dev && rm -rf node_modules/@types && npm cache clean --force
 # Go/xcaddy bleiben in dieser Build-Stufe; das Laufzeit-Image bekommt nur das Binary,
 # ohne Dateiberechtigung zum Binden privilegierter Ports (wir verwenden Port 8443).
 FROM caddy:2.11.9-builder-alpine@sha256:eb9c50343f779a125fd9d5fc3fbafcde2bafb6d61454af0bdad174f3a4eb6ae6 AS caddy
-RUN CGO_ENABLED=0 xcaddy build v2.11.9 --output /caddy \
+# Das Builder-Image setzt XCADDY_SETCAP=1. Explizit abschalten: eine Datei mit
+# cap_net_bind_service scheitert unter cap_drop: ALL beim exec mit EPERM.
+RUN XCADDY_SETCAP=0 CGO_ENABLED=0 xcaddy build v2.11.9 --output /caddy \
       --replace golang.org/x/net=golang.org/x/net@v0.62.0 \
+    && getcap /caddy > /tmp/caddy-capabilities \
+    && test ! -s /tmp/caddy-capabilities \
     && go version -m /caddy | grep -Eq '=>[[:space:]]+golang.org/x/net[[:space:]]+v0\.62\.0[[:space:]]' \
     && /caddy version
 
@@ -56,6 +60,10 @@ RUN set -eu; for entry in app:10001 web:10002 office:10003 scanner:10004; do \
     done
 WORKDIR /app
 COPY --from=caddy /caddy /usr/local/bin/caddy
+# Echter Starttest im Ziel-Image: Web-Benutzer, keine Capabilities, keine neuen Rechte.
+# Erkennt auch unpassende Binaries/Loader, bevor die Installation das Image startet.
+RUN setpriv --bounding-set=-all --no-new-privs --reuid=10002 --regid=10002 --clear-groups \
+      /usr/local/bin/caddy version
 COPY --from=build /build/server/package.json ./package.json
 COPY --from=build /build/server/dist ./dist
 COPY --from=deps /build/node_modules ./node_modules

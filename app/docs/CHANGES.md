@@ -1,5 +1,14 @@
 # Änderungen
 
+## 13.12.2026 – Container-Start nach dem Caddy-Build korrigiert
+
+- Das Caddy-Builder-Image aktiviert `XCADDY_SETCAP` standardmäßig. Der neue Build schaltet dies
+  explizit aus und prüft, dass das Binary keine Datei-Capabilities trägt. Die zuvor gesetzte
+  `cap_net_bind_service` verursachte `spawn EPERM` beim Start im eingeschränkten App-Container.
+- Ein echter Starttest im Laufzeit-Image führt Caddy bereits beim Build als Web-Benutzer ohne
+  Capabilities und mit `no-new-privs` aus. Der Container-Integrationstest prüft den Start nochmals.
+- Die Korrektur von `golang.org/x/net` bleibt enthalten; die Container-Sicherheitsregeln bleiben aktiv.
+
 ## 13.12.2026 – Caddy-Abhängigkeit und Image-Sicherheitsprüfung
 
 - Caddy 2.11.9 wird in einer separaten, per Digest fixierten Build-Stufe mit `golang.org/x/net v0.62.0`
