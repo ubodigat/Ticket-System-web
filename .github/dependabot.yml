@@ -3,11 +3,11 @@
 version: 2
 updates:
   - package-ecosystem: npm
-    directory: /
+    directory: /app
     schedule:
       interval: weekly
   - package-ecosystem: docker
-    directory: /ops/docker
+    directory: /app/docker
     schedule:
       interval: weekly
   - package-ecosystem: github-actions

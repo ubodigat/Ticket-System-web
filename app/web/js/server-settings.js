@@ -1,0 +1,197 @@
+/*
+The contents of this file are subject to the Common Public Attribution License Version 1.0 (the “License”); you may not use this file except in compliance with the License. You may obtain a copy of the License at https://opensource.org/license/CPAL-1.0. The License is based on the Mozilla Public License Version 1.1 but Sections 14 and 15 have been added to cover use of software over a computer network and provide for limited attribution for the Original Developer. In addition, Exhibit A has been modified to be consistent with Exhibit B.
+Software distributed under the License is distributed on an “AS IS” basis, WITHOUT WARRANTY OF ANY KIND, either express or implied. See the License for the specific language governing rights and limitations under the License.
+The Original Code is Ticket-System-web.
+The Original Developer is the Initial Developer: U:Bodigat.
+The Initial Developer of the Original Code is U:Bodigat. All portions of the code written by U:Bodigat are Copyright (c) 2026 U:Bodigat. All Rights Reserved.
+Contributors: see CONTRIBUTORS.md and CHANGES.md.
+*/
+// Systemeinstellungen > Adresse & HTTPS (nur Superadmins): Adresse, Zertifikat, vorgeschalteter Proxy und
+// Virenscanner. Uebernommen wird sofort und ohne Neustart; ueber die IP-Adresse des Servers bleibt die
+// Oberflaeche immer erreichbar, ein Tippfehler sperrt also niemanden aus.
+import { q, Icon, Utils } from './utils.js';
+import { Lang } from './lang.js';
+import { Store } from './store.js';
+import { UI } from './ui.js';
+
+const ERROR_KEYS = {
+    wrong_password: 'wrongPassword', invalid_totp_code: 'invalidMfaCode',
+    web_config_rejected: 'serverErrorRejected', web_server_unreachable: 'serverErrorUnreachable', web_change_in_progress: 'serverErrorBusy',
+    acme_needs_443: 'serverErrorAcmePort', server_settings_unavailable: 'serverUnavailable', antivirus_not_enough_memory: 'serverErrorMemory',
+    certificate_invalid: 'serverErrorCertInvalid', certificate_expired: 'serverErrorCertExpired', certificate_host_mismatch: 'serverErrorCertHost',
+    key_invalid: 'serverErrorKeyInvalid', key_encrypted: 'serverErrorKeyEncrypted', key_mismatch: 'serverErrorKeyMismatch'
+};
+const FIELD_KEYS = {
+    invalid_address: 'serverFieldAddress', domain_required: 'serverFieldDomainRequired', domain_not_public: 'serverFieldDomainNotPublic',
+    address_required: 'serverFieldAddressRequired', email_required: 'serverFieldEmail', invalid_email: 'serverFieldEmail', invalid_proxy: 'serverFieldProxy'
+};
+// Alle Namen duerfen mit "https://" und Pfad hineinkopiert werden -- uebernommen wird nur der Name.
+export const cleanAddress = value => value.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '');
+
+let timer;
+let confirmStepUp = async () => null;
+const t = (key, values) => Utils.esc(values ? Lang.format(key, values) : Lang.t(key));
+const active = () => q('#sys-domain.active');
+const schedule = ms => { clearTimeout(timer); timer = setTimeout(() => { if (active()) refresh(); }, ms); };
+const icons = () => { if (window.lucide) lucide.createIcons(); };
+
+function renderStatus(web) {
+    const area = q('#sys-domain-status');
+    const served = web.served;
+    const trusted = served && web.certificate !== 'internal' && web.address;
+    const waiting = web.certificate === 'letsencrypt' && !served;
+    const notes = [];
+    if (web.error && web.certificate === 'letsencrypt') notes.push(['danger', `${t('serverCertFailed')}<br><code>${Utils.esc(web.error)}</code>`]);
+    else if (web.error) notes.push(['danger', t('serverStartedWithDefaults')]);
+    else if (waiting) notes.push(['info', t('serverCertWaiting')]);
+    if (Array.isArray(web.dns) && !web.proxy) {
+        if (!web.dns.length) notes.push(['warning', t('serverDnsMissing', { name: web.address })]);
+        else if (web.certificate !== 'letsencrypt' && !web.dns.some(address => web.serverAddresses.includes(address))) {
+            notes.push(['warning', t('serverDnsOther', { name: web.address, address: web.dns.join(', ') })]);
+        }
+    }
+    const certificate = waiting ? t('serverCertPending') : trusted
+        ? t('serverCertIssued', { issuer: served.issuer || '–', date: Utils.fmtDate(served.validTo) }) : t('serverCertInternal');
+    area.innerHTML = `<dl class="sys-info-list">
+            <div class="sys-info-row"><dt>${t('serverReachable')}</dt><dd><a href="${Utils.esc(web.url)}" target="_blank" rel="noopener">${Utils.esc(web.url)}</a></dd></div>
+            <div class="sys-info-row"><dt>${t('serverCertificate')}</dt><dd>${certificate}</dd></div>
+        </dl>
+        ${notes.map(([kind, html]) => `<div class="callout callout-${kind}">${html}</div>`).join('')}`;
+    if (waiting) schedule(5000);
+}
+
+function renderForm(web) {
+    const box = q('#sys-domain-form');
+    const serverAddress = web.serverAddresses[0] || '';
+    const options = [['internal', 'serverCertOptionInternal'], ['letsencrypt', 'serverCertOptionLetsEncrypt'], ['custom', 'serverCertOptionCustom']];
+    box.innerHTML = `
+        <div class="field"><label for="srv-address">${t('serverAddress')}</label>
+            <input id="srv-address" type="text" maxlength="300" autocomplete="off" spellcheck="false" placeholder="helpdesk.example.com" value="${Utils.esc(web.address || '')}">
+            <p class="hint">${t('serverAddressHint', { address: serverAddress || '–' })}</p></div>
+        <div class="field"><label for="srv-certificate">${t('serverCertificate')}</label>
+            <select id="srv-certificate">${options.map(([value, key]) => `<option value="${value}"${web.certificate === value ? ' selected' : ''}>${t(key)}</option>`).join('')}</select>
+            <p class="hint" id="srv-certificate-hint"></p></div>
+        <div data-for="letsencrypt" class="field"><label for="srv-email">${t('serverEmail')}</label>
+            <input id="srv-email" type="email" maxlength="254" autocomplete="off" placeholder="it@example.com" value="${Utils.esc(web.email || '')}">
+            <p class="hint">${t('serverEmailHint')}</p></div>
+        <div data-for="custom" class="form-grid">
+            <div class="field"><label for="srv-cert-file">${t('serverCertFile')}</label><input id="srv-cert-file" class="file-input-visible" type="file" accept=".pem,.crt,.cer,application/x-pem-file"></div>
+            <div class="field"><label for="srv-key-file">${t('serverKeyFile')}</label><input id="srv-key-file" class="file-input-visible" type="file" accept=".pem,.key,application/x-pem-file"></div>
+        </div>
+        <label class="check-row"><input type="checkbox" id="srv-behind-proxy"${web.proxy ? ' checked' : ''}><span><strong>${t('serverBehindProxy')}</strong><small>${t('serverBehindProxyHint')}</small></span></label>
+        <div class="field" id="srv-proxy-field"><label for="srv-proxy">${t('serverProxy')}</label>
+            <input id="srv-proxy" type="text" maxlength="20" autocomplete="off" spellcheck="false" placeholder="127.0.0.1" value="${Utils.esc(web.proxy || '')}">
+            <p class="hint">${t('serverProxyHint', { port: web.httpsPort })}</p></div>
+        <p class="callout callout-danger" id="srv-error" role="alert" hidden></p>`;
+    const update = () => {
+        const kind = q('#srv-certificate').value;
+        q('#srv-certificate-hint').textContent = Lang.t({ internal: 'serverCertHintInternal', letsencrypt: 'serverCertHintLetsEncrypt', custom: 'serverCertHintCustom' }[kind]);
+        box.querySelectorAll('[data-for]').forEach(element => { element.hidden = element.dataset.for !== kind; });
+        q('#srv-proxy-field').hidden = !q('#srv-behind-proxy').checked;
+    };
+    q('#srv-certificate').onchange = update;
+    q('#srv-behind-proxy').onchange = update;
+    update();
+}
+
+function renderCa(web) {
+    q('#sys-domain-ca').innerHTML = web.caFingerprint ? `<details class="srv-ca"><summary>${t('serverCaTitle')}</summary>
+        <p>${t('serverCaText')}</p>
+        <p><a class="btn-secondary btn-sm" href="/ticket-system-ca.crt" download>${Icon('download', 15)}${t('serverCaDownload')}</a></p>
+        <p class="hint">${t('serverCaFingerprint')} <code>${Utils.esc(web.caFingerprint)}</code></p></details>` : '';
+}
+
+function renderAntivirus(antivirus) {
+    const states = { off: ['serverAvOff', ''], preparing: ['serverAvPreparing', 'info'], ready: ['serverAvReady', 'success'], failed: ['serverAvFailed', 'danger'] };
+    const [key, kind] = states[antivirus.state] || states.off;
+    const tooSmall = !antivirus.enabled && antivirus.freeMb !== null && antivirus.freeMb < antivirus.requiredMb;
+    q('#sys-domain-antivirus').innerHTML = `
+        <p class="hint">${t('serverAvHint')}</p>
+        ${kind ? `<div class="callout callout-${kind}">${t(key)}</div>` : ''}
+        ${tooSmall ? `<div class="callout callout-warning">${t('serverAvMemory', { required: (antivirus.requiredMb / 1024).toLocaleString(Lang.current), free: (antivirus.freeMb / 1024).toLocaleString(Lang.current, { maximumFractionDigits: 1 }) })}</div>` : ''}
+        <div class="setting-row"><span>${t(antivirus.enabled ? 'serverAvOn' : 'serverAvOff')}</span>
+            <button class="btn-secondary btn-sm" id="srv-antivirus" type="button"${tooSmall ? ' disabled' : ''}>${t(antivirus.enabled ? 'serverAvDisable' : 'serverAvEnable')}</button></div>`;
+    q('#srv-antivirus').onclick = () => toggleAntivirus(!antivirus.enabled);
+    if (antivirus.enabled && antivirus.state !== 'ready') schedule(5000);
+}
+
+// Formular nur beim Oeffnen und nach dem Speichern neu fuellen, nie waehrend jemand tippt.
+async function refresh(withForm = false) {
+    const status = await Store.getServerSettings();
+    const area = q('#sys-domain-status');
+    if (!area) return;
+    const usable = status.httpStatus === 200 && status.available;
+    q('#sys-domain-edit').hidden = !usable;
+    if (!usable) {
+        clearTimeout(timer);
+        area.innerHTML = `<div class="callout callout-${status.httpStatus === 200 ? 'warning' : 'danger'}">${t(status.httpStatus === 200 ? 'serverUnavailable' : 'sysInfoLoadFailed')}</div>`;
+        return;
+    }
+    renderStatus(status.web);
+    if (withForm) renderForm(status.web);
+    renderCa(status.web);
+    renderAntivirus(status.antivirus);
+    icons();
+}
+
+const showError = message => { const box = q('#srv-error'); box.textContent = message; box.hidden = !message; if (message) box.scrollIntoView({ block: 'nearest' }); };
+const errorMessage = result => {
+    const field = FIELD_KEYS[result.fields?.[0]?.code];
+    return Lang.t(field || ERROR_KEYS[result.error] || 'serverErrorUnknown');
+};
+
+async function save() {
+    showError('');
+    const certificate = q('#srv-certificate').value;
+    const config = { certificate, address: cleanAddress(q('#srv-address').value) };
+    if (certificate === 'letsencrypt') config.email = q('#srv-email').value.trim();
+    if (q('#srv-behind-proxy').checked) {
+        config.proxy = q('#srv-proxy').value.trim();
+        if (!config.proxy) return showError(Lang.t('serverFieldProxy'));
+    }
+    const body = { config };
+    if (certificate === 'custom') {
+        const [cert, key] = [q('#srv-cert-file').files[0], q('#srv-key-file').files[0]];
+        if (!!cert !== !!key) return showError(Lang.t('serverBothFiles'));
+        if (cert && (cert.size > 65536 || key.size > 16384)) return showError(Lang.t('serverErrorCertInvalid'));
+        if (cert) { body.certificatePem = await cert.text(); body.privateKeyPem = await key.text(); }
+    }
+    const stepUp = await confirmStepUp(Lang.t('serverConfirm'));
+    if (!stepUp) return;
+    const button = q('#sys-domain-apply');
+    button.disabled = true;
+    const result = await Store.saveServerWeb(body, stepUp);
+    button.disabled = false;
+    if (result.httpStatus !== 200) return showError(errorMessage(result));
+    UI.toast(Lang.t('serverSaved'));
+    await refresh(true);
+}
+
+async function toggleAntivirus(enabled) {
+    const stepUp = await confirmStepUp(Lang.t(enabled ? 'serverAvEnableConfirm' : 'serverAvDisableConfirm'));
+    if (!stepUp) return;
+    const result = await Store.saveServerAntivirus(enabled, stepUp);
+    if (result.httpStatus !== 200) UI.toast(errorMessage(result));
+    await refresh();
+}
+
+export const ServerSettings = {
+    // Ueberschriften stehen fest im Markup, damit die Suche in den Systemeinstellungen sie findet.
+    markup: () => `
+        <div class="settings-section-title">${t('serverTitle')}</div>
+        <div id="sys-domain-status"><div class="empty-state compact">${t('notCheckedYet')}</div></div>
+        <div id="sys-domain-edit" hidden>
+            <div id="sys-domain-form"></div>
+            <div class="setting-row"><span class="hint">${t('serverApplyHint')}</span>
+                <button class="btn-primary btn-sm" id="sys-domain-apply" type="button">${Icon('check', 15)}${t('serverApply')}</button></div>
+            <div id="sys-domain-ca"></div>
+            <div class="settings-section-title">${t('serverAvTitle')}</div>
+            <div id="sys-domain-antivirus"></div>
+        </div>`,
+    open: async askStepUp => {
+        confirmStepUp = askStepUp;
+        q('#sys-domain-apply').onclick = save;
+        await refresh(true);
+    },
+    stop: () => clearTimeout(timer)
+};

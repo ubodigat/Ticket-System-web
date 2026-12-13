@@ -99,7 +99,7 @@ jobs:
               base_tree: baseCommit.tree.sha,
               tree: [
                 { path: 'README.md', mode: '100644', type: 'blob', sha: readmeBlob.data.sha },
-                { path: 'install-manifest.sha256', mode: '100644', type: 'blob', sha: manifestBlob.data.sha },
+                { path: 'install/install-manifest.sha256', mode: '100644', type: 'blob', sha: manifestBlob.data.sha },
               ],
             });
 

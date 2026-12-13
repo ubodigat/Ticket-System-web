@@ -40,53 +40,52 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           # Security-Audit R-22: muss die Node-Version aus den Produktions-Images spiegeln
-          # (ops/docker/Dockerfile.server) -- sonst wird eine Laufzeit
+          # (app/docker/Dockerfile) -- sonst wird eine Laufzeit
           # ausgeliefert, auf der nie ein Test lief (TLS-/Crypto-/fetch-Verhalten kann sich bei
           # Major-Versionen aendern, ohne dass ein Test es bemerkt).
           node-version: '26'
           cache: 'npm'
+          cache-dependency-path: app/package-lock.json
 
       - run: npm ci
+        working-directory: app
 
       - name: Verify pinned installation manifest
-        run: node ops/create-install-manifest.mjs --check
+        run: node app/scripts/create-install-manifest.mjs --check
 
       - name: Installer security regressions
-        run: bash ops/tests/installer-security.sh
-
-      - name: Web TLS and LAN domain regressions
-        run: bash ops/tests/web-tls.sh
+        run: bash app/tests/installer-security.sh
 
       - name: Signed release regressions (release tags, foreign keys, release assets)
-        run: bash ops/tests/release-signature.sh
+        run: bash app/tests/release-signature.sh
 
       - name: Online updates (approval per update, checksums, optional signature)
-        run: bash ops/tests/online-updates.sh
-
-      - name: Reachability service (setup and Domain & HTTPS, confirm or automatic revert)
-        run: bash ops/tests/host-web.sh
+        run: bash app/tests/online-updates.sh
 
       - name: Backup and restore regressions (asymmetric backups, recovery kit)
-        run: bash ops/tests/backup-roundtrip.sh
+        run: bash app/tests/backup-roundtrip.sh
 
       - name: Typecheck
-        run: npm run typecheck --workspace=apps/server
+        run: npm run typecheck
+        working-directory: app
 
       - name: Unit tests
-        run: npm run test --workspace=apps/server
+        run: npm run test
+        working-directory: app
 
       - name: Build
-        run: npm run build --workspace=apps/server
+        run: npm run build
+        working-directory: app
 
       # Der CI-Dienstcontainer startet, bevor das Repo ausgecheckt ist -- die produktive
-      # Konfiguration ops/docker/mariadb/conf.d/max-allowed-packet.cnf kann hier also nicht per
+      # Konfiguration app/docker/mariadb/max-allowed-packet.cnf kann hier also nicht per
       # Volume gemountet werden. Stattdessen denselben Wert zur Laufzeit per SET GLOBAL setzen
       # (wirkt ab der naechsten neuen Verbindung, die der folgende Testlauf oeffnet).
       - name: Match production max_allowed_packet for the chunked-upload integration test
         run: mysql -h127.0.0.1 -uroot -pci-root-password -e "SET GLOBAL max_allowed_packet = 134217728;"
 
       - name: MariaDB schema sync, upgrade, key rotation and time zone integration
-        run: node ops/tests/mariadb-security.mjs
+        run: node app/tests/mariadb-security.mjs
         env:
           NODE_ENV: test
           DB_HOST: 127.0.0.1
@@ -97,7 +96,7 @@ jobs:
           INSTALLATION_ID: 33333333-3333-4333-8333-333333333333
 
       - name: Backup restore into another installation and version (MariaDB)
-        run: node ops/tests/mariadb-backup-portability.mjs
+        run: node app/tests/mariadb-backup-portability.mjs
         env:
           NODE_ENV: test
           DB_HOST: 127.0.0.1
@@ -109,10 +108,11 @@ jobs:
 
       - name: MariaDB encryption at rest and container hardening
         if: matrix.tz == 'UTC'
-        run: bash ops/tests/mariadb-encryption-at-rest.sh
+        run: bash app/tests/mariadb-encryption-at-rest.sh
 
-      - name: Dependency audit (keine bekannten Schwachstellen, docs/THREAT_MODEL.md §7)
+      - name: Dependency audit (keine bekannten Schwachstellen, app/docs/THREAT_MODEL.md §7)
         run: npm audit --audit-level=high
+        working-directory: app
 
       # Security-Audit R-10/R-17: npm audit meldete CVE-2026-15144 (@fastify/rate-limit) nicht,
       # obwohl die Luecke in OSV/NVD gefuehrt wurde -- npm audit allein reicht als Nachweis nicht.
@@ -120,4 +120,14 @@ jobs:
       - name: OSV-Scan (findet auch Advisories, die npm audit nicht meldet)
         uses: google/osv-scanner-action/osv-scanner-action@32d3cd482bdadfb38b186c0ad1b031902d55d932
         with:
-          scan-args: --lockfile=package-lock.json
+          scan-args: --lockfile=app/package-lock.json
+
+  # Installation mit dem echten Installer und echten Containern: genau zwei Container, HTTPS in allen
+  # Varianten, Office-Vorschau, Virenscanner einschalten ohne Ausfall, Notfallbefehl, erneute Installation.
+  container:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install and verify the two containers
+        run: sudo --preserve-env=CI bash app/tests/container.sh

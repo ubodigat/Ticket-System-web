@@ -1,0 +1,64 @@
+# Image des Ticketsystems: Anwendung, HTTPS (Caddy), Office-Vorschau (LibreOffice) und Virenscanner
+# (ClamAV). Basis ist fuer alle Stufen dieselbe, auf einen Digest festgelegte Node-Version -- dieselbe
+# Hauptversion testet die CI (.github/workflows/ci.yml, Security-Audit R-22).
+# Build-Kontext ist das Verzeichnis app/; .dockerignore laesst nur die hier kopierten Dateien zu
+# (Security-Audit R-31: keine Schluessel, Sicherungen oder .env-Dateien im Build-Kontext).
+FROM node:26-bookworm-slim@sha256:5df79989ed685e09f0a98019db4cebfb22fb9df1a53c0161664a011f7ff6b0f1 AS build
+WORKDIR /build
+COPY package.json package-lock.json ./
+COPY server/package.json server/package.json
+RUN npm ci
+COPY tsconfig.base.json ./
+COPY server/tsconfig.json ./server/tsconfig.json
+COPY server/src ./server/src
+RUN npm run build
+
+# Nur Laufzeit-Abhaengigkeiten (Security-Audit R-31): typescript, tsx, vitest und @types gehoeren
+# nicht ins Produktiv-Image.
+FROM node:26-bookworm-slim@sha256:5df79989ed685e09f0a98019db4cebfb22fb9df1a53c0161664a011f7ff6b0f1 AS deps
+WORKDIR /build
+COPY package.json package-lock.json ./
+COPY server/package.json server/package.json
+# @types/node kommt nur als Peer-Abhaengigkeit von mysql2 mit (reine Typdefinitionen).
+RUN npm ci --omit=dev && rm -rf node_modules/@types && npm cache clean --force
+
+# "cp" statt COPY --from direkt: die Datei im Original traegt eine Dateiberechtigung zum Binden von
+# Port 443. Sie wird hier nicht gebraucht (Port 8443) und wuerde ohne Sonderrechte den Start verhindern.
+FROM caddy:2-alpine@sha256:d8542f48d34a9cf4e4c11a478865229840e87e4c96ea3f439101f31a5d35f75f AS caddy
+RUN cp /usr/bin/caddy /caddy
+
+FROM node:26-bookworm-slim@sha256:5df79989ed685e09f0a98019db4cebfb22fb9df1a53c0161664a011f7ff6b0f1 AS runtime
+# Aendert sich monatlich (install.sh, Online-Update), damit Sicherheitsupdates der Debian-Pakete ins
+# Image kommen, ohne sie bei jedem Build neu zu laden.
+ARG PACKAGES_MONTH=
+# openssl: S/MIME-Signatur ausgehender Mails (domain/smime.ts). LibreOffice ohne grafische Oberflaeche
+# und ohne Java; die Schriften sind massgleich mit den ueblichen Office-Schriften.
+RUN echo "Paketstand: ${PACKAGES_MONTH:-unbekannt}" && apt-get update && apt-get upgrade -y \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+      ca-certificates openssl clamav-daemon clamav-freshclam \
+      libreoffice-writer-nogui libreoffice-calc-nogui libreoffice-impress-nogui \
+      fonts-liberation fonts-crosextra-carlito fonts-crosextra-caladea fonts-dejavu-core \
+    && rm -rf /var/lib/apt/lists/*
+# Je Dienst ein eigener Benutzer ohne Anmeldung (Nummern: server/src/supervisor/services.ts).
+RUN set -eu; for entry in app:10001 web:10002 office:10003 scanner:10004; do \
+      groupadd --gid "${entry#*:}" "ticket-${entry%:*}"; \
+      useradd --uid "${entry#*:}" --gid "${entry#*:}" --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin "ticket-${entry%:*}"; \
+    done
+WORKDIR /app
+COPY --from=caddy /caddy /usr/local/bin/caddy
+COPY --from=build /build/server/package.json ./package.json
+COPY --from=build /build/server/dist ./dist
+COPY --from=deps /build/node_modules ./node_modules
+COPY web ./public
+COPY docker/clamav ./clamav
+# Programm und Oberflaeche gehoeren root: kein Dienst kann sie veraendern.
+RUN mkdir -p /data /run/secrets /run/ticket && chmod -R a+rX /app
+# Fuer Systemeinstellungen > Info & Updates (Commit + Build-Zeitpunkt der laufenden Version).
+ARG APP_COMMIT=unknown
+ARG APP_BUILT_AT=unknown
+ENV APP_COMMIT=$APP_COMMIT APP_BUILT_AT=$APP_BUILT_AT NODE_ENV=production
+EXPOSE 8443
+# Das Startprogramm startet jeden Dienst unter eigenem Benutzer; root selbst verarbeitet keine Anfragen.
+# Der Schema-Abgleich (node dist/cli/schema.js) laeuft NICHT hier, sondern vorher separat mit dem vollen
+# Datenbankkonto; die App startet nur, wenn die Datenbank zum Schema passt.
+CMD ["node", "dist/supervisor/main.js"]

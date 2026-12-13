@@ -1,0 +1,127 @@
+name: ticket-system
+
+# Genau zwei Container: das Ticketsystem und seine Datenbank.
+#   app      Anwendung, HTTPS, Office-Vorschau und (zuschaltbar) Virenscanner -- jeder Dienst unter
+#            eigenem, unprivilegiertem Benutzer (app/server/src/supervisor/main.ts)
+#   mariadb  Datenbank; nur fuer "app" erreichbar, ohne Verbindung nach aussen
+
+# Bounded diagnostics; database audit retention is configured separately.
+x-diagnostics: &diagnostics
+  driver: local
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+networks:
+  internal:
+    driver: bridge
+    internal: true
+  # Festes Subnetz: ein Reverse Proxy auf demselben Server kommt ueber dessen Gateway an.
+  edge:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: ${EDGE_SUBNET:-172.30.250.0/24}
+
+volumes:
+  mariadb-data:
+  # Servereinstellungen, Zertifikate und Virensignaturen. Gehoeren zum Server, nicht zu den Daten.
+  app-data:
+
+services:
+  mariadb:
+    logging: *diagnostics
+    image: mariadb:12.3@sha256:99c125f103f5d081ebbc9ffe064e63daf7f688ac33a5f7f29af2d7260a96debf
+    restart: unless-stopped
+    networks: [internal]
+    environment:
+      MARIADB_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:-}
+      MARIADB_DATABASE: ${DB_NAME}
+      MARIADB_USER: ${DB_USER}
+      MARIADB_PASSWORD: ${DB_PASSWORD}
+    volumes:
+      - mariadb-data:/var/lib/mysql
+      - ../config/tls/mariadb:/etc/mysql/tls:ro
+      - ./mariadb:/etc/mysql/conf.d:ro
+      - ../config/secrets/mariadb-encryption:/etc/mysql/encryption:ro
+    # Haertung (Review 11/2026, Punkt 8): nur die Rechte, die der Einstiegspunkt zum Wechsel auf den
+    # Benutzer "mysql" und zum Anlegen des Datenverzeichnisses braucht.
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 2g
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+  app:
+    logging: *diagnostics
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+      args:
+        APP_COMMIT: ${APP_COMMIT:-unknown}
+        APP_BUILT_AT: ${APP_BUILT_AT:-unknown}
+        PACKAGES_MONTH: ${PACKAGES_MONTH:-}
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 30s
+    networks: [internal, edge]
+    depends_on:
+      mariadb:
+        condition: service_healthy
+    ports:
+      # Nur HTTPS. Port 80 wird nie geoeffnet.
+      - "${BIND_ADDRESS:-0.0.0.0}:${HTTPS_PORT:-443}:8443"
+    environment:
+      NODE_ENV: production
+      DB_HOST: mariadb
+      DB_PORT: "3306"
+      DB_NAME: ${DB_NAME}
+      # Security-Audit N9: der lang laufende App-Prozess bekommt absichtlich NICHT DB_USER/DB_PASSWORD
+      # (volle DDL-Rechte), nur das eingeschraenkte Laufzeit-Konto. Der Schema-Abgleich
+      # (dist/cli/schema.js) laeuft separat mit den vollen Zugangsdaten per stdin.
+      DB_RUNTIME_USER: ${DB_RUNTIME_USER}
+      DB_RUNTIME_PASSWORD: ${DB_RUNTIME_PASSWORD}
+      DB_SSL_CA_PATH: /run/secrets/mariadb-ca.pem
+      DB_SSL_REJECT_UNAUTHORIZED: "true"
+      KEK_FILE_PATH: /run/secrets/app.kek
+      COOKIE_SECRET: ${COOKIE_SECRET}
+      INSTALLATION_ID: ${INSTALLATION_ID}
+      SETUP_TOKEN: ${SETUP_TOKEN:-}
+      # Adresse, Zertifikat und Proxy stellt man in der Oberflaeche ein; von hier kommen nur die
+      # Angaben, die nur der Server selbst kennt.
+      SERVER_ADDRESSES: ${SERVER_ADDRESSES:-}
+      HTTPS_PORT: ${HTTPS_PORT:-443}
+      EDGE_SUBNET: ${EDGE_SUBNET:-172.30.250.0/24}
+      # Nur Anzeige: Installationsverzeichnis fuer die in der Oberflaeche gezeigten Server-Befehle.
+      HOST_INSTALL_DIR: ${HOST_INSTALL_DIR:-}
+      # Security-Audit N-3: Updates ueber den Host-Dienst app/scripts/updater, kein Docker-Socket.
+      UPDATE_BRIDGE_DIR: /run/update-bridge
+    volumes:
+      - app-data:/data
+      - ../config/secrets/app.kek:/run/secrets/app.kek:ro
+      - ../config/tls/mariadb/ca.pem:/run/secrets/mariadb-ca.pem:ro
+      # Austauschverzeichnis zum Host-Updater (von install.sh angelegt): Anfragen schreiben, Status nur lesen.
+      - ${UPDATE_BRIDGE_HOST_DIR:-/var/lib/ticket-system-update}/requests:/run/update-bridge/requests
+      - ${UPDATE_BRIDGE_HOST_DIR:-/var/lib/ticket-system-update}/state:/run/update-bridge/state:ro
+    # Das Startprogramm laeuft als root, aber nur mit den Rechten, Verzeichnisse zuzuweisen, Dienste unter
+    # anderen Benutzern zu starten und sie zu beenden. Die Dienste selbst haben keinerlei Sonderrechte.
+    cap_drop: [ALL]
+    cap_add: [CHOWN, SETGID, SETUID, KILL]
+    security_opt: [no-new-privileges:true]
+    read_only: true
+    tmpfs:
+      - /tmp:size=512m,mode=1777
+      - /run/ticket:size=1m,mode=0755
+    mem_limit: 4g
+    pids_limit: 512
+    healthcheck:
+      test: ["CMD", "node", "dist/cli/server.js", "health"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      start_period: 40s

@@ -1,0 +1,110 @@
+/* --- 2. Basis ------------------------------------------------------------- */
+
+* {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    font-family: 'Poppins', sans-serif;
+    font-size: var(--fs-base);
+    color: var(--text);
+    background: var(--bgp-default);
+    background-attachment: fixed;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+}
+
+h1,
+h2,
+h3,
+h4 {
+    margin: 0 0 var(--space-4);
+    font-weight: 600;
+    color: var(--text);
+}
+
+h2 {
+    font-size: 18px;
+}
+
+h3 {
+    font-size: var(--fs-lg);
+}
+
+h4 {
+    font-size: var(--fs-base);
+}
+
+p {
+    margin: 0 0 var(--space-4);
+    color: var(--text-sec);
+    line-height: 1.6;
+}
+
+a {
+    color: var(--primary-solid);
+}
+
+/* Icons: Größe per Icon(), Abstand immer über gap des Containers */
+svg.lucide {
+    vertical-align: middle;
+    flex-shrink: 0;
+}
+
+[hidden] {
+    display: none !important;
+}
+
+.sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+}
+
+.muted {
+    color: var(--text-sec);
+}
+
+.text-center {
+    text-align: center;
+}
+
+.link {
+    color: var(--primary-solid);
+    cursor: pointer;
+    text-decoration: underline;
+    text-decoration-style: dotted;
+    text-underline-offset: 3px;
+}
+
+.link:hover {
+    text-decoration-style: solid;
+}
+
+::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+}
+
+::-webkit-scrollbar-track {
+    background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+    background: rgba(var(--primary-rgb), 0.2);
+    border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+    background: rgba(var(--primary-rgb), 0.4);
+}
+
+

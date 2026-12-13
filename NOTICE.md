@@ -11,8 +11,3 @@ Die Angaben müssen nach Abschnitt 14 der CPAL beim Start/Beginn einer
 Sitzung in der Benutzeroberfläche gut sichtbar erscheinen, soweit anwendbar.
 Änderungen müssen nach Abschnitt 3.3 dokumentiert werden.
 Netzwerkbereitstellung kann nach Abschnitt 15 Quellcodepflichten auslösen.
-
-Frühere unter MIT erhaltene Fassungen behalten ihre damaligen Nutzungsrechte.
-Rechte an Bibliotheken, Bildern und sonstigen Drittkomponenten bleiben unberührt.
-CPAL verpflichtet nicht dazu, dem Originalentwickler kostenpflichtige Dienste
-oder Premium-Angebote kostenlos bereitzustellen.

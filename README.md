@@ -7,67 +7,68 @@ Benachrichtigungen und Dokumentenvorschau. Daten werden serverseitig in MariaDB 
 
 Ausgangspunkt ist ein **frischer Debian-/Ubuntu-Server** (ohne vorhandenes Ticketsystem, Docker
 oder Datenbank). Auf diesem Server **als root** ausführen; Docker und alle benötigten Pakete
-installiert der Befehl selbst. Empfohlen: mindestens 3 GB RAM, für den optionalen Virenscan
-zusätzlich 1–2 GB, für die optionale Office-Ansicht zusätzlich 4 GB.
+installiert der Befehl selbst. Empfohlen: mindestens 4 GB RAM, mit Virenscanner 6 GB.
 
 ```bash
-bash -c 'set -euo pipefail; if ! command -v curl >/dev/null; then apt-get update && apt-get install -y curl ca-certificates; fi; f=$(mktemp); trap "rm -f \"$f\"" EXIT; curl -fsSL https://raw.githubusercontent.com/ubodigat/Ticket-System-web/main/install.sh -o "$f"; printf "%s  %s\n" "133c2b55df7c8bef72519a2f028929fd42b2b302bfc0185e9ed9a909f789cd6b" "$f" | sha256sum -c -; INSTALL_MANIFEST_SHA256=248db4718809288a7cd53d9ee5ba092403091c0de3c9842d7033416b7157263f bash "$f"'
+bash -c 'set -euo pipefail; if ! command -v curl >/dev/null; then apt-get update && apt-get install -y curl ca-certificates; fi; f=$(mktemp); trap "rm -f \"$f\"" EXIT; curl -fsSL https://raw.githubusercontent.com/ubodigat/Ticket-System-web/main/install/install.sh -o "$f"; printf "%s  %s\n" "5065771d2e77c31d17707ca620fb0467ba94aeb15724d46d8ad838077e7487a4" "$f" | sha256sum -c -; INSTALL_MANIFEST_SHA256=a8ad46b07fe6a0429e7ec56a12e7589016dce868152be775c6f2df4d6d9a728b bash "$f"'
 ```
 
 Der Befehl prüft das Installationsskript **vor der Ausführung** und danach alle Dateien des
 Installationsstands gegen ein festgelegtes SHA-256-Manifest; bei Abweichungen bricht er ab. Immer
 den vollständigen Befehl aus diesem README verwenden, nicht durch ein ungeprüftes `curl | bash`
 ersetzen. Für den Produktivbetrieb gibt es zusätzlich signierte Releases:
-[docs/OPERATIONS.md](docs/OPERATIONS.md#signiertes-release-installieren).
+[Betrieb](app/docs/OPERATIONS.md#signiertes-release-installieren).
 
-Am Ende zeigt der Installer die Adresse (`https://<IP-des-Servers>`), das **Setup-Token** und den
-Fingerabdruck des CA-Zertifikats. Installationsverzeichnis: `/opt/ticket-system`.
+Am Ende zeigt der Installer die Adresse (`https://<IP-des-Servers>/setup`), das **Setup-Token**, den
+Fingerabdruck des Stammzertifikats und das **Wiederherstellungs-Kit** mit Passphrase. Das Kit sofort
+herunterladen und getrennt von der Passphrase aufbewahren: Ohne beides lassen sich die automatischen
+Datensicherungen nicht einspielen. Installationsverzeichnis: `/opt/ticket-system`.
+
+Auf dem Server laufen danach genau **zwei Container**:
+
+| Container | Inhalt |
+|---|---|
+| `app` | Ticketsystem mit HTTPS, Office-Vorschau und zuschaltbarem Virenscanner |
+| `mariadb` | Datenbank, nur für `app` erreichbar |
 
 ## Einrichtung im Browser
 
-Alles Weitere passiert im Setup-Assistenten – ohne weitere Befehle auf dem Server:
-
 1. **Adresse öffnen.** Beim ersten Aufruf zeigt der Browser eine Zertifikatswarnung, weil das
-   Zertifikat von der internen Zertifizierungsstelle (CA) des Ticketsystems stammt. Den
-   Fingerabdruck mit der Ausgabe des Installers vergleichen und fortfahren – oder gleich das
-   CA-Zertifikat unter `https://<IP-des-Servers>/ticket-system-ca.crt` laden und auf dem Arbeitsplatz
-   als vertrauenswürdige Stammzertifizierungsstelle einrichten.
-2. **Konto:** Setup-Token, Unternehmen und das erste Superadmin-Konto.
-3. **Erreichbarkeit:** Wie Arbeitsplätze das Ticketsystem erreichen, dazu Ports sowie optional die
-   Office-Ansicht und der Virenscan.
-4. **Abschluss:** Der Server stellt selbst um. Danach die neue Adresse öffnen und dort bestätigen –
-   ohne Bestätigung stellt er nach 10 Minuten automatisch zurück, man sperrt sich also nicht aus.
+   Zertifikat selbst signiert ist. Den Fingerabdruck mit der Ausgabe des Installers vergleichen und
+   fortfahren.
+2. **Setup ausfüllen:** Setup-Token, Unternehmen und das erste Superadmin-Konto. Danach anmelden.
+3. **Adresse und Zertifikat festlegen** unter **Systemeinstellungen › Adresse & HTTPS**. Im internen
+   Netz ohne eigenen Namen kann alles bleiben, wie es ist.
 
-| Erreichbarkeit | Was nötig ist | Zertifikat |
-|---|---|---|
-| Lokal über die IP-Adresse | nichts | interne CA (herunterladbar) |
-| Lokal mit eigenem DNS-Namen | A-Eintrag im eigenen DNS-Server | interne CA (herunterladbar) |
-| Lokal mit eigenem DNS-Namen und eigenem Zertifikat | A-Eintrag, Zertifikat und Schlüssel (PEM) aus der Firmen-PKI | eigenes, im Setup hochgeladen |
-| Lokal mit Namen im Ticketsystem (`name.local`) | nichts – der Server meldet den Namen per mDNS selbst an | interne CA (herunterladbar) |
-| Öffentlich über die Firmen-Firewall | Portweiterleitung (NAT), Reverse Proxy/WAF oder Zero-Trust-Tunnel | Let’s Encrypt bzw. vom Proxy/Tunnel |
-| Öffentlich im Internet mit eigener Domain | öffentlicher DNS-Eintrag, Port 443 offen | Let’s Encrypt |
+| Ich möchte … | Adresse | Zertifikat | Was sonst nötig ist |
+|---|---|---|---|
+| nur im internen Netz arbeiten | leer (IP) oder eigener Name | Selbst signiert | bei einem Namen: A-Eintrag im eigenen DNS |
+| ein Zertifikat der eigenen Firmen-PKI verwenden | eigener Name | Eigenes Zertifikat hochladen | Zertifikat und Schlüssel als PEM |
+| aus dem Internet erreichbar sein | öffentliche Domain | Let’s Encrypt | öffentlicher DNS-Eintrag, Port 443 erreichbar |
+| einen Reverse Proxy oder Tunnel davorsetzen | öffentliche Domain | Selbst signiert | IP-Adresse des Proxys eintragen |
 
-Es gibt **nur HTTPS**: Port 80 bleibt geschlossen, auch eine Weiterleitung von `http://` gibt es
-nicht – die Adresse immer mit `https://` aufrufen. Der HTTPS-Port ist im Setup frei wählbar
-(Standard 443; mit Let’s Encrypt nur 443, geprüft wird ohne Port 80). Alles lässt sich später unter
-**Systemeinstellungen › Domain & HTTPS** ändern, wieder mit Bestätigung über die neue Adresse.
+Die Änderung gilt sofort und ohne Neustart. Über die IP-Adresse des Servers bleibt das Ticketsystem
+dabei immer erreichbar; ein Tippfehler sperrt also niemanden aus.
 
 Gut zu wissen:
 
-- **Ohne Internet** funktionieren alle lokalen Varianten. Let’s Encrypt sowie das Einschalten von
-  Office und Virenscan brauchen Internet (einmaliger Download).
-- **`name.local`** funktioniert unter Windows 10/11, macOS, iOS/iPadOS und Linux (Avahi), aber nur
-  im selben Netzsegment, nicht über VPN oder Router hinweg.
-- **HTTPS ist immer aktiv**, weil die Anmeldung nur über sichere Verbindungen läuft. Ohne gekauftes
-  Zertifikat stellt das Ticketsystem eines über seine interne CA aus.
+- **Nur HTTPS:** Port 80 bleibt geschlossen, eine Weiterleitung von `http://` gibt es nicht. Die
+  Adresse immer mit `https://` weitergeben.
+- **Zertifikatswarnung abstellen:** Beim selbst signierten Zertifikat das Stammzertifikat unter
+  `https://<Adresse>/ticket-system-ca.crt` laden und auf den Arbeitsplätzen als vertrauenswürdige
+  Stammzertifizierungsstelle einrichten (im Unternehmen am besten per Gruppenrichtlinie).
+- **Ohne Internet** funktioniert alles außer Let’s Encrypt und den Signaturen des Virenscanners.
 - **Passkeys** brauchen einen Namen statt einer IP-Adresse und ein vertrauenswürdiges Zertifikat.
-- Details zu Reverse Proxy, Tunnel, Zertifikaten und Diagnose:
-  [docs/OPERATIONS.md](docs/OPERATIONS.md#https-und-domainwechsel).
+- Reverse Proxy, Tunnel und Fehlersuche: [Betrieb](app/docs/OPERATIONS.md#adresse-und-https).
 
 ## Was enthalten ist
 
 - Benutzerkontoanfragen, optionale Kontogültigkeit, Rollen und serverseitige Berechtigungsprüfung.
-- Ticket-Board und Listenansicht, Prioritäten, Fristen, Geschäftszeiten, Archiv und Störungen.
+- Ticket-Board und Listenansicht, Prioritäten, Archiv und Störungen, auch bei vielen tausend Tickets
+  seitenweise geladen.
+- Lösungsfristen nach Geschäftszeiten, Pausen und Feiertagen in Ortszeit, mit eigenen Zeitzonen je Standort.
+- Auswertungen nach Zeitraum, Status, Kategorie und Priorität; Zahlen je Person nur nach Freigabe.
+- Löschregeln je Kategorie (behalten, anonymisieren, löschen) mit Vorschau, Bedenkzeit und Löschsperre.
 - Nachrichten, Anhänge, Teilaufgaben, eigene/geteilte/wiederkehrende Aufgaben und Genehmigungen.
 - Play/Stop-Zeiterfassung direkt an Todos: Teilaufgaben buchen auf ihr Ticket, eigene Aufgaben
   haben einen persönlichen Zeitverlauf mit verschlüsselter Tätigkeitsdokumentation.
@@ -80,49 +81,33 @@ Gut zu wissen:
 - Benutzer werden über einen Assistenten angelegt (Konto, Organisation, Kontakt und Arbeitszeiten,
   Rechte, Übersicht) – identisch beim Annehmen einer Kontoanfrage. Zusatzangaben wie Personalnummer,
   Kostenstelle, Gebäude/Raum, Eintrittsdatum und Arbeitstage liegen verschlüsselt.
-- PDF-Vorschau und optionale, schreibgeschützte Office-Oberfläche über isolierte Dokumentendienste.
-- SMTP mit verschlüsselter, dauerhafter Versandqueue; LDAP und Outlook nach Einrichtung.
+- Vorschau für PDF- und Office-Dateien direkt im Browser, ohne zusätzlichen Dienst.
+- Zuschaltbarer Virenscanner (ClamAV) für alle hochgeladenen Dateien.
+- SMTP mit verschlüsselter, dauerhafter Versandqueue; LDAP nach Einrichtung.
 - Argon2id, widerrufbare Sitzungen, MFA mit TOTP/Passkeys, CSRF-Schutz und Feldverschlüsselung.
 - Benutzerbezogenes Design über mehrere Geräte und Ticket-Timer mit verpflichtender Tätigkeitsdokumentation.
 
 Die Liste beschreibt den Funktionsumfang des Codes, keine Zusicherung eines vollständigen
 Funktionstests jeder Installation oder von Fehlerfreiheit. Externe Dienste benötigen passende
-Konfiguration und eigene Tests. [Prüfstand und Grenzen](docs/VERIFICATION.md).
+Konfiguration und eigene Tests. [Prüfstand und Grenzen](app/docs/VERIFICATION.md).
 
 **Personenbezogene Daten:** Verschlüsselungsumfang, Aufbewahrung, Datenexport und notwendige
-Betreiberentscheidungen stehen in [Datenschutz](docs/DATENSCHUTZ.md). Der Installer allein stellt
+Betreiberentscheidungen stehen in [Datenschutz](app/docs/DATENSCHUTZ.md). Der Installer allein stellt
 keine allgemeine DSGVO-Konformität her.
 
 <details>
-<summary>Office-Ansicht (nur lesen)</summary>
+<summary>Office-Vorschau und Virenscanner</summary>
 
-Die Office-Ansicht nutzt einen zusätzlichen ONLYOFFICE-Dienst: Tabellen mit Arbeitsblättern,
-Word-Dokumente und Präsentationen werden in dessen Office-Oberfläche geöffnet. Die Ansicht
-ist schreibgeschützt; Änderungen am Original sind gesperrt. Fehlende Schriftarten oder
-besondere Office-Funktionen können weiterhin zu Abweichungen von Microsoft Office führen.
-Neue Office-Uploads sind für DOCX, XLSX, PPTX und ODT/ODS/ODP freigegeben; die zusätzlichen
-Formate müssen zur erkannten Dateistruktur passen. Makroformate bleiben gesperrt.
+**Office-Vorschau:** DOCX, XLSX, PPTX und ODT/ODS/ODP werden auf dem Server mit LibreOffice in ein PDF
+umgewandelt und im Browser angezeigt. Das ist eine reine Ansicht; Schriftarten oder besondere
+Office-Funktionen können von Microsoft Office abweichen. Makroformate bleiben gesperrt, Dateien über
+15 MB werden heruntergeladen statt angezeigt. Die Vorschau ist immer dabei und muss nicht eingerichtet
+werden. Sie läuft unter einem eigenen Benutzer ohne Zugriff auf Datenbank, Schlüssel und Anmeldung.
 
-Eingeschaltet wird sie im Setup oder unter **Systemeinstellungen › Domain & HTTPS**. Aus
-Sicherheitsgründen läuft sie unter einer **eigenen Herkunft**, damit eine Schwachstelle im
-Office-Dienst nicht an die Anmeldung im Ticketsystem kommt:
-
-- **Eigener Port** derselben Adresse (Standard, z. B. `https://helpdesk.local:8443`): funktioniert
-  mit IP-Adresse, eigenem DNS-Namen und `name.local`, ohne zweiten DNS-Eintrag und mit demselben
-  Zertifikat. Den Port gegebenenfalls in der Firewall freigeben.
-- **Eigene Subdomain** (z. B. `office.example.com`): für öffentliche Varianten möglich, hinter
-  Reverse Proxy oder Tunnel Pflicht. Dafür braucht es einen DNS-Eintrag bzw. eine Proxy- oder
-  Tunnel-Route.
-
-Mit interner CA muss das CA-Zertifikat auf dem Arbeitsplatz eingerichtet sein, sonst kann der
-Browser die eingebettete Office-Ansicht nicht laden (die Seite zeigt dann einen Hinweis mit Link).
-Beim ersten Start braucht ONLYOFFICE einige Minuten; bis dahin bleibt die PDF-Vorschau verfügbar.
-Mindestens etwa **7 GB RAM für den gesamten Stack** vorsehen, mit Virenscanner entsprechend mehr.
-Dateien über 15 MiB bleiben auf den Download beschränkt. Die Dokumentendienste halten
-entschlüsselte Arbeitskopien im Container; Zugriff auf Docker/Server bleibt deshalb privilegiert.
-
-Technische Grundlage: [ONLYOFFICE Docker-Installation](https://helpcenter.onlyoffice.com/docs/installation/docs-community-install-docker.aspx)
-und [JWT-Absicherung](https://api.onlyoffice.com/docs/docs-api/get-started/how-it-works/security/).
+**Virenscanner:** Unter **Systemeinstellungen › Adresse & HTTPS** einschalten. Er braucht 2 GB freien
+Arbeitsspeicher und beim ersten Mal Internet für die Signaturen. Das Ticketsystem läuft während der
+Einrichtung normal weiter. Sobald der Scanner bereit ist, wird jede hochgeladene Datei geprüft;
+ungeprüfte Dateien werden dann abgelehnt.
 
 </details>
 
@@ -137,13 +122,11 @@ Anmeldung. Das Gerät wird über ein HttpOnly-Cookie und einen benutzergebundene
 Datenbanknachweis erkannt. Ein neues Gerät benötigt einen neuen Nachweis. Eine reine
 Passkey-Regel verlangt den Passkey weiterhin bei jeder Anmeldung.
 
-Passkeys benötigen einen **Domainnamen mit vertrauenswürdigem HTTPS**, nicht nur eine
-LAN-IP. `PUBLIC_URL` wird vom Installer inklusive HTTPS-Port gesetzt und als
-`WEBAUTHN_ORIGIN` an die App übergeben. Nach einer Domainänderung Installer erneut ausführen;
-Passkeys sind an ihre bisherige Domain gebunden und müssen bei einer anderen Domain neu
-registriert werden. Die Pflicht zu Passkeys kann nur über die passend konfigurierte
-HTTPS-Domain aktiviert werden. Bestehende Sitzungen behalten ihre normale Laufzeit;
-die neue Anmelderegel greift bei der nächsten Anmeldung.
+Passkeys benötigen einen **Namen mit vertrauenswürdigem HTTPS**, eine IP-Adresse reicht nicht. Sie sind
+an die Adresse gebunden, unter der sie eingerichtet wurden, und müssen nach einer Änderung der Adresse
+neu registriert werden. Die Pflicht zu Passkeys lässt sich nur aktivieren, wenn unter
+**Systemeinstellungen › Adresse & HTTPS** ein Name eingetragen ist. Bestehende Sitzungen behalten ihre
+normale Laufzeit; die neue Anmelderegel greift bei der nächsten Anmeldung.
 
 Eigene Verfahren unter **Persönliche Einstellungen → Sicherheit → MFA / Passkeys verwalten**
 einrichten. Zuerst TOTP aktivieren. Neue Passkeys sowie das Entfernen von Schlüsseln oder
@@ -160,7 +143,7 @@ Superadmin zurücksetzen. Als letzter Rettungsweg auf dem Server:
 
 ```bash
 cd /opt/ticket-system
-docker compose -f ops/docker/docker-compose.yml --env-file ops/docker/.env exec app node dist/cli/unlock.js admin --reset-mfa
+docker compose -f app/docker/docker-compose.yml --env-file app/config/.env exec --user 10001:10001 app node dist/cli/unlock.js admin --reset-mfa
 ```
 
 Dieser explizite Serverbefehl widerruft die bisherigen Verfahren/Sitzungen des genannten
@@ -211,18 +194,18 @@ die Freigabe erfolgt erst nach vollständiger Prüfung. Das
 Tageskontingent beträgt für normale Konten einmal, für Admins viermal die eingestellte
 Dateigröße, für die gesamte Installation mindestens 20 GB. Dateien über 15 MB werden
 heruntergeladen statt vorgerendert. Die abschließende Prüfung hält jede Datei einmal im
-Arbeitsspeicher, höchstens zwei gleichzeitig: Bei 1 GB mindestens 6 GB RAM einplanen, bei
-2000 MB mindestens 8 GB. Die In-App-Datenbanksicherung (Systeminfo) ist auf 512 MB begrenzt;
+Arbeitsspeicher, höchstens zwei gleichzeitig. Die In-App-Datenbanksicherung (Systeminfo) ist auf 512 MB begrenzt;
 Installationen mit großen Anhängen zusätzlich auf Datenbankebene sichern (`mariadb-dump`).
 
 Die In-App-Sicherung ist mit einer Passphrase verschlüsselt (AES-256-GCM, Schlüssel per scrypt) und
 lässt sich in **jede** Installation einspielen – auch in eine neuere Version (mit Warnhinweis und
-Bestätigung). Details: [docs/OPERATIONS.md](docs/OPERATIONS.md#sicherung-in-der-oberfläche).
+Bestätigung). Details: [Betrieb](app/docs/OPERATIONS.md#sicherung-in-der-oberfläche).
 
 Optionaler vollständiger 500-MiB-Test (isolierte Datenbank-Nachbildung, ca. 1–2 GB RAM):
 
 ```bash
-RUN_LARGE_UPLOAD_TEST=1 npm run test --workspace=apps/server -- test/uploads.test.ts
+cd app
+RUN_LARGE_UPLOAD_TEST=1 npm run test --workspace=server -- test/uploads.test.ts
 ```
 
 Der reguläre Testlauf überspringt diesen großen Test. Der MariaDB-CI-Test prüft separat
@@ -234,27 +217,15 @@ das Schema-Upgrade und einen echten verschlüsselten 8-MiB-Datenblock.
 Benachrichtigungen einschalten und die Browser-Abfrage erlauben. Die Freigabe gilt pro
 Konto und Browser-Gerät. Neue In-App-Meldungen erscheinen dann auch als Desktop-Mitteilung;
 ein Klick öffnet das zugehörige Ticket bzw. die Aufgabenliste. Voraussetzung sind ein
-unterstützter Desktop-Browser und vertrauenswürdiges HTTPS (bei lokalen IPs Caddy-CA installieren).
+unterstützter Desktop-Browser und vertrauenswürdiges HTTPS (beim selbst signierten Zertifikat das Stammzertifikat einrichten).
 Ein Tab des Ticket-Systems muss geöffnet bleiben, auch im Hintergrund. Die Prüfung erfolgt
 alle 30 Sekunden, bei Verbindungsfehlern mit längeren Abständen. Bei geschlossener App gibt
 es keinen Web-Push. Alte Meldungen werden beim Aktivieren nicht nachträglich eingeblendet.
 
-SMTP, LDAP und Microsoft Graph benötigen eigene Zugangsdaten. Für Graph muss die
-Anwendungsberechtigung im Tenant auf das vorgesehene Postfach begrenzt werden.
-Tickettermine dürfen nur Admins erstellen, auch mit externen E-Mail-Adressen
-(maximal 20 Teilnehmende und 20 Terminerstellungen pro Stunde). Im persönlich verbundenen
-Outlook-Kalender gelten dieselben Empfänger-/Ratenlimits für das eigene Konto.
+SMTP und LDAP benötigen eigene Zugangsdaten.
 
 <details>
-<summary>Outlook einrichten und E-Mail-Vorlagen</summary>
-
-Unter Systemeinstellungen → Outlook Tenant-ID, Client-ID und das gültige Client-Secret
-der eigenen Microsoft-Entra-App speichern. Auch der zentrale Speichern-Button übernimmt
-das neu eingegebene Secret. Für persönliche Kalender muss die Redirect-URI
-`https://DEIN-HOST/api/v2/outlook/callback` einschließlich eines abweichenden Ports exakt
-registriert sein; delegierte Berechtigungen: `Calendars.ReadWrite`, `offline_access`, `User.Read`.
-Für Tickettermine zusätzlich App-only-Kalenderberechtigungen und ein begrenztes Supportpostfach
-einrichten. Ohne diese externen Zugangsdaten ist keine echte Microsoft-Verbindung möglich.
+<summary>E-Mail-Vorlagen</summary>
 
 E-Mail-Vorlagen unterstützen `{{subject}}`, `{{message}}`, `{{recipient}}`,
 `{{recipientName}}`, `{{username}}`, `{{company}}`, `{{portalName}}`, `{{portalUrl}}`,
@@ -262,9 +233,7 @@ E-Mail-Vorlagen unterstützen `{{subject}}`, `{{message}}`, `{{recipient}}`,
 Vorlage fügen Variablen an der Cursorposition ein. Name und Benutzername stehen bei
 Kontobenachrichtigungen zur Verfügung; sonst dient die Empfängeradresse als Name.
 Datum und Uhrzeit verwenden die ausgewählte Unternehmenszeitzone.
-Die Signatur wird anschließend ergänzt. Externe Einladungen benötigen kein Portal-Konto.
-Die optionalen ClamAV-Einstellungen für große Dateien liegen in
-`ops/docker/clamav/clamd.conf` ([offizielle Konfigurationsdokumentation](https://docs.clamav.net/manual/Installing/Docker.html)).
+Die Signatur wird anschließend ergänzt.
 
 </details>
 
@@ -298,32 +267,31 @@ Am einfachsten über die Oberfläche (siehe **Online-Updates** unten). Manuell, 
 
 ```bash
 cd /opt/ticket-system
-bash ops/docker/backup.sh
-bash ops/verify-and-pull.sh
-bash install.sh
+bash app/scripts/backup.sh
+bash app/scripts/verify-and-pull.sh
+bash install/install.sh
 ```
 
 `verify-and-pull.sh` holt den neuen Stand, zeigt die Änderungen, prüft alle Dateien per SHA-256
-gegen `install-manifest.sha256` und übernimmt erst nach Bestätigung des angezeigten Commits
+gegen `install/install-manifest.sha256` und übernimmt erst nach Bestätigung des angezeigten Commits
 (Fast-Forward). Ist für Online-Updates ein GPG-Schlüssel hinterlegt, muss der Stand zusätzlich damit
 signiert sein (Security-Audit R-14).
 
 Der Installer übernimmt bestehende Daten und Schlüssel, sichert die Datenbank, prüft das
 Laufzeit-Datenbankkonto und bringt die Datenbank auf das aktuelle Schema. Es gibt keine
-Migrationsdateien: `apps/server/src/db/schema.ts` beschreibt das vollständige Schema, der Abgleich
-legt nur Fehlendes an und erweitert Spalten verlustfrei – **vorhandene Daten werden nie gelöscht**.
+Migrationsdateien: `app/server/src/db/schema.ts` beschreibt das vollständige Schema, der Abgleich
+legt Fehlendes an und erweitert Spalten verlustfrei; entfernt werden nur Reste ausdrücklich entfernter
+Funktionen. **Tickets, Konten und Einstellungen bleiben erhalten.**
 Würde eine Anpassung Daten kosten, bricht er ab, bevor etwas geändert wird. Der dauerhaft laufende
-App-Container besitzt absichtlich keine DDL-Zugangsdaten. Details: [docs/OPERATIONS.md](docs/OPERATIONS.md).
+App-Container besitzt absichtlich keine DDL-Zugangsdaten. Details: [Betrieb](app/docs/OPERATIONS.md).
 
-**Online-Updates:** Standardmäßig gesperrt. Jedes Update wird einzeln auf dem Server freigegeben
-und dann in der Oberfläche eingespielt; danach sperrt sich der Updater automatisch wieder. Er läuft
-als systemd-Dienst direkt auf dem Server, kein Container erhält Zugriff auf den Docker-Socket.
-Details unten.
+**Online-Updates:** Bei der Ersteinrichtung wählt man, ob Updates direkt in der Oberfläche eingespielt
+werden dürfen. Bei „Aktivieren“ genügt danach ein Klick auf **Jetzt aktualisieren**. Bei „Deaktivieren“
+(Voreinstellung) gibt root jedes Update einzeln auf dem Server frei. Der Updater läuft als
+systemd-Dienst direkt auf dem Server, kein Container erhält Zugriff auf den Docker-Socket. Details unten.
 
 <details>
-<summary>Betrieb, Fehlersuche, optionale Dienste und Entwicklung</summary>
-
-## Docker Compose
+<summary>Betrieb, Fehlersuche und Entwicklung</summary>
 
 ### Befristete Benutzerkonten
 
@@ -339,39 +307,50 @@ Superadmin darf nicht befristet werden. Bestehende Konten bleiben ohne Datum gü
 Alle Befehle im Installationsverzeichnis ausführen:
 
 ```bash
-docker compose -f ops/docker/docker-compose.yml --env-file ops/docker/.env ps
-docker compose -f ops/docker/docker-compose.yml --env-file ops/docker/.env logs --tail=100 app mariadb caddy
-docker compose -f ops/docker/docker-compose.yml --env-file ops/docker/.env restart app
+docker compose -f app/docker/docker-compose.yml --env-file app/config/.env ps
+docker compose -f app/docker/docker-compose.yml --env-file app/config/.env logs --tail=100 app mariadb
+docker compose -f app/docker/docker-compose.yml --env-file app/config/.env restart app
 ```
 
-Der Stack enthält App, MariaDB, Caddy und Gotenberg. Datenbank und Office-Dienst haben
-keine veröffentlichten Host-Ports. Images und Node-Basisimages sind per Digest festgelegt;
-Sicherheitsaktualisierungen der Digests müssen bewusst geprüft und eingepflegt werden.
+Es laufen zwei Container: `app` (Ticketsystem, HTTPS, Office-Vorschau, Virenscanner) und `mariadb`.
+Nach außen ist nur der HTTPS-Port von `app` offen. Die Basisimages sind per Digest festgelegt;
+Aktualisierungen kommen mit den Updates des Ticketsystems.
 
-Wenn das Proxy-Netz kollidiert, `EDGE_SUBNET` in `ops/docker/.env` auf ein freies privates
-Subnetz setzen. Compose und Proxy-Vertrauen verwenden denselben Wert.
+Kollidiert das Docker-Netz mit dem eigenen Netz, `EDGE_SUBNET` in `app/config/.env` auf ein freies
+privates Subnetz setzen und `bash install/install.sh` ausführen.
 
-### Bestehende Installation startet nicht / Datenbankanmeldung scheitert
+### Installation startet nicht / Datenbankanmeldung scheitert
 
-`bash install.sh` erhält Passwörter einschließlich aller `=`-Zeichen. Es richtet das
+`bash install/install.sh` erhält Passwörter einschließlich aller `=`-Zeichen. Es richtet das
 eingeschränkte Laufzeitkonto mit Root-Rechten ein und prüft dessen Anmeldung über TLS,
 bevor die App neu gestartet wird. DDL-Zugangsdaten gelangen nicht in die laufende App.
 
-Bei älteren Installationen wird das ursprünglich von MariaDB generierte Root-Passwort
-aus den vorhandenen Containerlogs übernommen. Sind diese nicht mehr vorhanden, muss
-das tatsächliche bestehende Root-Passwort einmalig als `DB_ROOT_PASSWORD` in
-`ops/docker/.env` eingetragen werden. Der Installer kann ein verlorenes Passwort nicht
-rekonstruieren und bricht dann ab, ohne Daten oder Volumes zu löschen.
+Fehlt ein Schlüssel oder Passwort zu einer vorhandenen Datenbank, bricht der Installer ab, ohne Daten
+oder Volumes zu löschen. Beides steckt im Wiederherstellungs-Kit.
 
-### Online-Updates: Freigabe je Update
+### Online-Updates
 
-Updates sind standardmäßig gesperrt. Ein Update läuft in drei Schritten:
+| Einstellung | Bedeutung |
+| --- | --- |
+| **Aktiviert** | Ein Superadmin spielt Updates jederzeit in der Oberfläche ein, bestätigt mit Passwort und 2FA-Code. |
+| **Deaktiviert** | Zusätzlich muss root jedes Update auf dem Server freigeben. |
 
-1. **Freigeben** – per SSH als root auf dem Server (`/opt/ticket-system` ist das
-   Standard-Installationsverzeichnis; als normaler Benutzer `sudo` voranstellen):
+Gewählt wird bei der Ersteinrichtung. Später unter Systemeinstellungen › Info & Updates **Ausschalten**
+oder auf dem Server als root (`/opt/ticket-system` ist das Standard-Installationsverzeichnis):
+
+```bash
+bash /opt/ticket-system/app/scripts/online-updates.sh enable --always   # dauerhaft aktivieren
+```
+
+Nach der Ersteinrichtung lässt sich die Einstellung in der Oberfläche nur noch ausschalten. Wieder
+einschalten kann nur root, damit ein übernommenes Konto diese Sperre nicht aufheben kann.
+
+Bei deaktivierten Updates läuft ein Update in drei Schritten:
+
+1. **Freigeben** – per SSH als root auf dem Server (als normaler Benutzer `sudo` voranstellen):
 
    ```bash
-   bash /opt/ticket-system/ops/online-updates.sh enable
+   bash /opt/ticket-system/app/scripts/online-updates.sh enable
    ```
 
    Beim ersten Mal richtet der Befehl den Update-Dienst ein. Er holt den neuen Stand, zeigt Version,
@@ -387,13 +366,14 @@ tatsächlichen Installationsverzeichnis.
 
 Schutzmaßnahmen:
 
-- Der Updater ist ein systemd-Dienst auf dem Host (`ops/host-updater`). Die App legt nur eng
+- Der Updater ist ein systemd-Dienst auf dem Host (`app/scripts/updater`). Die App legt nur eng
   begrenzte Anfragen in `/var/lib/ticket-system-update/requests` ab. Kein Container hat Zugriff auf
-  den Docker-Socket. Ohne Freigabe kann der Dienst nur den Stand melden.
-- Eingespielt wird nur der freigegebene Commit, nur von `origin/main` und nur als Fortsetzung des
+  den Docker-Socket. Ob Updates aktiviert sind, steht in einer Datei, die nur root schreiben kann. Sind
+  sie deaktiviert und nichts ist freigegeben, kann der Dienst nur den Stand melden.
+- Eingespielt wird nur der angezeigte bzw. freigegebene Commit, nur von `origin/main` und nur als Fortsetzung des
   installierten Stands (Fast-Forward).
 - Vor jedem Lauf prüft der Server alle Dateien des Ziel-Commits per SHA-256 gegen
-  `install-manifest.sha256`, einschließlich der Dateiliste. Eine geänderte oder zusätzliche Datei
+  `install/install-manifest.sha256`, einschließlich der Dateiliste. Eine geänderte oder zusätzliche Datei
   bricht ab.
 - Vorher entsteht eine verschlüsselte Datensicherung. Schlägt ein Schritt fehl, wird automatisch die
   bisherige Version wiederhergestellt.
@@ -407,26 +387,26 @@ Schutzmaßnahmen:
 Weitere Befehle (als root):
 
 ```bash
-bash /opt/ticket-system/ops/online-updates.sh status                   # Dienst, Freigabe, Signaturprüfung
-bash /opt/ticket-system/ops/online-updates.sh enable --commit=<HASH>   # ohne Rückfrage (Automatisierung)
-bash /opt/ticket-system/ops/online-updates.sh disable                  # Freigabe zurückziehen, Dienst entfernen
+bash /opt/ticket-system/app/scripts/online-updates.sh status                   # Dienst, Einstellung, Freigabe, Signaturprüfung
+bash /opt/ticket-system/app/scripts/online-updates.sh enable --commit=<HASH>   # ohne Rückfrage (Automatisierung)
+bash /opt/ticket-system/app/scripts/online-updates.sh disable                  # Updates abschalten, Dienst entfernen
 ```
 
 `disable` entfernt Dienst, Konfiguration und hinterlegte Schlüssel. Daten und Einstellungen bleiben
-erhalten. Ein Lauf von `install.sh` behält den Zustand bei (`ONLINE_UPDATES` in `ops/docker/.env`).
+erhalten. Ein Lauf von `install/install.sh` behält den Zustand bei (`ONLINE_UPDATES` in `app/config/.env`).
 Rollbacks mit Schemaänderungen sind gesperrt und erfordern eine Wiederherstellung mit passendem
 Datenbank-Backup.
 
 ### Installer-Optionen
 
-Für den normalen Betrieb nicht nötig – alles Übrige wird im Setup bzw. in den Systemeinstellungen
-eingestellt. Für Automatisierung und Sonderfälle: [docs/OPERATIONS.md](docs/OPERATIONS.md#installer-optionen-automatisierung).
+Für den normalen Betrieb nicht nötig, alles Übrige steht in den Systemeinstellungen. Anderer
+HTTPS-Port, Zurücksetzen der Adresse und Sonderfälle: [Betrieb](app/docs/OPERATIONS.md#installer-optionen).
 
 ### Backups und Mailzustellung
 
 ```bash
-bash ops/docker/backup.sh
-bash ops/docker/restore.sh
+bash app/scripts/backup.sh
+bash app/scripts/restore.sh
 ```
 
 Backup-Anweisungen und erforderliche Parameter in den Skripten beachten. KEK,
@@ -444,34 +424,51 @@ Bei einem Absturz direkt nach der SMTP-Annahme kann eine Mail doppelt zugestellt
 Node.js 24+, für Integrationstests eine separate MariaDB-Testdatenbank:
 
 ```bash
+cd app
 npm ci
-npm run typecheck --workspace=apps/server
-npm run test --workspace=apps/server
-npm run build --workspace=apps/server
+npm run typecheck
+npm run test
+npm run build
 npm audit --audit-level=high
-bash ops/tests/installer-security.sh
+bash tests/installer-security.sh
 ```
 
-CI prüft zusätzlich den Upgrade-Pfad von Schema 0037 mit Bestandsdaten gegen MariaDB.
-Ein lokaler grüner Unit-Testlauf ersetzt keinen erfolgreichen Compose-/Upgrade-Test.
+CI prüft zusätzlich den Schema-Abgleich gegen eine echte MariaDB und führt die komplette
+Installation mit beiden Containern aus (`app/tests/container.sh`). Ein lokaler grüner Unit-Testlauf ersetzt keinen erfolgreichen Compose-/Upgrade-Test.
 
 Nach Quellcodeänderungen **vor Veröffentlichung**:
 
 ```bash
-node ops/create-install-manifest.mjs
-node ops/create-install-manifest.mjs --check
+node app/scripts/create-install-manifest.mjs
+node app/scripts/create-install-manifest.mjs --check
 ```
 
 Der erste Befehl aktualisiert Manifest und Installationsbefehle im README. Alle Änderungen
 gemeinsam veröffentlichen. CI weist ein veraltetes Manifest zurück. Das README ist als
 Hash-Vertrauensanker selbst nicht Teil des Manifests.
 
-Architektur, Grenzen und Sicherheitsentscheidungen: [docs](docs),
-[Sicherheitsmodell](docs/THREAT_MODEL.md), [Kryptografie](docs/CRYPTOGRAPHY.md), [Betrieb](docs/OPERATIONS.md), [Schwachstelle melden](SECURITY.md).
+Weiterführend: [Architektur](app/docs/ARCHITECTURE.md), [Sicherheitsmodell](app/docs/THREAT_MODEL.md),
+[Kryptografie](app/docs/CRYPTOGRAPHY.md), [Betrieb](app/docs/OPERATIONS.md),
+[Änderungen](app/docs/CHANGES.md), [Schwachstelle melden](.github/SECURITY.md).
 
 </details>
+
+## Aufbau des Repositorys
+
+| Ordner | Inhalt |
+|---|---|
+| `install/` | Installationsskript und Prüfsummen |
+| `app/web/` | Oberfläche (HTML, CSS, JavaScript) |
+| `app/server/` | Server (TypeScript) mit Tests |
+| `app/docker/` | Dockerfile, Compose-Datei, Einstellungen von Datenbank und Virenscanner |
+| `app/scripts/` | Sicherung, Wiederherstellung, Updates, Schlüsselwechsel, Releases |
+| `app/tests/` | Tests für Installer, Container, Sicherung und Datenbank |
+| `app/docs/` | Dokumentation |
+
+Auf dem Server kommen `app/config/` (Einstellungen und Schlüssel) und `app/backups/` dazu. Beide
+gehören nicht ins Repository und sind von Git ausgeschlossen.
 
 ## Lizenz
 
 CPAL-1.0. Originalprojekt [Ticket-System-web](https://github.com/ubodigat/Ticket-System-web)
-von U:Bodigat. Siehe [LICENSE](LICENSE), [NOTICE.md](NOTICE.md) und [CONTRIBUTORS.md](CONTRIBUTORS.md).
+von U:Bodigat. Siehe [LICENSE](LICENSE), [NOTICE.md](NOTICE.md) und [CONTRIBUTORS.md](app/docs/CONTRIBUTORS.md).

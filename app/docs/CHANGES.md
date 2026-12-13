@@ -1,0 +1,523 @@
+# Änderungen
+
+## 13.12.2026 – Nur noch zwei Container, Adresse & HTTPS vereinfacht, neue Ordnerstruktur, Fristen in Ortszeit, große Datenbestände, Löschregeln, Updates ab Einrichtung, Outlook entfernt
+
+Ersetzt die Erreichbarkeitsvarianten, den Host-Dienst und die Office-Ansicht vom 30.11.2026.
+
+- **Zwei Container statt bis zu acht:** `app` (Ticketsystem, HTTPS, Office-Vorschau, Virenscanner) und
+  `mariadb`. Jeder Dienst in `app` läuft unter einem eigenen Benutzer ohne Sonderrechte. ONLYOFFICE,
+  Gotenberg, cloudflared sowie die eigenen Container für Caddy und ClamAV entfallen.
+- **Systemeinstellungen › Adresse & HTTPS:** nur noch Adresse, Zertifikat (selbst signiert, Let’s Encrypt
+  oder eigenes) und optional die IP-Adresse eines Proxys. Gilt sofort, ohne Neustart, ohne Bestätigungsfrist
+  und ohne Host-Dienst. Über die IP-Adresse des Servers bleibt das Ticketsystem immer erreichbar;
+  `install/install.sh --reset-address` setzt alles zurück. Das Setup besteht nur noch aus einem Schritt.
+- **Behoben:** Das Einschalten von Virenscanner oder Office konnte die ganze Webseite lahmlegen, weil dabei
+  App und Webserver neu erstellt wurden. Der Virenscanner startet jetzt im Hintergrund und nur bei
+  ausreichend freiem Arbeitsspeicher; alles andere läuft weiter.
+- **Office-Dateien** werden als PDF-Vorschau direkt im Browser gezeigt, ohne eigene Adresse und ohne Port.
+- **Ordnerstruktur:** Programm unter `app/`, Installation unter `install/`. Das Hauptverzeichnis enthält
+  nur noch README, Lizenz und Hinweise.
+- **Installer:** nur noch vier Optionen. Fehlt der Schlüssel zu einer vorhandenen Datenbank, bricht er ab,
+  statt einen neuen zu erzeugen.
+- **Lösungsfristen in Ortszeit:** Geschäftszeiten, Pausen und Feiertage gelten in der Zeitzone des
+  Unternehmens, einschließlich Sommer- und Winterzeit. Standorte bekommen je Gruppe eigene Zeitzonen, Zeiten
+  und Feiertage. Bisher wurden die Zeiten als UTC gerechnet. Die Fristen offener Tickets werden beim ersten
+  Start neu berechnet. Wiederkehrende Tickets und Aufgaben behalten ihre Uhrzeit ebenfalls über die
+  Zeitumstellung; nach einem Ausfall entsteht nur ein Ticket statt aller verpassten.
+- **Ticketnummern** kommen aus einem gesperrten Zähler. Gleichzeitig angelegte Tickets können keine doppelte
+  Nummer mehr bekommen.
+- **Große Datenbestände:** Ticketlisten und Archiv laden seitenweise, Rechte prüft schon die Datenbank.
+  Beschreibungen werden erst mit dem einzelnen Ticket übertragen. Auswertungen rechnet die Datenbank statt
+  der Browser; längere Listen werden nachgeladen.
+- **Auswertung je Person** ist standardmäßig aus und wird von einem Superadmin für die Organisation
+  eingeschaltet.
+- **Aufbewahrung & Löschung** (neu, Systemeinstellungen): Regeln je Kategorie (behalten, anonymisieren,
+  löschen), Fristen für Anhänge, archivierte Konten, Kontoanfragen, Benachrichtigungen und Protokolle,
+  Löschsperre je Ticket, Vorschau und 24 Stunden Bedenkzeit. Ohne Regel wird wie bisher kein Ticket gelöscht.
+- **Sicherung einspielen:** Eine hochgeladene, aber nicht eingespielte Datei wird beim Schließen des Dialogs
+  bzw. nach 15 Minuten vom Server entfernt.
+- **Updates ab der Ersteinrichtung:** Das Setup fragt, ob Updates aktiviert werden. Dann genügt in der
+  Oberfläche ein Klick auf „Jetzt aktualisieren“, ohne Freigabe auf dem Server. Voreinstellung ist
+  „deaktiviert“. Auf dem Server schaltet `online-updates.sh enable --always` sie dauerhaft ein; die
+  Oberfläche kann sie nach der Einrichtung nur noch ausschalten.
+- **Outlook vollständig entfernt:** Kalenderanbindung, Tickettermine, Einstellungen, Routen und Texte.
+  Gespeicherte Zugangsdaten und Tokens werden beim ersten Start nach dem Update gelöscht.
+- **Code aufgeteilt:** Adminbereich, API-Aufrufe, Sprachtexte, Stylesheet sowie Ticket- und Benutzer-Routen
+  bestehen aus kleinen Dateien je Bereich statt weniger sehr großer. Nicht mehr genutzte Browser-Bibliotheken
+  (mammoth, xlsx, jszip) sind entfernt.
+- **Prüfung Oberfläche gegen Server:** Ein Test vergleicht jeden API-Aufruf der Oberfläche mit den Routen und
+  findet Syntaxfehler, fehlende Importe und fehlende Texte.
+- **Weniger Übertragung:** Browser laden Skripte und Stylesheet nur neu, wenn sie sich geändert haben.
+- **Entfernt:** `POST /api/v2/mail/send` (wurde von der Oberfläche nicht verwendet).
+
+## 30.11.2026 – Ein Installationsbefehl, Erreichbarkeit im Setup, Office ohne eigene Domain, nur HTTPS, Sicherungen für jede Installation
+
+- **Nur HTTPS:** Caddy öffnet keinen Port 80 mehr und leitet nichts von `http://` weiter; Compose
+  veröffentlicht nur den HTTPS-Port, der Installer öffnet in der Firewall nur ihn (und ggf. den
+  Office-Port). Let’s Encrypt prüft per TLS-ALPN-01 über Port 443 (keine HTTP-Challenge), deshalb ist
+  mit Let’s Encrypt nur Port 443 möglich. Die Option `--http-port` und das Feld „HTTP-Port“ entfallen.
+  Auch hinter Reverse Proxy und Zero-Trust-Tunnel läuft die Verbindung zum Server per HTTPS: Caddy
+  nutzt dort ein Zertifikat der internen CA, Proxy bzw. Tunnel prüfen es (nginx-Beispiel im Formular,
+  Tunnel-Route `https://caddy:443` mit „Origin Server Name“ und „CA Pool“ `/etc/ticket-system/ca.crt`).
+  Die interne Prüfung des Installers läuft ebenfalls per HTTPS mit CA und Namen. Die CA liegt jetzt
+  unter `app/config/tls/ca/ca.crt`.
+- **Sicherungen für jede Installation und Version** (Systemeinstellungen › Info & Updates):
+  - Neues Format 2: Die Datenschlüssel liegen im verschlüsselten Inhalt bei und werden beim
+    Einspielen mit dem Hauptschlüssel der Zielinstallation neu umhüllt; alle verschlüsselten Felder
+    werden für die Zielinstallation umgeschlüsselt, Verweise auf die Installation umgeschrieben
+    (`domain/backupRestore.ts`).
+  - Ältere Versionen werden wie bei einem Update angepasst, neuere abgelehnt. Nach dem Hochladen
+    zeigt die Oberfläche Version und Herkunft; bei Abweichungen wird erst nach ausdrücklicher
+    Bestätigung eingespielt (auch serverseitig geprüft). Danach nennt sie, was angepasst wurde.
+  - Die Passphrase muss beim Erstellen stark sein (nicht nur 16 Zeichen); die Oberfläche kann eine
+    sichere erzeugen. Der Ersteller steht nicht mehr unverschlüsselt im Dateikopf.
+  - Nach dem Einspielen wird der Fortschritt der Neuverschlüsselung zurückgesetzt. Vorher konnte er
+    als „fertig“ stehen bleiben, und alte Schlüsselversionen, die die eingespielten Daten noch
+    brauchten, hätten entfernt werden können.
+  - 2FA-Wiederherstellungscodes gelten ab jetzt auch nach dem Einspielen in eine andere Installation.
+  - Die ausstehende 2FA-Neueinrichtung (`users.totp_pending_secret_enc`) wird jetzt von Rotation und
+    Umschlüsselung erfasst.
+  - Sicherungen von vor dem 30.11.2026 lassen sich weiterhin in derselben Installation einspielen.
+  - Tests: `app/tests/mariadb-backup-portability.mjs` (echte MariaDB, zwei Installationen mit
+    eigenem Hauptschlüssel, ältere/neuere Version, altes Format), `test/backup-restore.test.ts`,
+    `test/version.test.ts`.
+
+- **Ein Befehl:** Das README nennt nur noch einen Installationsbefehl. Der Installer richtet das
+  Ticketsystem lokal über die IP ein; alles Weitere passiert im Setup im Browser. Signiertes Release,
+  Installer-Optionen und Proxy-/Tunnel-Details stehen in `docs/OPERATIONS.md`.
+- **Erreichbarkeit im Setup und unter Domain & HTTPS** (neuer Setup-Schritt, gemeinsames Formular
+  `js/web-access-form.js`), mit wählbarem HTTPS-Port:
+  - lokal über die IP-Adresse
+  - eigener DNS-Name mit herunterladbarer CA
+  - eigener DNS-Name mit hochgeladenem Zertifikat
+  - Name im Ticketsystem `name.local` per mDNS
+  - öffentlich über die Firmen-Firewall (NAT, Reverse Proxy/WAF oder Zero-Trust-Tunnel)
+  - öffentlich im Internet mit Let’s Encrypt
+  
+  Alle lokalen Varianten funktionieren ohne Internet.
+- **Der Server stellt selbst um:** Der neue Host-Dienst `ops/host-web` (systemd, gleiche Bauweise
+  wie der Updater) nimmt nur geprüfte Werte an, keine Pfade, Befehle oder freien Text. Er sichert
+  den Stand und ruft `install.sh --web-only` auf. Schlägt etwas fehl, stellt er sofort zurück. Wird
+  die neue Adresse nicht innerhalb von 10 Minuten über sich selbst bestätigt (Link mit einmaligem
+  Code), stellt ein Zeitgeber automatisch zurück. Berechtigung: Superadmin mit Passwort und 2FA,
+  im Setup das Setup-Token.
+- **Eigenes Zertifikat** (`--tls=custom`): Kette und unverschlüsselter Schlüssel als PEM. Geprüft
+  werden Format, Ablauf, Name bzw. IP und ob der Schlüssel passt, in der App (`node:crypto`) und auf
+  dem Server (openssl). Der Server prüft die Webseite danach gegen genau diesen öffentlichen
+  Schlüssel (Pinning).
+- **Office ohne eigene Domain:** Die Office-Ansicht läuft standardmäßig über einen eigenen Port
+  derselben Adresse. Das ist eine eigene Herkunft wie bei einer Subdomain, nur ohne zweiten
+  DNS-Eintrag und mit demselben Zertifikat. Damit geht Office auch mit IP und `name.local`. Hinter
+  Proxy und Tunnel bleibt die Subdomain. Office und Virenscan lassen sich im Setup bzw. unter
+  Domain & HTTPS ein- und ausschalten. Fehlt die CA auf dem Arbeitsplatz, zeigt die Office-Seite
+  einen Hinweis mit Download.
+- **CA-Zertifikat:** Das öffentliche CA-Zertifikat liegt zum Download unter `/ticket-system-ca.crt`.
+  Den Fingerabdruck zeigen Setup und Systemeinstellungen an.
+- **Tests:**
+  - `app/tests/host-web.sh`: ungültige Anfragen, Ports, Bestätigen, Zurückstellen, Rückfall bei
+    Fehlern, Geheimnisse nur als Dateien
+  - Erweiterungen in `app/tests/web-tls.sh`: eigenes Zertifikat, Office über Port oder Subdomain,
+    Wiederherstellung nach fehlgeschlagener Prüfung
+  - `app/server/test/web-access.test.ts`: Schema je Variante, Zertifikatsprüfung, Rechte, Step-up,
+    Bestätigung nur über die neue Adresse, CA-Download, Setup-Status nur mit Token
+  
+  Echte Caddy-Prüfung aller Kombinationen und Gegenproben für alle Sicherungen.
+
+## 30.11.2026 – Online-Updates: Freigabe je Update, danach automatisch gesperrt
+
+- **Neuer Ablauf:** Updates sind standardmäßig gesperrt. Root gibt jedes Update einzeln auf dem
+  Server frei (`bash <Installationsverzeichnis>/app/scripts/online-updates.sh enable`). Beim ersten Mal wird
+  dabei der Update-Dienst eingerichtet. Der Befehl holt den neuen Stand, zeigt Version, Änderungen
+  und Prüfsummen und fragt nach einer Bestätigung. Ohne Terminal geht das mit `--commit=<hash>`.
+  Danach wird das Update in der Oberfläche mit „Jetzt aktualisieren“ eingespielt.
+- **Automatische Sperre:** Die Freigabe nennt genau einen Commit und gilt für einen Lauf, höchstens
+  24 Stunden (`/etc/ticket-system-updater/armed`, nur root). Der Host-Updater verbraucht sie beim
+  Start, auch wenn das Update scheitert. Ohne Freigabe meldet der Dienst nur den Stand.
+  „Erneut ausrollen“ und „Zurücksetzen“ brauchen ebenfalls eine Freigabe.
+- **Prüfsummen:** Vor jeder Freigabe und vor jedem Lauf werden alle Dateien des Ziel-Commits direkt
+  aus Git per SHA-256 gegen `install-manifest.sha256` geprüft, einschließlich der Dateiliste.
+  Eingespielt wird nur der freigegebene Commit, nur von `origin/main` und nur als Fast-Forward.
+- **Signatur optional:** Updates funktionieren jetzt auch ohne GPG-Signatur. Vorher lehnte der
+  Updater jedes unsignierte Update ab. Ist ein Schlüssel hinterlegt (`enable --key=…` oder
+  Installation über einen signierten Release-Tag), bleibt die Signatur Pflicht.
+- **Oberfläche:** „Neue Version verfügbar“ mit „Was ist neu?“, dazu der Freigabe-Befehl mit
+  absolutem Pfad. Mit Freigabe erscheint „Update freigegeben bis …“ und „Jetzt aktualisieren“. Der
+  Hinweis auf die Prüfung (Prüfsummen bzw. Signatur) wird angezeigt. Die Anleitung ist neu
+  geschrieben.
+- **Manuelles Update:** `app/scripts/verify-and-pull.sh` nutzt dieselbe Prüfung: Änderungen zeigen,
+  Prüfsummen prüfen, Signatur nur bei hinterlegtem Schlüssel, Übernahme nach Bestätigung des Commits.
+- **Installer:** `ONLINE_UPDATES=true|false` ersetzt `UPDATE_ALLOW_MAIN_DEPLOY`; der alte Wert wird
+  übernommen. `--enable-updates` richtet nur den Dienst ein, die Freigabe bleibt ein eigener Schritt.
+- **Tests:** Freigabe (Commit-Pinning, einmalig, Ablauf, kaputte Freigabe), manipulierte Datei,
+  Datei außerhalb des Manifests, Signatur Pflicht bei hinterlegtem Schlüssel, manuelles Update,
+  Statusroute und Ablehnung ohne Freigabe in der App. Gegenprobe: Ohne Verbrauch, Ablaufprüfung,
+  Commit-Pinning, Hash-, Dateilisten- oder Signaturprüfung schlagen die Tests fehl.
+
+## 29.11.2026 – Wissensdatenbank: mehrere Kategorien, sichtbare Anhänge und Lösungen; Tab und Enter
+
+- **Mehrere Kategorien je Wissensartikel:** neue Tabelle `kb_article_categories` (Reihenfolge, erste
+  Kategorie zusätzlich in `kb_articles.category`, ältere Artikel behalten ihre Kategorie). API nimmt
+  `categories` (höchstens 20, nur bekannte, ohne Doppelte) an. Editor und Artikelansicht mit
+  Mehrfachauswahl; Filter, Zähler, Suche und Kacheln berücksichtigen alle Kategorien. Wird eine eigene
+  Kategorie gelöscht, rückt bei betroffenen Artikeln die nächste nach.
+- **Anhänge im Artikel-Editor waren unsichtbar:** Die Listen nutzten `.file-preview`, das im CSS
+  ausgeblendet ist. Das betraf auch die einem Ticket zugeordneten Lösungen (nur die Anzahl war zu
+  sehen, öffnen ging nicht), die Liste eigener Kategorien und Anhänge in Genehmigungen. Alle werden
+  jetzt angezeigt; zugeordnete Lösungen öffnen sich per Klick. Die Überschrift behält ihr Symbol.
+- Abzeichen „Neu“/„Aktualisiert“ in der Wissensdatenbank: gleiche Höhe wie die Kategorie, Schrift mittig.
+- **Tab in Listen:** In Textfeldern rückt Tab Listenpunkte (`- `, `1. `) ein, Umschalt+Tab aus – auch
+  für mehrere markierte Zeilen; in Editoren mit Formatierung ebenso für Aufzählungen. Außerhalb von
+  Listen bleibt Tab der Feldwechsel. Die Darstellung zeigt eingerückte Punkte als Unterliste.
+- **Enter bestätigt Dialoge:** In einzeiligen Feldern eines Dialogs löst Enter die Hauptaktion aus
+  (Speichern bzw. hervorgehobene Schaltfläche). Ausgenommen sind Suchfelder, Auswahllisten, Formulare
+  mit eigener Absendung und Felder mit eigener Enter-Logik; vorhandene Enter-Handler setzen jetzt
+  `preventDefault`, damit nichts doppelt ausgelöst wird. Fokussierbare Elemente mit Button-Rolle
+  reagieren ebenfalls auf Enter.
+- Tests: mehrere Kategorien (Anlegen, Ersetzen, Anzeigen, Löschen einer Kategorie), Einrücken und
+  verschachtelte Listen, CSS-Regressionstest für die sichtbaren Listen.
+- **Server-Befehle in der Oberfläche funktionierten nicht überall:** Info & Updates zeigte
+  `sudo bash app/scripts/online-updates.sh …` – relativ zum Installationsverzeichnis und mit `sudo`, das auf
+  Servern mit root-Anmeldung oft fehlt. Der Installer meldet jetzt das Installationsverzeichnis
+  (`HOST_INSTALL_DIR`, nur einfache absolute Pfade, sonst Standard `/opt/ticket-system`). Die
+  Oberfläche zeigt alle Server-Befehle mit absolutem Pfad und ohne `sudo` – auch Sicherungsschlüssel,
+  Wiederherstellungs-Kit und die Domain-Anleitung. `app/scripts/online-updates.sh` nennt in Hilfe und
+  Meldungen ebenfalls den absoluten Pfad. README und Betriebsdoku entsprechend. Tests: Pfadprüfung,
+  Statusroute liefert das Verzeichnis nur an Superadmins.
+
+## 23.11.2026 – Reverse Proxy und Zero-Trust-Tunnel, Firmenlogo bis 200 MB, Popups und Einstellungsfenster
+
+- **Domain & HTTPS** kennt drei Anbindungen: direkt (wie bisher), hinter einem Reverse Proxy oder über
+  einen Cloudflare-Zero-Trust-Tunnel. Die Seite erzeugt dazu Anleitung und Befehl (inkl. Nginx-Beispiel,
+  Nginx Proxy Manager, Tunnel-Hostnamen) und zeigt die aktuelle Anbindung an (`webMode` in
+  `/api/v2/system/info`).
+- Installer: `--web-mode=direct|proxy|tunnel`, `--trusted-proxy=<IPv4 bzw. Netz /16–/32 | local>`,
+  `--http-port=…`, `--tunnel-token-file=…`. Caddy lädt die Site-Blöcke jetzt aus
+  `app/docker/caddy-modes/` (`direct` bzw. `proxy`, jeweils auch für die Office-Subdomain). Im
+  Proxy-/Tunnel-Betrieb nimmt Caddy nur Verbindungen vom eingetragenen Absender an, trennt alle anderen,
+  übernimmt die Client-Adresse nur von dort und von rechts gelesen (`trusted_proxies_strict`) und
+  meldet der App immer HTTPS. Mit echtem Caddy geprüft: gefälschte `X-Forwarded-For`-Einträge
+  wirken nicht, fremde Absender werden getrennt, `/health` und interne Office-Pfade bleiben gesperrt.
+- Neuer optionaler Dienst `cloudflared` (Profil `tunnel`, Version per Digest fixiert): keine
+  Capabilities, schreibgeschützt, eigenes Netz für den ausgehenden Weg, Token als 0400-Datei statt als
+  Argument oder Umgebungsvariable. Im Tunnel-Betrieb bindet Caddy nur noch an `127.0.0.1` und der
+  Installer öffnet keine Firewall-Ports; hinter einem Proxy gibt er die passende, auf den Proxy
+  beschränkte Firewall-Regel aus. Der Host-Updater startet Caddy auch bei Änderungen in
+  `caddy-modes/` neu und zieht `cloudflared` bei Updates mit.
+- **Firmenlogo bis 200 MB:** Das Logo liegt nicht mehr als Base64-Text in den Einstellungen (die jede
+  Seite lädt, bisher max. ~650 KB), sondern läuft über den verschlüsselten, gestückelten Upload
+  (`purpose: company_logo`, inkl. Virenscan und Kontingenten) und wird über `GET /api/v2/branding/logo`
+  gestreamt (nur angemeldet, `inline`, `sandbox`-CSP, Cache je Logo-Version). Nur echte PNG-/JPEG-Bilder
+  (Signatur wird geprüft); hochladen darf, wer die Unternehmenseinstellungen ändern darf. Beim Speichern
+  wird nur ein fertig geprüfter Logo-Upload angenommen, das ersetzte Logo gelöscht; nie gespeicherte
+  Logos werden nach einem Tag verworfen. Logo-URLs und Data-URLs werden nicht mehr angenommen.
+- Popups öffnen sich immer über dem aktuell obersten (z. B. „Neue Kategorie“ aus den
+  Systemeinstellungen) – zentral für alle Dialoge, unabhängig davon, wie sie erzeugt werden.
+- Systemeinstellungen: fester Rahmen, Navigation und Inhalt nutzen die volle Höhe und scrollen getrennt.
+- Tests: Logo-Upload, -Auslieferung und -Übernahme (sechs neue Tests), Installer-Betriebsarten,
+  Token-Ablage und Tunnel-Umschaltung in `app/tests/web-tls.sh`.
+
+## 22.11.2026 – CodeQL #19 (Resource exhaustion) in den Systemeinstellungen
+
+- Die Längenprüfung der Ticketnummern erzeugte ihre Beispielnummer per `'9'.repeat(Stellenzahl)`. Die
+  Stellenzahl stammte aus der zusammengeführten Konfiguration; ein gespeicherter, nicht erneut geprüfter
+  Wert konnte so eine beliebig große Zeichenkette erzwingen (bei 1e9: Abbruch mit 500). Jetzt wird die
+  Stellenzahl wie in `buildTicketNumber` auf 6–12 begrenzt und die Zahl berechnet (`10 ** n - 1`).
+- Regressionstest mit manipulierter Stellenzahl und weiterhin erkannter zu langer Ticketnummer;
+  er schlägt mit dem alten Code fehl.
+
+## 22.11.2026 – Abhängigkeiten aktualisiert (Dependabot #17–#22)
+
+- Laufzeit: `@simplewebauthn/server` 14.1.0, `jose` 6.2.17, `nodemailer` 10.5.0, `sanitize-html` 2.18.2
+  (weiter exakt fixiert). Test: `vitest` 5.1.1. Node-Basisimage `node:26-bookworm-slim` auf den aktuellen
+  Multi-Arch-Digest `5df79989…` (Node 26.13.1).
+- Lockfile lokal mit genau diesen Versionen neu aufgelöst (ohne die `peer`-Markierungen einer anderen
+  npm-Version aus den Dependabot-Branches); alle geänderten Pakete mit geprüften Registry-Signaturen.
+
+## 06.11.2026 – Domain & HTTPS, Pausen in Geschäftszeiten, Aufgabenfenster
+
+- Systemeinstellungen › **Domain & HTTPS** (nur Superadmins): zeigt Portal-Adresse, Zertifikatsart und
+  Office-Oberfläche und erzeugt aus Domain, Erreichbarkeit (öffentlich/intern), ACME-E-Mail und optionaler
+  Office-Subdomain eine Anleitung: DNS-Einträge, Ports, Installer-Befehl, Verteilung des Stammzertifikats
+  bei internem Zertifikat sowie Hinweise zu Passkeys und Outlook. Die Oberfläche ändert nichts am Server;
+  Eingaben werden wie im Installer geprüft, der Befehl enthält keine Shell-Sonderzeichen. Neu dafür:
+  `TLS_MODE` wird an die App durchgereicht, `/api/v2/system/info` liefert `tlsMode` und `officeUrl`.
+- Geschäftszeiten: je Tag eine optionale Pause (z. B. Mittag), in der die Lösungsfrist nicht läuft.
+  Server (`sla.ts`) und Anzeige rechnen nach derselben Regel; der Server lehnt halbe oder außerhalb der
+  Geschäftszeit liegende Pausen ab. Sechs neue Tests.
+- Schwebendes Aufgabenfenster mit deckendem Glas-Hintergrund und Weichzeichner.
+
+## 06.11.2026 – Zeitraum bei erfasster Zeit
+
+- Zeiteinträge speichern Beginn und Ende (`started_at`/`ended_at` in `ticket_time_entries` und
+  `admin_todo_time_entries`). Beim Timer ist das der gemessene Zeitraum; eine angepasste Dauer ändert ihn nicht.
+- Manuelle Erfassung im Ticket: optional Datum und Uhrzeit des Beginns, sonst endet der Eintrag jetzt.
+  Der Server lehnt Zeiträume ab, die in der Zukunft enden oder mehr als ein Jahr zurückliegen (`invalid_period`).
+- Ticket, Druckansicht und Zeitverlauf der Aufgaben zeigen den Zeitraum, z. B. „06.11.2026 18:49 – 18:50“.
+  Ältere Einträge ohne Zeitraum zeigen weiter den Erfassungszeitpunkt. Datenexport enthält beide Felder.
+
+## 05.11.2026 – CI: Fremdschlüsselplanung vor neuen Spalten
+
+- Ursache von `Unknown column 'c.todo_id' in 'WHERE'` beseitigt: Der Schema-Planer prüft
+  verwaiste Zeilen nur, wenn Quell- und Zielspalten bereits im eingelesenen Schema existieren.
+  Neue Fremdschlüssel werden weiterhin nach Tabellen und Spalten angelegt und durch MariaDB geprüft.
+- Fünf Regressionstests decken fehlende Quell-/Zielspalten, vorhandene verwaiste Werte sowie
+  Neuinstallationen ab. Zwei davon reproduzierten den Fehler vor der Korrektur.
+- Der echte MariaDB-CI-Test prüft ausdrücklich Spalten-/Fremdschlüssel-Reihenfolge und das
+  Vorhandensein des Todo-Fremdschlüssels nach Abgleich und Neuinstallation.
+
+## 05.11.2026 – Status bei Zuordnung zu einer Großstörung
+
+- Der Server übernimmt bei der Zuordnung den aktuellen Status der Großstörung auch für normale
+  Benutzerkonten. Verbindung, Status und Protokoll werden gemeinsam in einer Transaktion gespeichert.
+- Warte-/Abschlusszeitpunkte werden konsistent gesetzt; private Texte der Großstörung werden nicht
+  kopiert. Erneute identische Zuordnung setzt weder die Wartefrist zurück noch verdoppelt sie den Verlauf.
+- Der Admin-Bereich benötigt keinen zusätzlichen Status-PATCH. Der Benutzerbereich zeigt eine
+  fehlgeschlagene Zuordnung ausdrücklich an, statt nur eine allgemeine Erfolgsmeldung auszugeben.
+- Zehn Regressionstests prüfen aktive Statuswerte, Wiederholung, Zugriffsgrenzen, Zeitstempel und Rollback.
+
+## 05.11.2026 – Wissensartikel, Suchfunktionen und Datenschutz
+
+- Neue Wissensartikel zeigen gewählte Anhänge in einem eigenen Bereich mit Anzahl und Entfernen.
+- Wissensdatenbankrechte verstehen JSON-Text und dekodierte Objekte. Zugeordnete Lösungen werden
+  mit Anzahl angezeigt; Ladefehler erscheinen als Fehler statt als vermeintlich leere Liste.
+- Ticketprotokoll mit Suche nach Person, Aktion, Details und Datum. Kategorie-F&A immer mit Suche.
+- Auswertungen mit 7-/30-/90-/365-Tage-Fenstern, aktuellem/vorherigem Monat, Jahr, Gesamtzeitraum
+  und freien Von-/Bis-Daten. Der letzte Kalendertag ist vollständig enthalten; nachfolgende Daten
+  sind ausgeschlossen. Das neue Browsermodul ist auch im Server-Assetverzeichnis registriert.
+- Todo-Optionen öffnen ein eigenes Editorfenster. Das Formular wird beim Schließen zurückgelegt,
+  damit Optionen, Bearbeiten und Wiederholungsregeln auch beim erneuten Öffnen funktionieren.
+- Kategorien-/Gruppen-Querverweise holen Ziel- und Editorfenster in beide Richtungen nach vorn.
+  Gruppenmitglieder mit Suche und kompakter, begrenzter Scroll-Liste; Auswahl bleibt beim Filtern erhalten.
+- Persönlicher Export umfasst eigene Todo-Zeiten und entschlüsselte Tätigkeitsnotizen.
+  Diagnosen enthalten keine URL-Abfrageparameter, SQL-/Fehlertexte oder Kontoidentifikatoren;
+  Docker-Diagnosen werden pro Dienst größenbegrenzt rotiert.
+- Datenschutzdokumentation beschreibt Verschlüsselung, technische Fristen und Betreiberpflichten.
+  Kein pauschales Konformitätsversprechen für alle Länder oder Einsatzbereiche.
+- Typecheck, Build, 618 Tests erfolgreich (ein Test übersprungen), 23 JS-Dateien syntaktisch geprüft.
+  Formulartests verwenden DOM-Testersatz; kein neuer visueller Browser-/Docker-Gesamttest.
+
+## 05.11.2026 – Formulare, Gruppen und Todo-Zeiterfassung
+
+- Kategorie beim Anlegen von Benutzer- und Admin-Tickets unter die Anhänge verschoben.
+- Auswahllisten dürfen nach oben ausweichen; schwebende Personenmenüs und Mehrfachauswahlen
+  werden aus dem scrollbaren Dialog gelöst. Kalender berücksichtigen die verfügbare Fenstergröße.
+- Kontaktkarte verbreitert, Todo-Hintergrund stärker abgedunkelt und weichgezeichnet,
+  Arbeitszeiten kompakter und Einschätzungen zu Auswirkung/Dringlichkeit dezenter gestaltet.
+- Untergruppen einzeln aufklappbar; Benutzerlisten zeigen zunächst zwei Gruppen und einen
+  aufklappbaren Rest. Rechte in der Benutzerzusammenfassung nach Bereichen getrennt.
+- Überlaufende Gruppenaktionen umbrechen; Systemeinstellungen nutzen ihre Inhaltsbreite,
+  Board-Spalten richten ihre Höhe nach dem tatsächlichen Platz unter der Werkzeugleiste.
+- Teilaufgaben per Enter erstellen, Fehler beim Speichern anzeigen und danach die eigene
+  Person wieder vorauswählen. Doppelte Button-ID zwischen Ticket und Todo-Liste beseitigt.
+- Todo-Zeiterfassung: Play/Stop je Aufgabe; Teilaufgaben verwenden die Ticket-Zeiterfassung,
+  eigene Todos erhalten eigene, verschlüsselt dokumentierte Zeiteinträge samt Verlaufsansicht.
+  Pro Admin ist insgesamt nur ein Timer aktiv; Mitgliedschaft und Sichtbarkeit werden geprüft.
+- Genehmigungsrechte und Benutzerprofil unterstützen JSON-Text und vom Treiber dekodierte
+  Objekte; nicht berechtigte Konten erhalten keinen ausführbaren Anfordern-Button.
+- Typecheck, Build und 610 Tests erfolgreich (ein Test übersprungen); 22 JS-Dateien syntaktisch
+  geprüft. Browserkontrolle vom Computer-Use-Werkzeug abgebrochen; kein visueller Gesamtnachweis
+  und kein vollständiger Neuinstallationstest mit Docker/MariaDB in diesem lokalen Lauf.
+
+## 04.11.2026 – HTTPS und LAN-Domains
+
+- Explizite TLS-Auswahl mit `--tls=internal|acme|auto`; bestehende Ports, Bind-Adresse
+  und TLS-Auswahl bleiben beim erneuten Konfigurieren erhalten.
+- `--web-only` repariert die bestehende Domain-/Webkonfiguration mit vorheriger Sicherung
+  und Caddy-Validierung, ohne Image-Build oder Datenbankabgleich.
+- Lokale Webprüfung mit passendem Hostnamen/SNI und CA-Prüfung, öffentliche interne CA
+  zum Einrichten des Client-Vertrauens exportiert; keine unsichere TLS-Ausweichlösung.
+- Bootstrap bricht bei lokalen Quellcodeänderungen ab, statt sie per Reset zu löschen.
+- LAN-Anleitung, Prüfgrenzen und Shell-Regressionsprüfung ergänzt; Manifestgenerator
+  erhält die Argumente der Installationsbefehle beim Aktualisieren der Prüfsummen.
+
+## 04.11.2026 – Ticketformular, F&A, Kontaktdaten, Rechte, Aufgaben, Wissensdatenbank, Online-Updates
+
+### Board und Ticketformular
+- Board-Leiste neu: Suche links, Arbeitsansichten in einer Zeile daneben, „Neues Ticket“ und
+  „Störung erstellen“ rechts in der Bannerzeile (vorher zerfiel die Leiste in ein Raster mitten in der Seite).
+- Benutzer-Dashboard: Kategorie, Betreff, Beschreibung und die Dringlichkeitsangabe sind Pflichtfelder
+  (markiert, fehlende Felder werden hervorgehoben); keine Kategorie ist mehr vorausgewählt. Der Server
+  verlangt für Benutzer eine bestehende, aktive Kategorie. Dasselbe gilt für „Neues Ticket“ im Admin-Bereich.
+- Systemeinstellungen › Ticketformular: Variante „Wer ist betroffen? / Wie dringend?“ oder direkte
+  Priorität (Niedrig/Normal/Hoch). Auswirkung und Dringlichkeit werden als eigene Felder gespeichert,
+  die Priorität rechnet der Server daraus; im Ticket erscheinen sie deutlich hervorgehoben (Stufe 1–3).
+
+### Themenleiste und F&A
+- Je Kategorie „In der Themenleiste anzeigen“; die ganze Leiste lässt sich ausblenden.
+- Jede Kachel öffnet zuerst eine F&A-Seite mit schnellen Tipps (Suche ab sechs Einträgen), darunter
+  „Ticket erstellen“ mit vorausgewählter Kategorie. Pflege über den Stift an der Kachel oder in den
+  Systemeinstellungen (Rechte „Kategorien“ oder „Tipps (F&A) pflegen“); reiner Text mit einfachem Markdown.
+
+### Kategorien und Gruppen
+- Kategorien liegen jetzt in den Systemeinstellungen (Suche, Gruppenfilter, Schalter für die
+  Themenleiste, Tipps). Symbole verlinken von der Kategorie zur Gruppe und von der Gruppe zu ihren Kategorien.
+- Ticketnummern: ab fünf Kategorien gibt es eine Suche in den Kategorieformaten.
+
+### Kontaktdaten und Konto
+- Im Ticket öffnet der Name ein Menü (Hover, Fokus oder Klick): „Kontaktdaten anzeigen“ oder „Ticket-Historie“.
+- Systemeinstellungen › Kontaktdaten & Profile: welche Angaben Admins sehen (Standard, je Gruppe,
+  je Admin-Konto); gilt serverseitig für Kontaktkarte und Personenverzeichnis. Superadmins und die
+  Benutzerverwaltung sehen alles.
+- Konto in den persönlichen Einstellungen als kompakte Übersicht wie beim Anlegen eines Kontos; jedes
+  Feld (auch Gebäude, Raum, Arbeitszeiten, Erreichbarkeit …) einzeln für die Selbstverwaltung freigebbar.
+  Der Server übernimmt nur freigegebene Teile des Profils und verwirft nie gespeicherte Angaben.
+
+### Rechte
+- Rechte in vier Gruppen mit Sammel-Häkchen: Verwaltung, Funktionen, Module, Systemeinstellungen.
+  Neu: einzelne Einstellungsbereiche (Allgemein, Ticketformular, Kategorien, Unternehmen, Ticketnummern,
+  Benachrichtigungen, Lösungsfristen, Genehmigungsworkflow) und „Tipps (F&A) pflegen“. Der Server prüft
+  jeden geänderten Einstellungsschlüssel; sicherheitsrelevante Bereiche bleiben Superadmins vorbehalten.
+  Kategorien anlegen/ändern verlangt jetzt das Recht „Kategorien“ (vorher jede Admin-Person per API).
+
+### Aufgabenliste
+- Schnelleingabe (Enter), Gruppierung nach Fälligkeit (überfällig, heute, demnächst, ohne Datum),
+  Zähler an den Reitern, klarere Chips für Ticket und Fälligkeit.
+- Als verschiebbares Fenster anheftbar: bleibt über Seitenwechsel sichtbar, Position und Größe werden
+  gemerkt, mit Tastatur verschiebbar, einklappbar.
+
+### Wissensdatenbank
+- Behoben: Anhänge und zugeordnete Tickets wurden nicht angezeigt (Liste war per CSS ausgeblendet).
+- Artikelansicht über die volle Breite: Inhalt, Info-Leiste, Anhänge (mit Größe, Löschen, Ziehen &
+  Ablegen), zugeordnete Tickets mit Titel und Status (Zuordnung lösbar). Kategorie mit Suche.
+- Editor: Überschriften, Absatz, unterstrichen, durchgestrichen, Code, Zitat, Codeblock, Trennlinie,
+  Einzug, Formatierung entfernen, Rückgängig/Wiederholen.
+
+### Systemeinstellungen und Updates
+- Schmalere Eingabefelder, Knöpfe für Sicherung erstellen/einspielen auf einer Höhe.
+- `sudo bash app/scripts/online-updates.sh enable|disable|status`: Online-Updates mit einem Befehl ein- und
+  ausschalten (prüft genau einen Signaturschlüssel und den Fingerabdruck). Solange aktiv, zeigt
+  Info & Updates einen Warnhinweis mit dem Befehl zum Ausschalten. Test: `app/tests/online-updates.sh` (CI).
+
+### Tests
+- `admin-rights-profiles.test.ts`: delegierte Einstellungen (inkl. Ablehnung fremder Bereiche),
+  Kategorie- und F&A-Rechte, Sichtbarkeit von Kontaktdaten (Person vor Gruppe vor Standard),
+  Selbstverwaltung des Profils, Pflichtkategorie und Priorität aus Auswirkung/Dringlichkeit.
+
+## 04.11.2026 – Security-Audit (Stand d174169): R-14, R-29, R-30, R-31 und Checkliste
+
+### R-30 Gruppen-Sichtbarkeit (hoch)
+- Zentrale Prüfung `ticketRouteGuard` (domain/ticketAccess.ts) für jede Route unter
+  `/api/v2/tickets/:id` und alle Rollen; ohne Zugriff Antwort 404 (verrät nicht, dass es das Ticket
+  gibt). Neue Routen sind automatisch erfasst; Ausnahme nur die Genehmigungsentscheidung.
+- Gruppen sind abgeschottet: ein nicht zugewiesenes Ticket einer fremden Gruppe ist nicht mehr für jede
+  Admin-Person sichtbar (gleiche Regel im Frontend).
+- `first-response-times` liefert nur sichtbare Tickets und keine Zuordnungsdaten; Zusammenführen prüft
+  Quelle und Ziel; Benachrichtigungen (auch Erwähnungen und die API `POST /notifications`) nur an Konten
+  mit Zugriff; Aufgabenliste, Zeiterfassung, Vertretungsliste, Wissensdatenbank (Zähler, Quellticket)
+  und verknüpfte Großstörungen im Sichtbarkeitsbereich; Zuständige einer Teilaufgabe müssen das Ticket
+  sehen dürfen.
+- Tests: `ticket-route-guard.test.ts` ruft jede Route mit „Admin anderer Gruppe“, „fremdes Konto“ und
+  „Superadmin“ gegen die echte App auf (66 Fälle, Gegenprobe ohne Prüfung schlägt fehl);
+  `security-audit-2026-11-04.test.ts`.
+
+### R-29 Speicherbedarf (mittel)
+- Upload-Abschluss, Typprüfung (file-type als Datenstrom) und Virenscan (clamd INSTREAM) arbeiten
+  Teilstück für Teilstück statt mit einem Puffer in Dateigröße.
+- Sicherung und Wiederherstellung in der Oberfläche komprimieren und verschlüsseln als Datenstrom; beim
+  Einspielen wird der GCM-Tag zuerst über die ganze Datei geprüft, danach stückweise entschlüsselt. Im
+  Speicher liegt höchstens die verschlüsselte Datei. Dabei behoben: Beim Überschreiten der Größengrenze
+  blieb das Erstellen einer Sicherung hängen.
+- Tests: `uploads.test.ts` (keine Allokation in Dateigröße, 500-MiB-Durchlauf), `backup.test.ts`,
+  `security-audit-2026-11-04.test.ts` (Office-Erkennung aus Teilstücken, clamd-Protokoll).
+
+### R-31 Build-Kontext und Laufzeit-Image (niedrig)
+- `.dockerignore` als Positivliste: Schlüssel, Sicherungen, Kits, TLS-Material und `.env`-Dateien
+  erreichen den Docker-Daemon nicht mehr.
+- Laufzeit-Abhängigkeiten aus eigener Stufe (`npm ci --omit=dev`): kein typescript, tsx, vitest oder
+  @types im Image. Geprüft mit einem echten Image-Build.
+
+### R-14 Signierte Releases (niedrig)
+- Behoben: `verify_release_tag` im Installer verglich nur den ersten Fingerabdruck der Schlüsseldatei.
+  Ein angehängter Fremdschlüssel konnte Tags signieren. Jetzt zählt der Hauptschlüssel in der Signatur
+  selbst (VALIDSIG), und die Schlüsseldatei darf genau einen Schlüssel enthalten.
+- `app/scripts/create-release.sh` (init/tag) für signierte Tags und Release-Assets; der Installer
+  hinterlegt den geprüften Release-Schlüssel automatisch für Online-Updates.
+- Test: `app/tests/release-signature.sh` (in der CI), inklusive drei Angriffsvarianten.
+
+### Checkliste und Empfehlungen
+- Warnung in Info & Updates, solange ein Wiederherstellungs-Kit unter `ops/` liegt; deutlichere
+  Aufforderung im Installer.
+- Auskunft und Datenexport (DSGVO Art. 15/20) vom Server: vollständig, entschlüsselt, ohne Geheimnisse,
+  mit Passwort bzw. für andere Personen nur durch Superadmins mit TOTP, protokolliert.
+- Löschkonzept für Sicherungen dokumentiert; lokale Aufbewahrung über `BACKUP_KEEP_LOCAL` in `.env`.
+- Patch-Updates: fastify 5.12.8, @fastify/rate-limit 11.2.2, argon2 0.45.2, jose 6.2.15, kysely 0.29.8,
+  otpauth 9.6.0, vitest 5.1.0, pdfjs-dist 6.5.438 (mit `isEvalSupported: false`), jszip 3.10.2.
+  Prüfsummen der Vendor-Bibliotheken werden jetzt getestet.
+
+## 04.11.2026 – Schema ohne Migrationen, Online-Update, Review-Fixes und Arbeitsansichten
+
+### Datenbank und Update
+- Keine Migrationsdateien mehr: `app/server/src/db/schema.ts` beschreibt das vollständige Schema,
+  `node dist/cli/schema.js` gleicht jede Datenbank ab – fehlende Tabellen, Spalten, Indizes und
+  Fremdschlüssel werden angelegt, Spalten nur verlustfrei erweitert, nie etwas gelöscht. Würde eine
+  Anpassung Daten kosten, bricht der Abgleich ab, bevor etwas geändert wird. Die App startet nur mit
+  passendem Schema (`schema_state`). Test: Upgrade einer bestehenden Installation (Stand 11/2026)
+  ohne Datenverlust und Gleichheit mit einer Neuinstallation (`app/tests/mariadb-security.mjs`).
+- Online-Update in einem Durchgang: Prüfung, verschlüsselte Sicherung, Signaturprüfung, Build,
+  Schema-Abgleich, Neustart mit Healthcheck; bei einem Fehler automatische Rückkehr zur vorherigen
+  Version. Neue Oberfläche mit Änderungsliste, Ablauf, Sicherungsstatus und „Erneut ausrollen“.
+- Ältere Sicherungen lassen sich nach einem Update einspielen, solange keine gesicherte Spalte fehlt.
+
+### Review vom 02.11.2026
+1. Rechteausweitung behoben: nur Superadmins legen Admin-Konten an, befördern oder vergeben
+   Zusatzrechte – auch beim CSV-Import. Admins mit „Benutzerverwaltung“ verwalten nur Konten der
+   Rolle „Benutzer“ (wie früher „Benutzerverwaltung (nur Benutzer)“). Test: `review-2026-11.test.ts`.
+2. Neue Installationen verlangen TOTP oder Passkey für Admin-Konten; das Setup gibt dem ersten
+   Superadmin einen Einrichtungscode. Bestehende Installationen werden nicht umgestellt, Superadmins
+   sehen einen Hinweis. Test: `review-2026-11.test.ts`.
+3. Schlüsselrotation: versioniertes Feldformat (Format, Schlüsselversion, IV, Ciphertext, Tag), DEK-
+   Versionen, KEK-Schlüsselbund, AAD-gebundene DEK-Umhüllung, fortsetzbare Neuverschlüsselung,
+   `app/scripts/rotate-keys.sh`; `SCHEMA_VERSION` entfällt. Tests: `crypto.test.ts`, MariaDB-Integration.
+4. Sicherung neu: asymmetrisch verschlüsselte Datensicherung ohne KEK/.env, direkt gestreamt,
+   Wiederherstellungs-Kit getrennt und nicht auf dem Server, externe Kopie über restic oder S3,
+   Warnung in der Oberfläche, täglicher Timer, Restore-Test. Test: `app/tests/backup-roundtrip.sh`.
+5. Jede Verbindung arbeitet in UTC, MariaDB zusätzlich mit `default_time_zone = '+00:00'`; CI-Lauf
+   mit `TZ=Europe/Berlin` für MariaDB und Node. Tests: `db-connection.test.ts`, MariaDB-Integration.
+6. Installation signierter Release-Tags mit unabhängig veröffentlichtem Fingerabdruck
+   (`INSTALL_REF`, `INSTALL_SIGNER_FINGERPRINT`, README). Der Release-Schlüssel und der erste
+   signierte Tag müssen vom Maintainer erstellt werden (docs/OPERATIONS.md).
+7. Dateiverschlüsselung von MariaDB (Tabellen, Redo-/Undo-Log, temporäre Dateien, Aria, Binlog).
+   Test: `app/tests/mariadb-encryption-at-rest.sh` (kein Klartext im Volume, ohne Schlüssel unlesbar).
+8. `app`, `mariadb`, `caddy`: `cap_drop: [ALL]` mit minimalen `cap_add`, `no-new-privileges`,
+   Speicher-/CPU-Grenzen, `read_only` für `app` und `caddy`. Mit dem Test aus Punkt 7 geprüft.
+9. Kanban auf dem Handy: Spalten untereinander in voller Höhe; Lizenzhinweis im Seitenfuß.
+10. Enge Rate-Limits (Anmeldung, MFA, Setup, Passwort, Update …) in der Datenbank, über Neustarts
+    hinweg; das grobe globale Limit bleibt bewusst im Speicher (dokumentiert). Test: MariaDB-Integration.
+11. Druckansicht ohne Inline-Style (Klassen statt `style=`). Test: `review-2026-11.test.ts`.
+12. Anmeldeseite ruft ohne Sitzung keine geschützten Endpunkte mehr auf (`/api/v1/auth/session`).
+13. Dokumentation wiederhergestellt: `SECURITY.md` (Meldeweg), `docs/THREAT_MODEL.md`,
+    `docs/ARCHITECTURE.md`, `docs/CRYPTOGRAPHY.md`, `docs/OPERATIONS.md`.
+14. HSTS ohne `preload` (Caddy und Helmet).
+15. Eigener, per HKDF abgeleiteter Schlüssel je Zweck für Office-Token, MFA-Zwischentoken und
+    Anmeldedrosselung. Test: `review-2026-11.test.ts`.
+
+### Bedienung (Bewertung 11/2026, Etappe 1)
+- Systemeinstellungen breiter und höher.
+- Arbeitsansichten über dem Board: Alle offenen, Mir zugewiesen, Nicht zugewiesen, Antwort nötig,
+  Frist gefährdet – mit Zählern; geschlossene Tickets standardmäßig ausgeblendet.
+- Benutzerportal mit Service-Einstieg („Wie können wir helfen?“); Priorität ergibt sich aus
+  Auswirkung und Dringlichkeit statt Selbsteinstufung.
+- Ticket: kopierbarer Direktlink, Schutz vor dem Schließen mit ungesendeten Eingaben.
+- Tätigkeitsbeschreibung der Zeiterfassung abschaltbar (Systemeinstellungen › Allgemein).
+
+## 29.10.2026 – Verwaltungsdialoge und Planung
+
+- Erklärte Wartefristen mit abschaltbarer Erinnerung und wählbarer automatischer Schließung.
+- Zwölf E-Mail-Vorlagenvariablen mit Einfügeschaltflächen und validierte Zeitzonenauswahl.
+- Bearbeitbare, durchsuchbare Textbausteine; Neuanlage vor den Verwaltungslisten.
+- Separate Wissensdatenbank-Leseansicht und durchsuchbare wiederkehrende Tickets.
+- Mehrere Abwesenheitszeiträume mit Überschneidungsprüfung und zeitgerechter Vertretung.
+- Personenauswahl innerhalb des sichtbaren Fensters und direkt anklickbare Ticket-Teilaufgaben.
+- Neu gegliederte interne Kommunikation; vorhandene Bedienelemente und Funktionen bleiben erhalten.
+
+## 26.10.2026 – persönlicher Arbeitsbereich und MFA
+
+- Optionale, schreibgeschützte ONLYOFFICE-Oberfläche mit signierter Dokumentenkonfiguration,
+  zeitlich begrenzten Dateifreigaben und isoliertem Docker-Profil.
+- TOTP-/Passkey-Regeln einschließlich zusätzlichem Nachweis alle 14 Tage pro Gerät;
+  einmalige Wiederherstellungscodes und expliziter Server-Rettungsweg.
+- Verschlüsselte, kontobezogene Darstellungseinstellungen und gespeicherte Klappzustände
+  für die Systemeinstellungen.
+- Serverseitiger Ticket-Timer mit dauerhafter Erfassung, erforderlicher Tätigkeitsbeschreibung
+  und optionalen Lösungsnotizen; gemeinsamer, atomarer Abschluss.
+- Migrationen 0050/0051 und zusätzliche Rechte-, Ablauf-, Wiederverwendungs- und Persistenztests.

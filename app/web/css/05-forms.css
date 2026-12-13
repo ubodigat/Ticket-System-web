@@ -1,0 +1,877 @@
+/* --- 6. Formulare --------------------------------------------------------- */
+
+.field {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    margin-bottom: var(--space-4);
+}
+
+label {
+    font-size: var(--fs-xs);
+    font-weight: 600;
+    color: var(--text-sec);
+    text-transform: uppercase;
+    letter-spacing: 1px;
+}
+
+.print-frame {
+    position: fixed;
+    right: 0;
+    bottom: 0;
+    width: 0;
+    height: 0;
+    border: 0;
+    visibility: hidden;
+}
+
+.field-help {
+    display: inline-flex;
+    align-items: center;
+    vertical-align: -2px;
+    margin-left: 4px;
+    color: var(--text-sec);
+    text-transform: none;
+    letter-spacing: normal;
+    cursor: help;
+}
+
+.field-help:hover,
+.field-help:focus-visible {
+    color: var(--primary-solid);
+}
+
+input,
+select,
+textarea {
+    width: 100%;
+    padding: 10px 14px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-control);
+    background: var(--field-bg);
+    color: var(--text);
+    font-family: inherit;
+    font-size: var(--control-font);
+    outline: none;
+    transition: border-color var(--ease), box-shadow var(--ease), background var(--ease);
+}
+
+input,
+select {
+    height: var(--control-h);
+    min-height: var(--control-h);
+    padding-top: 0;
+    padding-bottom: 0;
+}
+
+textarea {
+    min-height: 96px;
+    line-height: 1.5;
+    resize: vertical;
+}
+
+input::placeholder,
+textarea::placeholder {
+    color: var(--text-sec);
+    opacity: 0.8;
+}
+
+input:hover,
+select:hover,
+textarea:hover {
+    border-color: var(--hover-border);
+}
+
+input:focus,
+select:focus-visible,
+textarea:focus {
+    border-color: var(--primary-solid);
+    box-shadow: var(--focus-ring);
+}
+
+input:disabled,
+select:disabled,
+textarea:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+}
+
+input[type="checkbox"],
+input[type="radio"] {
+    width: 16px;
+    height: 16px;
+    min-height: 0;
+    padding: 0;
+    margin: 0;
+    flex-shrink: 0;
+    cursor: pointer;
+    accent-color: var(--primary-solid);
+    box-shadow: none;
+}
+
+input[type="file"] {
+    display: none;
+}
+
+/* Klickbare Drag&Drop-Zone für Anhänge (der <input type=file> selbst bleibt unsichtbar) */
+.dropzone {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 22px 16px;
+    border: 2px dashed var(--border);
+    border-radius: var(--radius-control);
+    background: var(--field-bg);
+    color: var(--text-sec);
+    font-size: var(--fs-sm);
+    text-align: center;
+    cursor: pointer;
+    transition: border-color var(--ease), background var(--ease), color var(--ease);
+}
+
+.dropzone:hover,
+.dropzone.drag-over {
+    border-color: var(--primary-solid);
+    background: var(--sel-bg);
+    color: var(--text);
+}
+
+/* Allgemeines Feedback für jede Drag&Drop-Zone ohne eigene .drag-over-Regel (z. B. Wissensdatenbank-Editor, interne Notizen) */
+.drag-over {
+    outline: 2px dashed var(--primary-solid);
+    outline-offset: -2px;
+    background: var(--sel-bg);
+    border-radius: var(--radius-control);
+}
+
+.dropzone strong {
+    color: var(--text);
+}
+
+.dropzone i,
+.dropzone svg {
+    color: var(--primary-solid);
+}
+
+/* Ans Design angepasste, abgerundete Tooltip-Box (ersetzt native title-Tooltips) */
+.custom-tooltip {
+    position: fixed;
+    z-index: 9999;
+    max-width: 280px;
+    padding: 6px 10px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--bg2);
+    color: var(--text);
+    font-size: var(--fs-sm);
+    line-height: 1.4;
+    box-shadow: var(--shadow-modal);
+    pointer-events: none;
+    opacity: 0;
+    transform: translateY(2px);
+    transition: opacity 0.12s var(--ease), transform 0.12s var(--ease);
+}
+
+.custom-tooltip.visible {
+    opacity: 1;
+    transform: translateY(0);
+}
+
+.password-requirements-popover {
+    position: fixed;
+    z-index: 9999;
+    padding: var(--space-3);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--bg2);
+    color: var(--text);
+    font-size: var(--fs-sm);
+    line-height: 1.4;
+    box-shadow: var(--shadow-modal);
+    opacity: 0;
+    pointer-events: none;
+    transform: translateY(-4px);
+    transition: opacity 0.12s var(--ease), transform 0.12s var(--ease);
+}
+
+.password-requirements-popover.open {
+    opacity: 1;
+    transform: translateY(0);
+}
+
+.password-requirements-popover strong {
+    display: block;
+    margin-bottom: 6px;
+}
+
+.pwreq-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--danger);
+}
+
+.pwreq-row.is-met {
+    color: var(--success);
+}
+
+.pwreq-icon svg {
+    display: block;
+}
+
+.code-input {
+    height: 52px;
+    text-align: center;
+    font-size: 20px;
+    letter-spacing: 6px;
+}
+
+/* Auswahlliste (<select>) */
+select {
+    cursor: pointer;
+}
+
+option {
+    background: var(--bg2);
+    color: var(--text);
+}
+
+/* Gestaltete Liste in Chromium 135+; andere Browser zeigen das Systemmenü */
+@supports (appearance: base-select) {
+
+    select,
+    ::picker(select) {
+        appearance: base-select;
+    }
+
+    select {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+    }
+
+    select::picker-icon {
+        content: '';
+        width: 7px;
+        height: 7px;
+        margin: -4px 2px 0 0;
+        border-right: 2px solid var(--text-sec);
+        border-bottom: 2px solid var(--text-sec);
+        transform: rotate(45deg);
+        transition: transform var(--ease);
+    }
+
+    select:open::picker-icon {
+        transform: translateY(4px) rotate(225deg);
+    }
+
+    select:open {
+        border-color: var(--primary-solid);
+        box-shadow: var(--focus-ring);
+    }
+
+    ::picker(select) {
+        position-area: block-end span-inline-end;
+        position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+        position-try-order: normal;
+        max-height: var(--picker-max, 260px);
+        overflow-y: auto;
+        margin: 6px 0;
+        padding: 6px;
+        border: 1px solid var(--border);
+        border-radius: var(--radius-lg);
+        background: var(--bg2);
+        box-shadow: var(--shadow-float);
+        opacity: 0;
+        transform: translateY(-4px);
+        transition: opacity var(--ease), transform var(--ease), overlay 0.18s allow-discrete, display 0.18s allow-discrete;
+    }
+
+    select:open::picker(select) {
+        opacity: 1;
+        transform: translateY(0);
+    }
+
+    @starting-style {
+        select:open::picker(select) {
+            opacity: 0;
+            transform: translateY(-4px);
+        }
+    }
+
+    select option {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        min-height: var(--option-h);
+        padding: 0 var(--space-3);
+        border-radius: var(--radius-control);
+        background: transparent;
+        color: var(--text);
+        font-size: var(--control-font);
+        cursor: pointer;
+        transition: background var(--ease), color var(--ease);
+    }
+
+    select option+option {
+        margin-top: 2px;
+    }
+
+    select option:hover,
+    select option:focus-visible {
+        background: var(--hover-bg);
+        outline: none;
+    }
+
+    select option:checked {
+        background: var(--sel-bg);
+        color: var(--sel-text);
+        font-weight: 600;
+    }
+
+    select option::checkmark {
+        order: 1;
+        margin-left: auto;
+        content: '✓';
+        font-weight: 700;
+    }
+}
+
+/* Mehrfachauswahl – gleicher Look wie <select> */
+.multi-select-container {
+    position: relative;
+    user-select: none;
+}
+
+.multi-select-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    height: var(--control-h);
+    padding: 0 14px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-control);
+    background: var(--field-bg);
+    color: var(--text);
+    font-size: var(--control-font);
+    cursor: pointer;
+    outline: none;
+    transition: border-color var(--ease), box-shadow var(--ease);
+}
+
+.multi-select-header:hover {
+    border-color: var(--hover-border);
+}
+
+.multi-select-header:focus-visible,
+.multi-select-container.open .multi-select-header {
+    border-color: var(--primary-solid);
+    box-shadow: var(--focus-ring);
+}
+
+.multi-select-container.is-disabled {
+    opacity: 0.55;
+    pointer-events: none;
+}
+
+.ms-text {
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.ms-text.is-placeholder {
+    color: var(--text-sec);
+}
+
+.ms-arrow {
+    flex-shrink: 0;
+    width: 7px;
+    height: 7px;
+    margin: -4px 2px 0 0;
+    border-right: 2px solid var(--text-sec);
+    border-bottom: 2px solid var(--text-sec);
+    transform: rotate(45deg);
+    transition: transform var(--ease);
+}
+
+.multi-select-container.open .ms-arrow {
+    transform: translateY(4px) rotate(225deg);
+}
+
+.multi-select-dropdown {
+    position: absolute;
+    top: 100%;
+    left: 0;
+    right: 0;
+    z-index: var(--z-dropdown);
+    margin-top: 6px;
+    padding: 6px;
+    max-height: 260px;
+    overflow-y: auto;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    background: var(--bg2);
+    box-shadow: var(--shadow-float);
+    opacity: 0;
+    transform: translateY(-4px);
+    visibility: hidden;
+    pointer-events: none;
+    transition: opacity var(--ease), transform var(--ease), visibility var(--ease);
+}
+
+.ms-search {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    width: 100%;
+    margin-bottom: 6px;
+    /* Deckend statt des durchscheinenden Feld-Hintergrunds, sonst schimmern beim Scrollen
+       Zeilen durch die fixierte Suchzeile (siehe .multi-select-dropdown, gleicher Ton) */
+    background: var(--bg2);
+}
+
+.multi-select-dropdown.open {
+    opacity: 1;
+    transform: translateY(0);
+    visibility: visible;
+    pointer-events: auto;
+}
+
+.ms-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: var(--option-h);
+    padding: 0 var(--space-3);
+    border-radius: var(--radius-control);
+    color: var(--text);
+    font-size: var(--control-font);
+    font-weight: 400;
+    letter-spacing: 0;
+    text-transform: none;
+    cursor: pointer;
+    transition: background var(--ease), color var(--ease);
+}
+
+.ms-row+.ms-row {
+    margin-top: 2px;
+}
+
+.ms-row:hover {
+    background: var(--hover-bg);
+}
+
+.ms-row:has(input:checked) {
+    background: var(--sel-bg);
+    color: var(--sel-text);
+    font-weight: 600;
+}
+
+/* Auswahl-Zeilen mit Checkbox oder Radio */
+.checkbox-list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+}
+
+.check-row,
+.filter-toggle {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: var(--row-h);
+    padding: 8px var(--space-3);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-control);
+    background: var(--field-bg);
+    color: var(--text);
+    margin-bottom: 2%;
+    font-size: var(--control-font);
+    font-weight: 400;
+    letter-spacing: 0;
+    text-transform: none;
+    cursor: pointer;
+    transition: border-color var(--ease), background var(--ease), color var(--ease);
+}
+
+.check-row:hover,
+.filter-toggle:hover {
+    border-color: var(--hover-border);
+}
+
+.check-row:has(input:checked),
+.filter-toggle:has(input:checked) {
+    border-color: var(--sel-border);
+    background: var(--sel-bg);
+}
+
+.check-row small {
+    color: var(--text-sec);
+    font-size: var(--fs-sm);
+}
+
+.bh-days-row {
+    flex-direction: row;
+    flex-wrap: wrap;
+}
+
+.check-row.compact {
+    min-height: auto;
+    padding: 6px 10px;
+    font-size: var(--fs-sm);
+    gap: 8px;
+}
+
+/* Listenansicht: Tabelle mit Filtern, gespeicherten Ansichten und Mehrfachauswahl */
+#list-view {
+    padding: var(--space-4);
+}
+
+.list-view-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    margin-bottom: var(--space-3);
+}
+
+.list-view-toolbar select {
+    width: auto;
+    min-width: 140px;
+}
+
+.list-view-toolbar #lv-search {
+    flex: 1 1 220px;
+}
+
+.list-view-bulk-bar {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-3);
+    margin-bottom: var(--space-3);
+    border: 1px solid rgba(var(--primary-rgb), 0.3);
+    border-radius: var(--radius-control);
+    background: rgba(var(--primary-rgb), 0.08);
+}
+
+.list-view-bulk-bar select {
+    width: auto;
+}
+
+#lv-selected-count {
+    font-weight: 600;
+    color: var(--text);
+}
+
+.list-view-table-wrap {
+    overflow-x: auto;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-control);
+}
+
+.list-view-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: var(--fs-sm);
+}
+
+.list-view-table th {
+    position: sticky;
+    top: 0;
+    padding: 10px 12px;
+    text-align: left;
+    background: var(--bg2);
+    color: var(--text-sec);
+    font-size: var(--fs-xs);
+    text-transform: uppercase;
+    letter-spacing: 0.02em;
+    border-bottom: 1px solid var(--border);
+    white-space: nowrap;
+}
+
+.list-view-table th[data-sort] {
+    cursor: pointer;
+    user-select: none;
+}
+
+.list-view-table th[data-sort]:hover {
+    color: var(--text);
+}
+
+.list-view-table th.sorted-asc::after {
+    content: ' ▲';
+}
+
+.list-view-table th.sorted-desc::after {
+    content: ' ▼';
+}
+
+.list-view-table td {
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: middle;
+}
+
+.list-view-table tr.lv-row:hover {
+    background: var(--card-hover);
+}
+
+.list-view-table .lv-title {
+    max-width: 320px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* Eigene Felder je Kategorie: Editor in der Kategorie-Verwaltung */
+.custom-fields-editor {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    margin-bottom: var(--space-2);
+}
+
+.custom-field-row {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    padding: var(--space-2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-control);
+    background: var(--field-bg);
+}
+
+.custom-field-row-main {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+}
+
+.custom-field-row .cf-label {
+    flex: 1 1 160px;
+    min-width: 0;
+}
+
+.custom-field-row .cf-type {
+    flex: 1 1 110px;
+    min-width: 0;
+}
+
+.custom-field-row .check-row.compact {
+    flex: 0 0 auto;
+}
+
+.custom-field-row .cf-remove {
+    flex: 0 0 auto;
+    margin-left: auto;
+}
+
+.cf-options-editor {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    padding: var(--space-2);
+    border-top: 1px solid var(--border);
+}
+
+.cf-options-list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+}
+
+.cf-option-row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+}
+
+.cf-option-row .cf-option-input {
+    flex: 1 1 auto;
+}
+
+/* Dynamisch eingeblendete eigene Felder im Ticket-Erstellen-Formular */
+.custom-fields-fill {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+}
+
+.custom-fields-fill:empty {
+    display: none;
+}
+
+/* Schreibgeschützte Anzeige der eigenen Felder in der Ticket-Detailansicht */
+.custom-fields-display {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+    gap: var(--space-2);
+    margin: var(--space-3) 0;
+    padding: var(--space-3);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-control);
+    background: var(--field-bg);
+}
+
+.custom-fields-display[hidden] {
+    display: none;
+}
+
+.cf-display-item {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.cf-display-item strong {
+    font-size: var(--fs-xs);
+    color: var(--text-sec);
+    text-transform: uppercase;
+}
+
+/* Regeln für automatische Team-Zuweisung in den Systemeinstellungen */
+.assignment-rules {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    margin-bottom: var(--space-3);
+}
+
+.assignment-rule-row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-control);
+    background: var(--field-bg);
+}
+
+.assignment-rule-row select {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.assignment-rule-text {
+    color: var(--text-sec);
+    font-size: var(--fs-sm);
+    white-space: nowrap;
+}
+
+/* Benachrichtigungs-Richtlinie-Matrix in den Systemeinstellungen */
+.notif-matrix {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+}
+
+.notif-matrix-row {
+    display: grid;
+    grid-template-columns: 1.4fr repeat(4, 1fr);
+    gap: var(--space-2);
+    align-items: center;
+    padding: var(--space-2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-control);
+    background: var(--field-bg);
+}
+
+.notif-matrix-label {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.notif-matrix-label span {
+    color: var(--text-sec);
+    font-size: var(--fs-sm);
+}
+
+@media (max-width: 860px) {
+    .notif-matrix-row {
+        grid-template-columns: 1fr 1fr;
+    }
+}
+
+/* Persönliche Benachrichtigungseinstellungen (Einstellungen-Modal) */
+.notif-personal-list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+}
+
+.notif-personal-row {
+    display: grid;
+    grid-template-columns: 1.6fr 1fr 1fr;
+    gap: var(--space-2);
+    align-items: center;
+    padding: var(--space-2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-control);
+    background: var(--field-bg);
+}
+
+.notif-personal-row.locked {
+    opacity: 0.7;
+}
+
+/* Zeile mit Titel und Beschreibung */
+.check-text {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+
+.check-text strong {
+    font-size: var(--fs-base);
+    font-weight: 600;
+}
+
+.check-text span {
+    color: var(--text-sec);
+    font-size: var(--fs-sm);
+}
+
+/* Filter als kompakte Zeile */
+.filter-toggle {
+    display: inline-flex;
+    min-height: var(--icon-btn);
+    margin-bottom: var(--space-3);
+    color: var(--text-sec);
+    font-size: 13px;
+    font-weight: 500;
+}
+
+.filter-toggle:has(input:checked) {
+    color: var(--text);
+}
+
+/* Suche mit Icon */
+.history-search-wrap {
+    position: relative;
+    display: flex;
+    align-items: center;
+}
+
+.history-search-input {
+    padding-right: 40px;
+}
+
+.history-search-icon {
+    position: absolute;
+    right: 12px;
+    display: inline-flex;
+    color: var(--text-sec);
+    pointer-events: none;
+}
+
+

@@ -1,0 +1,479 @@
+/* --- 7. Buttons ------------------------------------------------------------ */
+
+button,
+.btn,
+.btn-primary,
+.btn-secondary,
+.btn-danger,
+.btn-ghost {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-2);
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: var(--btn-radius);
+    background: none;
+    color: inherit;
+    font-family: inherit;
+    font-size: var(--control-font);
+    font-weight: 600;
+    letter-spacing: 0;
+    text-transform: none;
+    white-space: nowrap;
+    cursor: pointer;
+    user-select: none;
+    transition: background-color var(--btn-transition), border-color var(--btn-transition), box-shadow var(--btn-transition), color var(--btn-transition), filter var(--btn-transition), transform 0.12s ease;
+}
+
+button:focus-visible,
+.btn:focus-visible {
+    outline: 2px solid var(--primary-solid);
+    outline-offset: 2px;
+}
+
+button:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+    filter: none;
+    box-shadow: none;
+    transform: none;
+}
+
+/* Varianten: gleiche Form, unterschiedliche Füllung */
+.btn-primary,
+.btn-secondary,
+.btn-danger {
+    min-height: var(--control-h);
+    min-width: var(--btn-min-w);
+    padding: 0 var(--space-5);
+    box-shadow: var(--btn-shadow);
+}
+
+.btn-primary {
+    background: rgba(var(--primary-rgb), 0.92);
+    border-color: rgba(var(--primary-rgb), 0.5);
+    color: #fff;
+}
+
+.btn-primary:hover:not(:disabled) {
+    background: rgba(var(--primary-rgb), 1);
+    border-color: rgba(var(--primary-rgb), 0.8);
+    color: rgba(255, 255, 255, 0.58);
+    box-shadow: none;
+}
+
+.btn-secondary {
+    background: rgba(var(--primary-rgb), 0.1);
+    border-color: rgba(var(--primary-rgb), 0.25);
+    color: var(--text);
+}
+
+.btn-secondary:hover:not(:disabled) {
+    background: rgba(var(--primary-rgb), 0.34);
+    border-color: rgba(var(--primary-rgb), 0.68);
+    color: rgba(255, 255, 255, 0.58);
+    box-shadow: none;
+}
+
+.btn-danger {
+    background: rgba(var(--danger-rgb), 0.9);
+    border-color: rgba(var(--danger-rgb), 0.5);
+    color: #fff;
+}
+
+.btn-danger:hover:not(:disabled) {
+    background: rgba(var(--danger-rgb), 1);
+    border-color: rgba(var(--danger-rgb), 0.8);
+    color: rgba(255, 255, 255, 0.58);
+    box-shadow: none;
+}
+
+.btn-ghost {
+    min-height: var(--icon-btn);
+    min-width: var(--icon-btn);
+    padding: 0 10px;
+    background: transparent;
+    border-color: transparent;
+    color: var(--text-sec);
+    box-shadow: none;
+}
+
+.btn-ghost:hover:not(:disabled) {
+    background: rgba(var(--primary-rgb), 0.12);
+    border-color: rgba(var(--primary-rgb), 0.28);
+    color: rgba(255, 255, 255, 0.68);
+    box-shadow: none;
+}
+
+:root.light .btn-ghost:hover:not(:disabled) {
+    background: rgba(var(--primary-rgb), 0.12);
+    border-color: rgba(var(--primary-rgb), 0.28);
+    color: rgba(15, 23, 42, 0.62);
+}
+
+:root.light .btn-primary:hover:not(:disabled),
+:root.light .btn-secondary:hover:not(:disabled),
+:root.light .btn-danger:hover:not(:disabled),
+:root.light .tab-btn:hover {
+    color: rgba(15, 23, 42, 0.62);
+    box-shadow: none;
+}
+
+/* Gefährlich als Ghost: roter Text, rote Hover-Fläche */
+.btn-ghost.btn-danger {
+    min-width: var(--icon-btn);
+    background: transparent;
+    border-color: transparent;
+    color: var(--danger);
+    box-shadow: none;
+}
+
+.btn-ghost.btn-danger:hover:not(:disabled) {
+    background: rgba(var(--danger-rgb), 0.1);
+    border-color: rgba(var(--danger-rgb), 0.3);
+    color: rgba(255, 255, 255, 0.68);
+}
+
+.btn-primary:active:not(:disabled),
+.btn-secondary:active:not(:disabled),
+.btn-danger:active:not(:disabled),
+.btn-ghost:active:not(:disabled) {
+    transform: translateY(1px) scale(0.985);
+    box-shadow: inset 0 2px 8px rgba(0, 0, 0, 0.18);
+}
+
+:is(.btn-primary, .btn-secondary, .btn-danger, .btn-ghost):hover:not(:disabled) svg {
+    opacity: 0.72;
+}
+
+/* Größen */
+.btn-sm {
+    min-height: var(--control-h-sm);
+    min-width: 0;
+    padding: 0 14px;
+    font-size: 13px;
+}
+
+.btn-xs {
+    min-height: var(--control-h-xs);
+    min-width: var(--control-h-xs);
+    padding: 0 6px;
+    font-size: var(--fs-sm);
+}
+
+.btn-block {
+    width: 100%;
+}
+
+/* Nur Icon: quadratisch in der jeweiligen Höhe */
+.btn-icon {
+    min-width: 0;
+    padding: 0;
+    width: var(--control-h);
+}
+
+.btn-ghost.btn-icon {
+    width: var(--icon-btn);
+}
+
+.btn-icon.btn-sm {
+    width: var(--control-h-sm);
+}
+
+.btn-icon.btn-xs {
+    width: var(--control-h-xs);
+}
+
+/* Icons in Buttons: einheitliche Größe, Abstand nur über gap */
+:is(.btn-primary, .btn-secondary, .btn-danger, .btn-ghost)>svg {
+    width: 17px !important;
+    height: 17px !important;
+    margin: 0 !important;
+    flex-shrink: 0;
+}
+
+.btn-sm>svg {
+    width: 15px !important;
+    height: 15px !important;
+}
+
+.btn-xs>svg {
+    width: 13px !important;
+    height: 13px !important;
+}
+
+/* Schwebender Button „nach oben“ */
+.btn-scroll-to-top {
+    position: fixed;
+    right: var(--space-6);
+    bottom: var(--space-6);
+    z-index: var(--z-float);
+    display: none;
+}
+
+.btn-scroll-to-top.show {
+    display: inline-flex;
+}
+
+
+/* --- 8. Tabs und Umschalter ------------------------------------------------ */
+
+/* Gleiche Optik für Tabs, Designmodus-Umschalter und Einstellungs-Navigation */
+.tabs {
+    display: flex;
+    gap: var(--space-1);
+    padding: var(--space-1);
+    margin-bottom: var(--space-5);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-control);
+    background: var(--field-bg);
+}
+
+.tabs.segmented {
+    margin-bottom: 0;
+}
+
+.tab-btn {
+    flex: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-2);
+    min-height: var(--icon-btn);
+    padding: 0 14px;
+    border: 1px solid transparent;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--text-sec);
+    font-size: var(--control-font);
+    font-weight: 600;
+    cursor: pointer;
+    user-select: none;
+    transition: background var(--ease), color var(--ease);
+}
+
+.tab-btn:hover {
+    background: rgba(var(--primary-rgb), 0.12);
+    border-color: rgba(var(--primary-rgb), 0.28);
+    color: rgba(255, 255, 255, 0.68);
+}
+
+.tab-btn.active {
+    background: rgba(var(--primary-rgb), 0.16);
+    border-color: rgba(var(--primary-rgb), 0.42);
+    color: var(--primary-solid);
+}
+
+.tab-btn svg {
+    width: 16px !important;
+    height: 16px !important;
+    flex-shrink: 0;
+}
+
+.tab-content {
+    display: none;
+}
+
+.tab-content.active {
+    display: block;
+    animation: fadeIn 0.3s;
+}
+
+@keyframes fadeIn {
+    from {
+        opacity: 0;
+        transform: translateY(5px);
+    }
+
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+
+/* --- 9. Badges -------------------------------------------------------------- */
+
+/* Ein Badge-Stil für Status, Priorität, Kategorie, Zähler und Chips */
+.badge,
+.status-badge,
+.prio-pill,
+.t-tag,
+.t-category,
+.t-team,
+.t-incident-badge,
+.sla-mini-badge,
+.archive-badge,
+.approval-badge,
+.group-chip,
+.history-badge,
+.assignee-badge,
+.chat-count,
+.count {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    width: fit-content;
+    max-width: 100%;
+    height: var(--badge-h);
+    padding: 0 var(--space-2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--card-hover);
+    color: var(--text-sec);
+    font-size: var(--fs-xs);
+    font-weight: 600;
+    line-height: 1;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.approval-badge {
+    border-color: rgba(var(--warning-rgb), 0.4);
+    background: rgba(var(--warning-rgb), 0.12);
+    color: var(--warning);
+}
+
+:is(.badge, .status-badge, .prio-pill, .t-tag, .t-category, .t-team, .t-incident-badge, .sla-mini-badge, .archive-badge, .approval-badge, .group-chip, .history-badge, .assignee-badge, .chat-count, .count) svg {
+    width: 12px !important;
+    height: 12px !important;
+    margin: 0 !important;
+    flex-shrink: 0;
+}
+
+.t-category,
+.status-badge {
+    color: var(--text);
+}
+
+/* Akzent-Badge */
+.badge-accent,
+.group-chip,
+.history-badge,
+.t-team {
+    border-color: rgba(var(--primary-rgb), 0.3);
+    background: rgba(var(--primary-rgb), 0.1);
+    color: var(--primary-solid);
+}
+
+/* Farbige Badges: Priorität */
+.prio-Niedrig {
+    --tone: var(--info);
+    --tone-rgb: var(--info-rgb);
+}
+
+.prio-Normal {
+    --tone: var(--success);
+    --tone-rgb: var(--success-rgb);
+}
+
+.prio-Hoch {
+    --tone: var(--warning);
+    --tone-rgb: var(--warning-rgb);
+}
+
+.prio-Kritisch {
+    --tone: var(--danger);
+    --tone-rgb: var(--danger-rgb);
+}
+
+.prio-pill,
+.t-tag {
+    border-color: rgba(var(--tone-rgb, var(--neutral-rgb)), 0.35);
+    background: rgba(var(--tone-rgb, var(--neutral-rgb)), 0.14);
+    color: var(--tone, var(--text-sec));
+}
+
+/* Status-Punkt -- Farbe kommt ueber eine Klasse (CSP style-src ohne 'unsafe-inline' erlaubt
+   kein style="--dot:..." mehr), siehe getStatusColorClass() in ticket-helpers.js. */
+.status-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--dot, var(--text-sec));
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--dot, transparent) 20%, transparent);
+    flex-shrink: 0;
+}
+
+.status-dot-neu { --dot: var(--info); }
+.status-dot-in-bearbeitung { --dot: var(--warning); }
+.status-dot-warten { --dot: var(--wait); }
+.status-dot-geschlossen { --dot: var(--success); }
+
+/* Datei-Chip mit Entfernen-Button */
+.file-preview {
+    display: none;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: var(--space-2) 0;
+    margin-bottom: var(--space-2);
+    border-bottom: 1px solid var(--border);
+}
+
+/* Listen, deren Sichtbarkeit nicht per style.display gesteuert wird: sichtbar, sobald sie Inhalt haben.
+   Vorher blieben u. a. die Anhaenge im Wissensartikel-Editor und die einem Ticket zugeordneten
+   Loesungen durch "display: none" unsichtbar. */
+.kb-linked-list,
+.apr-attachments,
+.kb-editor-attachments .file-preview:not(:empty),
+#kbc-list {
+    display: flex;
+}
+
+.kb-linked-list { margin-bottom: 0; padding-bottom: 0; border-bottom: 0; }
+
+.file-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    height: 28px;
+    max-width: 100%;
+    padding: 0 10px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--card-hover);
+    color: var(--text);
+    font-size: var(--fs-sm);
+}
+
+.file-chip>span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* Anhang-Name innerhalb eines Chips anklickbar machen, um eine Vorschau vor dem Speichern zu öffnen */
+.file-chip-preview {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    min-width: 0;
+    border: 0;
+    background: none;
+    padding: 0;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+}
+
+.file-chip-preview:hover span {
+    text-decoration: underline;
+}
+
+.file-chip-preview>span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.file-chip-clickable>span {
+    cursor: pointer;
+}
+
+.file-chip-clickable>span:hover {
+    text-decoration: underline;
+}
+
+

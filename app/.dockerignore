@@ -1,0 +1,25 @@
+# Build-Kontext von app/docker/Dockerfile ist app/ (Security-Audit R-31). Positivliste: an den
+# Docker-Daemon geht nur, was das Dockerfile kopiert -- nie Schluessel und Einstellungen (config/),
+# Sicherungen (backups/), Wiederherstellungs-Kits oder lokale node_modules. Neue Build-Eingaben muessen
+# hier ausdruecklich freigegeben werden.
+*
+
+!package.json
+!package-lock.json
+!tsconfig.base.json
+
+!server/package.json
+!server/tsconfig.json
+!server/src/**
+
+!web/**
+!docker/clamav/**
+
+# Auch innerhalb freigegebener Verzeichnisse nie Geheimnisse oder lokale Artefakte.
+**/.env
+**/.env.*
+**/*.kek
+**/*.pem
+**/*.key
+**/node_modules
+**/dist

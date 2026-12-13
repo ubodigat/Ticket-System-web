@@ -1,0 +1,259 @@
+/* --- 3. Hintergründe ------------------------------------------------------ */
+
+#stars {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: -1;
+}
+
+body.bg-aurora {
+    background: var(--bgp-aurora);
+    background-size: 300% 300%;
+    background-attachment: fixed;
+    animation: bg-drift 30s ease-in-out infinite alternate;
+}
+
+body.bg-nebula {
+    background: var(--bgp-nebula);
+    background-size: 160% 160%;
+    background-attachment: fixed;
+    animation: bg-drift 40s ease-in-out infinite alternate;
+}
+
+body.bg-ocean {
+    background: var(--bgp-ocean);
+    background-attachment: fixed;
+}
+
+body.bg-forest {
+    background: var(--bgp-forest);
+    background-attachment: fixed;
+}
+
+body.bg-ember {
+    background: var(--bgp-ember);
+    background-attachment: fixed;
+}
+
+body.bg-sand {
+    background: var(--bgp-sand);
+    background-attachment: fixed;
+}
+
+body.bg-graphite {
+    background: var(--bgp-graphite);
+    background-attachment: fixed;
+}
+
+@keyframes bg-drift {
+    0% {
+        background-position: 0% 50%;
+    }
+
+    100% {
+        background-position: 100% 50%;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+
+    body.bg-aurora,
+    body.bg-nebula {
+        animation: none;
+    }
+}
+
+
+/* --- 4. Layout ------------------------------------------------------------ */
+
+.container {
+    width: 100%;
+    max-width: 1200px;
+    margin: 0 auto;
+    padding: var(--space-5);
+}
+
+body[data-guard="admin"] .container {
+    max-width: 1500px;
+    padding: var(--space-6);
+}
+
+body[data-guard="user"] .container {
+    padding-top: var(--space-3);
+    padding-bottom: var(--space-3);
+}
+
+body[data-guard="user"] .topbar {
+    margin-bottom: var(--space-3);
+}
+
+body[data-guard="admin"] .brand-mini {
+    max-width: 260px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+body[data-guard="admin"] .topbar {
+    margin-bottom: 0;
+    background: var(--topbar-admin-bg);
+}
+
+:root.light body[data-guard="admin"] .topbar,
+:root.light .topbar {
+    background: rgba(255, 255, 255, 0.94);
+    color: var(--text);
+}
+
+:root.light .topbar .brand-mini,
+:root.light .topbar .crumb,
+:root.light .topbar .topbar-user,
+:root.light .topbar .btn-ghost {
+    color: var(--text-sec);
+}
+
+:root.light .topbar .brand-mini {
+    color: var(--text);
+}
+
+.grid-2 {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: var(--space-3);
+    align-items: start;
+}
+
+.login-grid {
+    max-width: 980px;
+    grid-template-columns: repeat(2, minmax(300px, 420px));
+    justify-content: center;
+    gap: var(--space-4);
+}
+
+.login-grid .card {
+    width: 100%;
+}
+
+/* Dashboard: Ticketliste bekommt mehr Platz als das Formular */
+.dashboard-grid {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    align-items: start;
+}
+
+/* Formulare mit zwei Spalten; .field-wide geht über beide */
+.form-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0 var(--space-4);
+}
+
+.form-grid .field-wide {
+    grid-column: 1 / -1;
+}
+
+/* Topbar */
+.topbar {
+    position: sticky;
+    top: 0;
+    z-index: var(--z-topbar);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-4);
+    min-height: 60px;
+    padding: 10px var(--space-5);
+    margin-bottom: var(--space-6);
+    background: var(--glass);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border-bottom: 1px solid var(--border);
+}
+
+.topbar-left {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    min-width: 0;
+}
+
+.topbar-right {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: var(--space-1);
+}
+
+.brand-mini {
+    font-size: 16px;
+    font-weight: 700;
+    color: var(--text);
+    white-space: nowrap;
+}
+
+.crumb {
+    position: relative;
+    padding-left: var(--space-3);
+    color: var(--text-sec);
+    font-size: var(--fs-base);
+    white-space: nowrap;
+}
+
+.crumb::before {
+    content: '/';
+    position: absolute;
+    left: 0;
+    color: var(--text-sec);
+    opacity: 0.5;
+}
+
+.topbar-user {
+    color: var(--text-sec);
+    font-size: var(--fs-sm);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+/* Startseite */
+.hero {
+    position: relative;
+    padding: 80px var(--space-5) var(--space-8);
+    text-align: center;
+}
+
+.login-settings {
+    position: absolute;
+    top: 16px;
+    right: var(--space-5);
+    z-index: var(--z-topbar);
+}
+
+.hero-inner {
+    max-width: 800px;
+    margin: 0 auto;
+}
+
+.brand {
+    font-size: var(--fs-hero);
+    font-weight: 700;
+    margin-bottom: 10px;
+    background: var(--primary-grad);
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+}
+
+.hero .subtitle {
+    font-size: 18px;
+    margin-bottom: var(--space-6);
+}
+
+.hero-actions {
+    display: flex;
+    justify-content: center;
+    gap: var(--space-2);
+}
+
+

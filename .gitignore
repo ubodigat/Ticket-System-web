@@ -6,22 +6,16 @@ coverage/
 .env
 .env.*
 !.env.example
-secrets/
-ops/secrets/
-ops/tls/
-apps/server/secrets/
-apps/server/kek.local
-ops/docker/secrets/
-ops/docker/update-keys/
-# Von install.sh erzeugte optionale Caddy-Sites (Security-Audit R-24).
-ops/docker/caddy-sites/*.caddy
-ops/backups/
-# Wiederherstellungs-Kit (enthaelt KEK und privaten Sicherungsschluessel) -- nie versionieren
-ops/recovery-kit-*
-# Von ops/release/create-release.sh erzeugte Release-Assets (werden an das GitHub-Release gehaengt).
-release-assets/
-# Security-Audit N9: von install.sh generiertes SQL mit dem echten Laufzeit-DB-Passwort.
-ops/docker/mariadb/initdb.d/*.sql
 *.kek
+app/server/kek.local
+# Alles, was zu EINER Installation gehoert: Einstellungen, Schluessel, Zertifikate (von install.sh erzeugt).
+app/config/
+app/backups/
+# Wiederherstellungs-Kit (enthaelt KEK und privaten Sicherungsschluessel) -- nie versionieren
+app/recovery-kit-*
+# Reste aelterer Installationen (vor der neuen Ordnerstruktur)
+/ops/
+# Von app/scripts/create-release.sh erzeugte Release-Assets (werden an das GitHub-Release gehaengt).
+release-assets/
 .DS_Store
 Thumbs.db

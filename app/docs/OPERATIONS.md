@@ -1,0 +1,417 @@
+# Betrieb
+
+Alle Befehle werden als root im Installationsverzeichnis (Standard `/opt/ticket-system`) ausgeführt.
+Wer als normaler Benutzer angemeldet ist, stellt `sudo` voran.
+
+## Update
+
+### Online (empfohlen)
+
+Bei der Ersteinrichtung wird gewählt, ob Updates aktiviert sind:
+
+- **Aktiviert:** Superadmins spielen Updates direkt in der Oberfläche ein.
+- **Deaktiviert** (Voreinstellung): root gibt jedes Update auf dem Server frei. Die Freigabe gilt für genau
+  einen Commit, einen Lauf und höchstens 24 Stunden.
+
+```bash
+cd /opt/ticket-system
+bash app/scripts/online-updates.sh enable --always   # Updates dauerhaft aktivieren
+bash app/scripts/online-updates.sh enable            # nur das nächste Update freigeben; zeigt Version, Änderungen, Prüfsummen
+bash app/scripts/online-updates.sh status            # Dienst, Einstellung, Freigabe, Signaturprüfung
+bash app/scripts/online-updates.sh disable           # Updates abschalten; Dienst, Konfiguration und Schlüssel entfernen
+```
+
+Danach Systemeinstellungen › Info & Updates › **Jetzt aktualisieren**. Eine einzelne Freigabe verbraucht der
+Updater beim Start und ist danach wieder gesperrt. In der Oberfläche lassen sich aktivierte Updates
+ausschalten, aber nicht wieder einschalten; das geht nur auf dem Server. Ablauf eines Updates:
+
+1. **Prüfung**: Commit auf `origin/main` als Fast-Forward, alle Dateien per SHA-256
+   gegen `install/install-manifest.sha256` (bei hinterlegtem GPG-Schlüssel auch die Signatur), keine lokalen
+   Änderungen, freier Speicher.
+2. **Sicherung**: verschlüsselte Datensicherung der Datenbank.
+3. **Herunterladen**: Code auf den geprüften Stand bringen.
+4. **Installation**: neues App-Image bauen (die App bleibt bis dahin erreichbar).
+5. **Datenbank**: Schema-Abgleich – fehlende Tabellen, Spalten und Indizes werden angelegt, Spalten
+   nur verlustfrei erweitert. **Eure Daten bleiben erhalten**; gelöscht werden nur Reste ausdrücklich entfernter Funktionen.
+6. **Neustart**: App starten und auf den Healthcheck warten (ca. eine Minute nicht erreichbar).
+
+Schlägt ein Schritt ab „Herunterladen“ fehl, setzt der Updater automatisch auf die vorherige Version
+zurück; die Daten bleiben erhalten. „Erneut ausrollen“ wiederholt den aktuellen Stand nach einem
+Abbruch, „Zurücksetzen“ kehrt zur Version vor dem letzten Update zurück. Sind Updates deaktiviert,
+braucht beides ebenfalls eine Freigabe (`enable` ohne neue Version gibt dafür frei).
+
+### Manuell
+
+```bash
+bash app/scripts/backup.sh
+bash app/scripts/verify-and-pull.sh     # zeigt Änderungen, prüft Prüfsummen, übernimmt nach Bestätigung
+bash install/install.sh
+```
+
+## Signiertes Release installieren
+
+Der Installationsbefehl im README prüft gegen Hashes aus dem README – das schützt vor
+Übertragungsfehlern, nicht vor einem kompromittierten Repository. Für den Produktivbetrieb daher ein
+signiertes Release verwenden. `TAG` ist die aktuelle Version von der Releases-Seite, `FPR` der
+Fingerabdruck des Signaturschlüssels von einer **zweiten, unabhängigen Stelle** (Website des
+Herausgebers):
+
+```bash
+TAG=vJJJJ.MM.N FPR=<40-stelliger-Fingerabdruck> bash -c 'set -euo pipefail; apt-get update -qq && apt-get install -y -qq curl gnupg ca-certificates >/dev/null; d=$(mktemp -d); trap "rm -rf \"$d\"" EXIT; export GNUPGHOME="$d/gpg"; mkdir -m 700 "$GNUPGHOME"; gpg --batch --keyserver hkps://keys.openpgp.org --recv-keys "$FPR"; u=https://github.com/ubodigat/Ticket-System-web/releases/download/$TAG; curl -fsSL "$u/install.sh" -o "$d/install.sh"; curl -fsSL "$u/install.sh.asc" -o "$d/install.sh.asc"; curl -fsSL "$u/install-manifest.sha256.txt" -o "$d/manifest-hash"; gpg --batch --status-fd 1 --verify "$d/install.sh.asc" "$d/install.sh" | grep -q "VALIDSIG $FPR"; INSTALL_REF=$TAG INSTALL_SIGNER_FINGERPRINT=$FPR INSTALL_MANIFEST_SHA256=$(cat "$d/manifest-hash") bash "$d/install.sh"'
+```
+
+Geprüft wird in dieser Reihenfolge: Schlüssel über den vollständigen Fingerabdruck, Signatur von
+`install.sh` vor der Ausführung, danach im Installer die Signatur des Release-Tags und das
+Installationsmanifest. Danach geht es wie gewohnt im Setup im Browser weiter.
+
+## Installer-Optionen
+
+Ohne Optionen richtet der Installer alles Nötige ein. Adresse, Zertifikat, Proxy und Virenscanner stellt
+man danach in der Oberfläche ein.
+
+| Option | Wirkung |
+|---|---|
+| `--https-port=N` | anderer HTTPS-Port (Standard 443). Let’s Encrypt braucht 443 |
+| `--reset-address` | Adresse, Zertifikat und Proxy auf den Auslieferungszustand setzen (Notfall) |
+| `--enable-updates` / `--disable-updates` | Online-Updates dauerhaft aktivieren bzw. abschalten und den Dienst entfernen |
+| `--backup-public-key=DATEI` | eigener öffentlicher Sicherungsschlüssel statt eines neu erzeugten |
+
+```bash
+cd /opt/ticket-system
+bash install/install.sh --https-port=8443
+```
+
+Ein weiterer Lauf behält Schlüssel, Daten und Einstellungen. Geänderte oder zusätzliche Quelldateien
+überschreibt der Installer nicht: Er bricht ab und nennt sie.
+
+## Adresse und HTTPS
+
+Eingestellt wird alles unter **Systemeinstellungen › Adresse & HTTPS** (nur Superadmins, mit Passwort und
+2FA-Code). Die Änderung gilt sofort; kein Container wird neu gestartet. Lehnt der eingebaute Webserver
+(Caddy) die Einstellungen ab, bleibt der bisherige Stand bestehen.
+
+| Feld | Bedeutung |
+|---|---|
+| Adresse | Name oder IPv4-Adresse, unter der alle das Ticketsystem öffnen. Leer = IP-Adresse des Servers |
+| Zertifikat | selbst signiert, Let’s Encrypt (mit E-Mail-Adresse) oder eigenes Zertifikat als PEM |
+| Proxy | IP-Adresse eines vorgeschalteten Reverse Proxys oder Tunnels |
+
+- **Immer erreichbar:** Über die IP-Adresse des Servers antwortet das Ticketsystem zusätzlich mit dem selbst
+  signierten Zertifikat. Andere Namen weist es ab (Antwort 421).
+- **Nur HTTPS:** Port 80 wird nicht geöffnet. Let’s Encrypt prüft über Port 443 (TLS-ALPN-01). Der Name
+  muss im öffentlichen DNS auf den Anschluss zeigen; Status und Fehlermeldung stehen in der Oberfläche.
+- **Eigenes Zertifikat:** Zertifikat mit Zwischenzertifikaten und unverschlüsselter Schlüssel. Geprüft
+  werden Format, Ablauf, Name und ob der Schlüssel passt. Vor dem Ablauf ein neues hochladen.
+- **Stammzertifikat** für die Arbeitsplätze: `https://<Adresse>/ticket-system-ca.crt`. Der Fingerabdruck
+  steht in der Oberfläche und in der Ausgabe des Installers.
+- **Nach einem Wechsel der Adresse** Passkeys neu registrieren und in Microsoft Entra die Redirect-URI
+  anpassen.
+
+### Reverse Proxy und Tunnel
+
+Adresse = öffentlicher Name, Zertifikat = „Selbst signiert“, dazu die IP-Adresse des Proxys
+(`127.0.0.1`, wenn er auf demselben Server läuft). Der Proxy spricht das Ticketsystem per HTTPS an und
+prüft dessen Zertifikat gegen das Stammzertifikat. Beispiel für nginx mit dem Ticketsystem unter
+`192.0.2.20`:
+
+```nginx
+location / {
+    proxy_pass https://192.0.2.20:443;
+    proxy_ssl_server_name on;
+    proxy_ssl_name support.example.com;
+    proxy_ssl_verify on;
+    proxy_ssl_trusted_certificate /etc/nginx/ticket-system-ca.crt;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_http_version 1.1;
+    client_max_body_size 20m;
+}
+```
+
+- Nur dem eingetragenen Proxy wird die Adresse der Besucher geglaubt; eine vom Besucher selbst
+  mitgeschickte Adresse hat keine Wirkung.
+- Verbindungen aus dem Internet am Proxy vorbei werden ohne Antwort getrennt. Aus dem privaten Netz bleibt
+  der direkte Zugriff möglich, damit sich eine falsche Proxy-Adresse korrigieren lässt.
+- Läuft der Proxy auf demselben Server und belegt Port 443, das Ticketsystem auf einen anderen Port legen
+  (`--https-port=8443`) und in der Firewall geschlossen halten.
+- **Zero-Trust-Tunnel** (z. B. cloudflared) laufen als eigener Dienst neben dem Ticketsystem. Als Ziel
+  `https://127.0.0.1:443` eintragen, als „Origin Server Name“ den öffentlichen Namen und als „CA Pool“ das
+  Stammzertifikat. „No TLS Verify“ bleibt aus.
+- Große Datensicherungen können an der Größenbegrenzung eines Proxys oder Tunnels scheitern; dann über die
+  IP-Adresse hochladen oder `app/scripts/restore.sh` verwenden. Anhänge werden in Teilen von 8 MB
+  übertragen.
+
+### Wenn die Seite nicht erreichbar ist
+
+1. Über die IP-Adresse öffnen: `https://<IP-des-Servers>`.
+2. Container und Protokoll ansehen:
+
+   ```bash
+   docker compose -f app/docker/docker-compose.yml --env-file app/config/.env ps
+   docker compose -f app/docker/docker-compose.yml --env-file app/config/.env logs --tail=100 app
+   ```
+3. Firewall von Server, Virtualisierung und Router prüfen: nur der HTTPS-Port ist nötig.
+4. Adresse, Zertifikat und Proxy zurücksetzen: `bash install/install.sh --reset-address`.
+
+Ein Ping sagt nichts über HTTPS aus. `/health` ist von außen absichtlich gesperrt.
+
+## Virenscanner
+
+Unter **Systemeinstellungen › Adresse & HTTPS** ein- und ausschalten. Voraussetzung sind 2 GB freier
+Arbeitsspeicher und Internet für die Signaturen. Einrichtung und Aktualisierung laufen im Hintergrund, das
+Ticketsystem bleibt erreichbar. Ab der ersten erfolgreichen Einrichtung werden Dateien nur noch geprüft
+angenommen; fällt der Scanner aus, werden Uploads abgelehnt, bis er wieder läuft oder ausgeschaltet wird.
+
+## Datenbankschema
+
+Es gibt keine Migrationsdateien. `app/server/src/db/schema.ts` beschreibt das vollständige Schema,
+`node dist/cli/schema.js` gleicht eine Datenbank damit ab (Installer und Updater rufen das auf).
+`--check` zeigt nur an, was zu tun wäre. Weicht eine Spalte so ab, dass eine Anpassung Daten kosten
+könnte, bricht der Abgleich ab, bevor irgendetwas geändert wird.
+
+Die App startet nur, wenn die Datenbank zum Schema des Codes passt.
+
+## Sicherung in der Oberfläche
+
+Unter **Systemeinstellungen › Info & Updates** erstellen und spielen Superadmins mit Passwort und
+2FA-Code eine Sicherung der Datenbank ein (Tickets, Personen, Einstellungen, Anhänge; höchstens
+512 MB).
+
+- **Verschlüsselt:** AES-256-GCM, der Schlüssel entsteht per scrypt aus der Sicherungs-Passphrase
+  (mindestens 16 Zeichen, nicht trivial; die Oberfläche kann eine sichere erzeugen). Lesbar ohne
+  Passphrase sind nur Formatversion, Installationskennung, Version, Schema-Stand und Zeitpunkt –
+  auch diese sind gegen Veränderung geschützt. Zum Einspielen wird zusätzlich der SHA-256-Hash
+  verlangt, der beim Erstellen angezeigt wurde.
+- **In jede Installation einspielbar:** Die Datenschlüssel liegen im verschlüsselten Inhalt bei und
+  werden beim Einspielen mit dem Hauptschlüssel der Zielinstallation neu umhüllt; alle
+  verschlüsselten Felder werden für die Zielinstallation umgeschlüsselt. **Wer Datei und Passphrase
+  hat, kann deshalb alle Daten lesen** – die Passphrase getrennt von der Datei aufbewahren.
+- **Versionen:** Eine Sicherung aus einer älteren Version wird wie bei einem Update angepasst
+  (nicht mehr verwendete Felder entfallen, neue Pflichtfelder erhalten Standardwerte). Eine
+  Sicherung aus einer neueren Version wird abgelehnt – zuerst die Zielinstallation aktualisieren.
+- **Warnhinweise:** Weichen Installation oder Version ab, zeigt die Oberfläche das nach dem
+  Hochladen an; eingespielt wird erst nach ausdrücklicher Bestätigung (auch serverseitig geprüft).
+- **Danach:** Alle Sitzungen, gemerkten Geräte und offenen Aufträge sind verworfen; die
+  Neuverschlüsselung läuft im Hintergrund neu an. Passkeys funktionieren nur unter derselben
+  Adresse wie in der Quelle. 2FA-Wiederherstellungscodes, die vor dem 30.11.2026 erstellt wurden,
+  gelten nur in ihrer ursprünglichen Installation und müssen dort neu erstellt werden.
+- Sicherungen, die vor dem 30.11.2026 erstellt wurden (Format 1), lassen sich weiterhin
+  einspielen, aber nur in derselben Installation.
+
+## Sicherung
+
+| Teil | Inhalt | Wo |
+| --- | --- | --- |
+| Datensicherung | Datenbank-Dump, asymmetrisch verschlüsselt | `app/backups/` + externe Kopie |
+| Wiederherstellungs-Kit | KEK, `.env`, TLS, Schlüssel der Dateiverschlüsselung, privater Sicherungsschlüssel | **nicht auf dem Server** |
+
+- Einmalig: `bash app/scripts/backup.sh --init-keys` (macht der Installer bei der Ersteinrichtung und
+  zeigt Kit-Pfad und Passphrase einmal an).
+- Täglich automatisch (systemd-Timer `ticket-system-backup.timer`) und vor jedem Update.
+- Nach einer KEK-Rotation: `bash app/scripts/backup.sh --recovery-kit`.
+
+### Externe Kopie
+
+In `app/config/.env` eintragen:
+
+```
+# restic (z. B. rest-server mit --append-only)
+BACKUP_RESTIC_REPOSITORY=rest:https://backup.example.com/ticket-system
+BACKUP_RESTIC_PASSWORD_FILE=/root/.restic-ticket-system
+# oder S3 mit Object Lock (aws CLI)
+BACKUP_S3_URI=s3://firma-backups/ticket-system
+```
+
+Solange keine externe Kopie besteht, warnt die Oberfläche. Ebenso, solange ein Wiederherstellungs-Kit
+unter `app/` liegt: Kit herunterladen, getrennt von der Passphrase aufbewahren, dann
+`shred -u app/recovery-kit-*`.
+
+### Löschkonzept für Sicherungen
+
+Sicherungen enthalten personenbezogene Daten. Die Löschregeln der Anwendung
+([Datenschutz](DATENSCHUTZ.md#löschregeln)) wirken darin erst, wenn die Sicherung selbst abläuft. Die längste
+Verweildauer eines gelöschten Datensatzes ist deshalb die Aufbewahrungsdauer der Sicherungen.
+
+| Ort | Aufbewahrung | Festgelegt durch |
+| --- | --- | --- |
+| `app/backups/` | die neuesten `BACKUP_KEEP_LOCAL` Sicherungen (Standard 14 = 14 Tage bei täglichem Timer) | `app/config/.env` |
+| restic | `restic forget --keep-daily 14 --keep-monthly 6 --prune` | Betreiber des Repositories (der Server schreibt nur, `--append-only`) |
+| S3 | Object-Lock-Aufbewahrung plus Lifecycle-Regel (z. B. 180 Tage) | Bucket-Konfiguration |
+| Sicherung aus der Oberfläche | Datei der herunterladenden Person | eigenes Löschkonzept der Organisation |
+
+- Werte in das Verzeichnis der Verarbeitungstätigkeiten übernehmen und mit Revision bzw.
+  Betriebsrat abstimmen.
+- Wird eine ältere Sicherung eingespielt, kehren zwischenzeitlich gelöschte Daten zurück. Löschungen
+  nach Art. 17 seit dem Sicherungszeitpunkt danach erneut ausführen; das Systemprotokoll
+  (`users.delete`, `privacy.*`, `retention.*`) zeigt, welche. Nach dem Einspielen über die Oberfläche ruhen
+  die Löschregeln 24 Stunden, damit zurückgeholte Tickets nicht sofort wieder verschwinden.
+
+## Fristen, Zeitzonen und Standorte
+
+Gespeichert wird immer in UTC, gerechnet in Ortszeit einschließlich Sommer- und Winterzeit:
+
+- **Zeitzone des Unternehmens:** Systemeinstellungen › Unternehmen (Standard Europe/Berlin).
+  Sie gilt für Geschäftszeiten, Tagesgrenzen der Auswertung und wiederkehrende Tickets und Aufgaben.
+- **Standorte:** Unter Systemeinstellungen › Lösungsfristen bekommen Gruppen eigene Geschäftszeiten,
+  Pausen, Feiertage und eine eigene Zeitzone. Untergruppen übernehmen sie. Maßgeblich ist die Gruppe, der
+  das Ticket zugewiesen ist.
+- Wartezeiten auf Rückmeldung verlängern die Frist. Geänderte Einstellungen berechnen alle offenen Tickets
+  neu.
+
+## Große Datenbestände
+
+Listen, Archiv und Suche laden seitenweise, Auswertungen rechnet die Datenbank. Titel und Beschreibungen
+sind verschlüsselt; die Suche entschlüsselt sie deshalb auf dem Server und prüft je Anfrage höchstens
+5.000 Tickets, die Oberfläche fragt danach weiter. Bei sehr großen Archiven dauert eine Suche entsprechend
+länger. Löschregeln halten das Archiv klein.
+
+## Auskunft und Datenexport (DSGVO Art. 15 und 20)
+
+- Jede Person: Einstellungen › Datenschutz › „Meine Daten exportieren“ (Passwort, ggf. 2FA).
+- Superadmin für eine andere Person (z. B. ohne eigenen Zugang): Benutzerverwaltung › Auskunft
+  (Passwort und TOTP).
+- Der Export ist eine JSON-Datei mit allen Daten der Person, entschlüsselt: Konto, Einstellungen,
+  Gruppen, Abwesenheiten, Sitzungen, Benachrichtigungen, eigene Tickets mit Gesprächsverlauf, eigene
+  Nachrichten, Zeiten, persönliche Aufgaben und das eigene Aktivitätsprotokoll. Nicht enthalten sind
+  Geheimnisse (Passwort-Hash, TOTP-Geheimnis, Tokens), interne Notizen und Tickets anderer Personen.
+- Jeder Export steht im Systemprotokoll (`privacy.export_self`, `privacy.export_subject`).
+
+## Rechte für Admin-Konten
+
+Superadmins vergeben im Benutzer-Assistenten (Schritt „Rechte“) Rechte in vier Gruppen; je Gruppe
+gibt es ein Sammel-Häkchen:
+
+| Gruppe | Rechte |
+| --- | --- |
+| Verwaltung | Konto-Anfragen, Benutzerverwaltung (nur Benutzer), 2FA zurücksetzen, System-Logs |
+| Funktionen | Textbausteine, Auswertung, wiederkehrende Tickets, Tipps (F&A) pflegen, Wissensdatenbank (keine/lesen/bearbeiten) |
+| Module | Genehmigungen entscheiden, Genehmigungsworkflow einstellen, Lösungsfristen einstellen |
+| Systemeinstellungen | Allgemein, Ticketformular, Kategorien, Unternehmen & Branding, Ticketnummern, Benachrichtigungen |
+
+Ein Admin mit einem Einstellungsrecht sieht in den Systemeinstellungen nur diese Bereiche. Der Server
+prüft jeden geänderten Schlüssel (`domain/adminPermissions.ts`); Sicherheit, E-Mail, LDAP, Module,
+Update/Sicherung, Konto-Selbstverwaltung und die Sichtbarkeit von Kontaktdaten bleiben
+Superadmins vorbehalten. Jede Änderung steht mit den geänderten Schlüsseln im Systemprotokoll
+(`settings.updated`).
+
+## Kontaktdaten und Konto-Selbstverwaltung
+
+Systemeinstellungen › Kontaktdaten & Profile (nur Superadmins):
+
+- **Konto-Selbstverwaltung**: welche Angaben Personen unter Einstellungen › Konto selbst ändern
+  (Name, E-Mail, Abteilung, Funktion, Standort, Gebäude, Raum, Personalnummer, Kostenstelle,
+  Eintrittsdatum, Telefon, Mobil, Arbeitszeiten, Erreichbarkeit). Rolle, Gruppen und vorgesetzte
+  Person sind nie selbst änderbar. Der Server übernimmt nur freigegebene Teile.
+- **Kontaktdaten für Admins**: welche Angaben Admins im Ticket (Name › „Kontaktdaten anzeigen“) und
+  im Personenverzeichnis sehen -- Standard, abweichend je Gruppe oder je Admin-Konto (die genaueste
+  Regel gilt). Superadmins und Admins mit Benutzerverwaltung sehen immer alles.
+
+## Ticket-Sichtbarkeit
+
+Admins sehen eigene, ihnen zugewiesene und beteiligte Tickets sowie Tickets ihrer Gruppe (mit Ober- und
+Untergruppen). Tickets ohne Gruppe sehen sie zusätzlich, wenn niemand zugewiesen ist oder die
+Kategorie „Allgemein“ lautet. Gruppen sind abgeschottet: ein Ticket der Gruppe „Personal“ sieht
+außerhalb dieser Gruppe nur, wer zugewiesen oder beteiligt ist, und Superadmins. Die Prüfung gilt für
+jede Route unter `/api/v2/tickets/:id` (Antwort 404), für Benachrichtigungen, Aufgabenlisten und
+Berichte.
+
+Zugriffe außerhalb der eigenen Gruppe vor dieser Änderung finden (MariaDB):
+
+```sql
+SELECT g.created_at, g.actor_username, g.action, g.target_id
+FROM global_audit_log g
+JOIN tickets t ON t.id = g.target_id
+JOIN users u ON u.id = g.actor_user_id AND u.role = 'admin'
+WHERE g.action LIKE 'request:% /api/v2/tickets/:id%'
+  AND t.assigned_group_id IS NOT NULL
+  AND (t.assigned_to_user_id IS NULL OR t.assigned_to_user_id <> g.actor_user_id)
+  AND (t.created_by_user_id IS NULL OR t.created_by_user_id <> g.actor_user_id)
+  AND NOT EXISTS (SELECT 1 FROM ticket_participants p WHERE p.ticket_id = t.id AND p.user_id = u.id)
+  AND NOT EXISTS (SELECT 1 FROM user_groups ug WHERE ug.user_id = u.id AND ug.group_id = t.assigned_group_id)
+ORDER BY g.created_at DESC;
+```
+
+(Ober- und Untergruppen berücksichtigt die Abfrage nicht; Treffer einzeln prüfen.)
+
+## Wiederherstellung
+
+```bash
+# Restore-Test (verändert nichts):
+bash app/scripts/restore.sh --verify recovery-kit-*.tar.gz.gpg app/backups/ticket-system-data-*.sql.gz.gpg
+# Wiederherstellen auf diesem Server:
+bash app/scripts/restore.sh recovery-kit-*.tar.gz.gpg app/backups/ticket-system-data-*.sql.gz.gpg
+bash install/install.sh
+# Neuer, leerer Server: Installer ausführen, dann
+bash app/scripts/restore.sh --with-secrets recovery-kit-*.tar.gz.gpg ticket-system-data-*.sql.gz.gpg
+bash install/install.sh
+```
+
+Eine ältere Sicherung lässt sich nach einem Update einspielen; der anschließende Installer-Lauf bringt
+das Schema auf den aktuellen Stand, ohne Daten zu verlieren. Restore-Test mindestens vierteljährlich
+durchführen und dokumentieren.
+
+## Schlüsselrotation
+
+```bash
+bash app/scripts/rotate-keys.sh status
+bash app/scripts/rotate-keys.sh kek   # KEK möglicherweise offengelegt
+bash app/scripts/rotate-keys.sh dek   # DEKs möglicherweise offengelegt
+bash app/scripts/backup.sh --recovery-kit
+```
+
+Details: [Kryptografie](CRYPTOGRAPHY.md).
+
+## Release erstellen (Maintainer)
+
+Vertrauensanker der Installation ist ein Signaturschlüssel, dessen Fingerabdruck an einer vom
+Repository unabhängigen Stelle veröffentlicht ist (z. B. eigene Website).
+
+1. Einmalig: Signaturschlüssel erzeugen (`gpg --quick-gen-key "Name <mail>" ed25519 sign 2y`), dann
+   `bash app/scripts/create-release.sh init <SCHLÜSSEL-ID>` -- schreibt `install/release-signing-key.asc`
+   (genau ein Schlüssel) und zeigt den Fingerabdruck. Datei committen, Fingerabdruck auf der eigenen
+   Website veröffentlichen, Schlüssel auf keys.openpgp.org hochladen, `git config user.signingkey <FPR>`.
+2. Je Release: `node app/scripts/create-install-manifest.mjs`, Commit, dann
+   `bash app/scripts/create-release.sh tag vJJJJ.MM.N`. Das Skript prüft sauberen Stand, Manifest und
+   Schlüssel, legt den signierten Tag an und erzeugt unter `release-assets/<version>/` die Assets
+   `install.sh`, `install.sh.asc` und `install-manifest.sha256.txt`. Gepusht wird nichts.
+3. `git push origin main vJJJJ.MM.N`, GitHub-Release anlegen, die drei Dateien anhängen.
+
+Installation eines Releases: `INSTALL_REF=vJJJJ.MM.N INSTALL_SIGNER_FINGERPRINT=<FPR> bash install/install.sh`.
+Der Installer akzeptiert nur einen Tag, dessen Signatur vom veröffentlichten Hauptschlüssel stammt
+(VALIDSIG), und nur eine Schlüsseldatei mit genau diesem einen Schlüssel. Derselbe Schlüssel wird
+automatisch für Online-Updates hinterlegt. Ab dann muss jede freigegebene Version mit diesem Schlüssel
+signiert sein.
+
+## Container-Härtung
+
+Es gibt zwei Container, beide mit `no-new-privileges`, Speichergrenze und nur den nötigsten
+Linux-Rechten. Nach außen ist nur der HTTPS-Port von `app` offen; `mariadb` hat keine Verbindung ins
+Internet.
+
+Im Container `app` startet ein kleines Startprogramm jeden Dienst unter einem eigenen Benutzer ohne
+Sonderrechte. Sie sprechen nur über Sockets miteinander, auf die genau ein anderer Dienst Zugriff hat:
+
+| Dienst | Benutzer | Geheimnisse |
+| --- | --- | --- |
+| Anwendung | 10001 | Datenbankzugang, KEK, Cookie-Schlüssel |
+| Webserver (Caddy) | 10002 | Zertifikate |
+| Office-Vorschau (LibreOffice) | 10003 | keine |
+| Virenscanner (ClamAV) | 10004 | keine |
+
+Das Dateisystem ist schreibgeschützt. Einstellungen, Zertifikate und Virensignaturen liegen im Volume
+`app-data`, die Datenbank in `mariadb-data`.
+
+Das App-Image enthält nur Laufzeit-Abhängigkeiten (`npm ci --omit=dev`). Der Build-Kontext ist per
+`app/.dockerignore` auf eine Positivliste beschränkt; Schlüssel, Sicherungen, Kits und `.env`-Dateien
+erreichen den Docker-Daemon nie.
+
+### Speicherbedarf
+
+Grenzen: `app` 4 GB, `mariadb` 2 GB. Ohne Virenscanner genügen 4 GB RAM auf dem Server, mit
+Virenscanner 6 GB. Upload-Abschluss, Typprüfung und Virenscan arbeiten in Teilstücken von höchstens 8 MB;
+Sicherung und Wiederherstellung in der Oberfläche halten höchstens die verschlüsselte Datei (bis 512 MB).
+
+## Rate-Limits
+
+Enge Limits (Anmeldung, MFA, Setup, Passwort, Update, Sicherung) zählen in der Datenbank und gelten
+über Neustarts hinweg. Das grobe globale Limit gegen Überlastung liegt im Speicher.

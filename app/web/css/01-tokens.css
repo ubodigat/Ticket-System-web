@@ -1,0 +1,181 @@
+/*
+The contents of this file are subject to the Common Public Attribution License Version 1.0 (the “License”); you may not use this file except in compliance with the License. You may obtain a copy of the License at https://opensource.org/license/CPAL-1.0. The License is based on the Mozilla Public License Version 1.1 but Sections 14 and 15 have been added to cover use of software over a computer network and provide for limited attribution for the Original Developer. In addition, Exhibit A has been modified to be consistent with Exhibit B.
+Software distributed under the License is distributed on an “AS IS” basis, WITHOUT WARRANTY OF ANY KIND, either express or implied. See the License for the specific language governing rights and limitations under the License.
+The Original Code is Ticket-System-web.
+The Original Developer is the Initial Developer: U:Bodigat.
+The Initial Developer of the Original Code is U:Bodigat. All portions of the code written by U:Bodigat are Copyright (c) 2026 U:Bodigat. All Rights Reserved.
+Contributors: see CONTRIBUTORS.md and CHANGES.md.
+*/
+/* Hinweis: Der frühere Google-Fonts-Import (Poppins) wurde entfernt --
+   "Bibliotheken lokal statt per CDN" und die strikte CSP (style-src 'self') erlauben keinen
+   externen Font-Import mehr. Fällt auf die System-Sans-Serif-Schrift zurück (siehe
+   font-family-Deklaration unten). Selbst gehostete Webfonts sind ein möglicher späterer Schritt. */
+
+/* ==========================================================================
+   Support Portal – Design System
+   Alle Werte kommen aus den Tokens in :root. Regeln und Komponenten: DESIGN.md
+   ========================================================================== */
+
+/* --- 1. Tokens ------------------------------------------------------------ */
+
+:root {
+    /* Flächen und Text */
+    --bg1: #0b0f1a;
+    --bg2: #131a2a;
+    --text: #e8ecf1;
+    --text-sec: #a7b0c4;
+    --card-bg: rgba(255, 255, 255, 0.05);
+    --card-hover: rgba(255, 255, 255, 0.08);
+    --border: rgba(255, 255, 255, 0.1);
+    --glass: rgba(20, 25, 40, 0.75);
+    --topbar-admin-bg: rgba(13, 20, 34, 0.94);
+    --field-bg: var(--card-bg);
+    --shadow: rgba(0, 0, 0, 0.4);
+
+    /* Akzent (wird von Settings.apply() aus der gewählten Farbe gesetzt) */
+    --primary-grad: linear-gradient(135deg, #8b5cf6, #4f46e5);
+    --primary-solid: #6366f1;
+    --primary-rgb: 99, 102, 241;
+    --primary: var(--primary-solid);
+
+    /* Semantik */
+    --success: #10b981;
+    --success-rgb: 16, 185, 129;
+    --warning: #f59e0b;
+    --warning-rgb: 245, 158, 11;
+    --danger: #ef4444;
+    --danger-rgb: 239, 68, 68;
+    --info: #3b82f6;
+    --info-rgb: 59, 130, 246;
+    --wait: #a855f7;
+    --wait-rgb: 168, 85, 247;
+    --neutral-rgb: 148, 163, 184;
+
+    /* Zustände – überall gleich: Hover, Auswahl, Fokus */
+    --hover-bg: rgba(var(--primary-rgb), 0.1);
+    --hover-border: rgba(var(--primary-rgb), 0.35);
+    --sel-bg: rgba(var(--primary-rgb), 0.16);
+    --sel-border: rgba(var(--primary-rgb), 0.45);
+    --sel-text: var(--primary-solid);
+    --focus-ring: 0 0 0 4px rgba(var(--primary-rgb), 0.15);
+
+    /* Abstände (4-px-Raster) */
+    --space-1: 4px;
+    --space-2: 8px;
+    --space-3: 12px;
+    --space-4: 16px;
+    --space-5: 20px;
+    --space-6: 24px;
+    --space-8: 32px;
+
+    /* Radien */
+    --radius-sm: 6px;
+    --radius-control: 8px;
+    --radius-md: 10px;
+    --radius-lg: 14px;
+    --radius-pill: 999px;
+
+    /* Schrift */
+    --fs-xs: 11px;
+    --fs-sm: 12px;
+    --fs-base: 14px;
+    --fs-md: 15px;
+    --fs-lg: 17px;
+    --fs-xl: 20px;
+    --fs-hero: 48px;
+
+    /* Bedienelemente */
+    --control-h: 42px;
+    --control-h-sm: 32px;
+    --control-h-xs: 24px;
+    --icon-btn: 34px;
+    --control-radius: var(--radius-control);
+    --control-font: var(--fs-base);
+    --btn-radius: var(--radius-control);
+    --btn-min-w: 160px;
+    --button-bg: #075fbf;
+    --button-hover-bg: #0792ff;
+    --button-text: rgba(255, 255, 255, 0.96);
+    --button-hover-text: rgba(0, 0, 0, 0.72);
+    --row-h: 40px;
+    --option-h: 36px;
+    --badge-h: 22px;
+
+    /* Schatten */
+    --btn-shadow: 0 3px 1px -2px rgba(0, 0, 0, 0.2), 0 2px 2px 0 rgba(0, 0, 0, 0.14), 0 1px 5px 0 rgba(0, 0, 0, 0.12);
+    --btn-shadow-hover: 0 2px 4px -1px rgba(0, 0, 0, 0.2), 0 4px 5px 0 rgba(0, 0, 0, 0.14), 0 1px 10px 0 rgba(0, 0, 0, 0.12);
+    --shadow-panel: 0 8px 32px rgba(0, 0, 0, 0.3);
+    --shadow-float: 0 10px 30px var(--shadow);
+    --shadow-modal: 0 20px 50px rgba(0, 0, 0, 0.5);
+
+    /* Bewegung */
+    --ease: 0.18s ease;
+    --btn-transition: 0.3s ease;
+
+    /* Ebenen */
+    --z-topbar: 50;
+    --z-float: 90;
+    --z-modal: 100;
+    --z-modal-top: 300;
+    --z-tooltip: 2000;
+    --z-dropdown: 11000;
+    --z-toast: 20000;
+
+    /* Hintergründe (dunkel) – jede Vorlage hat eine eigene Farbwelt */
+    --bgp-default: radial-gradient(circle at 15% 50%, rgba(76, 29, 149, 0.18), transparent 28%), radial-gradient(circle at 85% 30%, rgba(59, 130, 246, 0.16), transparent 28%), linear-gradient(180deg, #0b0f1a, #131a2a);
+    --bgp-aurora: linear-gradient(115deg, #04161a 0%, #0a3b35 20%, #1d1250 45%, #0b4b3f 70%, #150f3c 85%, #04161a 100%);
+    --bgp-nebula: radial-gradient(circle at 20% 25%, rgba(217, 70, 239, 0.35), transparent 35%), radial-gradient(circle at 80% 70%, rgba(236, 72, 153, 0.28), transparent 40%), radial-gradient(circle at 55% 12%, rgba(139, 92, 246, 0.25), transparent 35%), linear-gradient(160deg, #13061d, #1f0b28);
+    --bgp-ocean: radial-gradient(ellipse at 50% 115%, rgba(34, 211, 238, 0.3), transparent 60%), linear-gradient(180deg, #020c1b, #062a52 60%, #0a4577);
+    --bgp-forest: radial-gradient(circle at 20% 15%, rgba(74, 222, 128, 0.14), transparent 40%), linear-gradient(180deg, #050f09, #0b2416 60%, #123620);
+    --bgp-ember: radial-gradient(ellipse at 50% 115%, rgba(249, 115, 22, 0.42), transparent 60%), radial-gradient(circle at 85% 8%, rgba(239, 68, 68, 0.16), transparent 35%), linear-gradient(180deg, #120606, #261009 60%, #3a1509);
+    --bgp-sand: radial-gradient(circle at 75% 20%, rgba(234, 179, 8, 0.12), transparent 40%), linear-gradient(180deg, #16120c, #231c12 60%, #30271a);
+    --bgp-graphite: linear-gradient(rgba(255, 255, 255, 0.045) 1px, transparent 1px) 0 0 / 28px 28px, linear-gradient(90deg, rgba(255, 255, 255, 0.045) 1px, transparent 1px) 0 0 / 28px 28px, #111214;
+
+    color-scheme: dark;
+}
+
+:root.light {
+    --bg1: #f6f7fb;
+    --bg2: #eef1f8;
+    --text: #0f172a;
+    --text-sec: #475569;
+    --card-bg: #ffffff;
+    --card-hover: #f8fafc;
+    --border: #e2e8f0;
+    --glass: rgba(255, 255, 255, 0.85);
+    --topbar-admin-bg: rgba(255, 255, 255, 0.94);
+    --shadow: rgba(15, 23, 42, 0.12);
+    --primary-grad: linear-gradient(135deg, #7c3aed, #4338ca);
+
+    /* Semantik mit mehr Kontrast auf hellem Grund */
+    --success: #059669;
+    --success-rgb: 5, 150, 105;
+    --warning: #d97706;
+    --warning-rgb: 217, 119, 6;
+    --danger: #dc2626;
+    --danger-rgb: 220, 38, 38;
+    --info: #2563eb;
+    --info-rgb: 37, 99, 235;
+    --wait: #7e22ce;
+    --wait-rgb: 126, 34, 206;
+    --neutral-rgb: 100, 116, 139;
+
+    --btn-shadow: 0 1px 2px rgba(15, 23, 42, 0.12), 0 1px 3px rgba(15, 23, 42, 0.08);
+    --btn-shadow-hover: 0 4px 10px rgba(15, 23, 42, 0.14);
+    --shadow-panel: 0 8px 24px rgba(15, 23, 42, 0.08);
+    --shadow-modal: 0 20px 50px rgba(15, 23, 42, 0.2);
+
+    /* Hintergründe (hell) */
+    --bgp-default: radial-gradient(circle at 15% 50%, rgba(99, 102, 241, 0.12), transparent 30%), radial-gradient(circle at 85% 30%, rgba(59, 130, 246, 0.12), transparent 30%), linear-gradient(180deg, #f6f7fb, #eef1f8);
+    --bgp-aurora: linear-gradient(115deg, #e9fbf5 0%, #c6f2e2 20%, #e2d9ff 45%, #caf4e8 70%, #e9e2ff 85%, #e9fbf5 100%);
+    --bgp-nebula: radial-gradient(circle at 20% 25%, rgba(217, 70, 239, 0.22), transparent 35%), radial-gradient(circle at 80% 70%, rgba(236, 72, 153, 0.2), transparent 40%), radial-gradient(circle at 55% 12%, rgba(139, 92, 246, 0.18), transparent 35%), linear-gradient(160deg, #fdf4ff, #fce7f3);
+    --bgp-ocean: radial-gradient(ellipse at 50% 115%, rgba(56, 189, 248, 0.35), transparent 60%), linear-gradient(180deg, #f0f8ff, #d6ecff 60%, #bfe0ff);
+    --bgp-forest: radial-gradient(circle at 20% 15%, rgba(134, 239, 172, 0.38), transparent 40%), linear-gradient(180deg, #f4faf4, #e1f1e3 60%, #cbe6d0);
+    --bgp-ember: radial-gradient(ellipse at 50% 115%, rgba(251, 146, 60, 0.38), transparent 60%), radial-gradient(circle at 85% 8%, rgba(248, 113, 113, 0.18), transparent 35%), linear-gradient(180deg, #fffaf5, #ffedd9 60%, #ffdcbc);
+    --bgp-sand: radial-gradient(circle at 75% 20%, rgba(250, 204, 21, 0.2), transparent 40%), linear-gradient(180deg, #fbf8f1, #f3eadb 60%, #e9dcc3);
+    --bgp-graphite: linear-gradient(rgba(15, 23, 42, 0.06) 1px, transparent 1px) 0 0 / 28px 28px, linear-gradient(90deg, rgba(15, 23, 42, 0.06) 1px, transparent 1px) 0 0 / 28px 28px, #f3f4f6;
+
+    color-scheme: light;
+}
+
+

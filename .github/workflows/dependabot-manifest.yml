@@ -30,11 +30,11 @@ jobs:
         run: |
           set -e
           mkdir -p /tmp/manifest-fix
-          if node ops/create-install-manifest.mjs --check; then
+          if node app/scripts/create-install-manifest.mjs --check; then
             echo "clean" > /tmp/manifest-fix/status
           else
-            node ops/create-install-manifest.mjs
-            cp README.md install-manifest.sha256 /tmp/manifest-fix/
+            node app/scripts/create-install-manifest.mjs
+            cp README.md install/install-manifest.sha256 /tmp/manifest-fix/
             echo "stale" > /tmp/manifest-fix/status
           fi
 

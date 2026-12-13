@@ -1,0 +1,1327 @@
+/* --- 11. Kanban ----------------------------------------------------------- */
+
+.kanban-board {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-5);
+    padding-bottom: var(--space-8);
+    overflow-x: auto;
+    max-width: 1500px;
+    margin: 0 auto;
+}
+
+.column {
+    flex: 1;
+    min-width: 280px;
+    height: calc(100vh - 260px);
+    padding: var(--space-3);
+    display: flex;
+    flex-direction: column;
+    border-radius: var(--radius-md);
+}
+
+.ticket-list {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 0;
+    gap: 10px;
+    min-height: 60px;
+    overflow-y: auto;
+    padding-right: 2px;
+    border-radius: var(--radius-md);
+    transition: background var(--ease), box-shadow var(--ease);
+}
+
+.ticket-list.drag-over {
+    background: var(--hover-bg);
+    box-shadow: 0 0 0 1px var(--sel-border);
+}
+
+.ticket-card {
+    position: relative;
+    flex-shrink: 0;
+    padding: 12px 13px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-control);
+    background: var(--card-bg);
+    cursor: grab;
+    user-select: none;
+    overflow: hidden;
+    transition: transform var(--ease), border-color var(--ease), box-shadow var(--ease), background var(--ease);
+}
+
+.ticket-card::before {
+    content: '';
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: 3px;
+    background: var(--status-color, var(--primary-solid));
+    opacity: 0.9;
+}
+
+.ticket-status-neu {
+    --status-color: var(--info);
+}
+
+.ticket-status-in-bearbeitung {
+    --status-color: var(--warning);
+}
+
+.ticket-status-geschlossen {
+    --status-color: var(--success);
+}
+
+.ticket-status-warten {
+    --status-color: var(--wait);
+}
+
+#col-waiting .col-header svg {
+    color: var(--wait);
+}
+
+/* Dezent gehalten: bei vielen gleichzeitig überfälligen Tickets soll nicht jede Karte "schreien" --
+   nur ein schmaler Akzentstreifen plus ein kleines Icon, keine vollflächige rote Füllung/Kontur. */
+.ticket-card.is-overdue {
+    border-color: rgba(var(--danger-rgb), 0.32);
+}
+
+.ticket-card.is-overdue::before {
+    width: 3px;
+    background: var(--danger);
+}
+
+.ticket-card.is-overdue:hover {
+    border-color: rgba(var(--danger-rgb), 0.55);
+}
+
+.ticket-card.card-v2 {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 12px;
+    border-color: var(--border);
+}
+
+.ticket-card.card-v2>* {
+    margin: 0;
+    min-height: 18px;
+    line-height: 18px;
+}
+
+.ticket-card.card-v2::before {
+    display: none;
+}
+
+.ticket-card.card-v2.card-tone-overdue {
+    border-left: 3px solid var(--danger);
+}
+
+.ticket-card.card-v2.card-tone-incident {
+    border-left: 3px solid #a855f7;
+}
+
+.ticket-card.card-v2.card-tone-critical {
+    border-left: 3px solid #f97316;
+}
+
+.ticket-card.card-v2.card-tone-approval {
+    border-left: 3px solid var(--warning);
+}
+
+.card-deadline.approval-badge {
+    height: auto;
+    border: 0;
+    background: none;
+    padding: 0;
+}
+
+.card-v2 .card-line {
+    font-size: 11px;
+    color: #888;
+}
+
+.card-v2 .card-meta-line>span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.card-v2 .card-title-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+
+.card-v2 .card-title {
+    font-size: 14px;
+    font-weight: 700;
+    line-height: 18px;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    color: var(--text);
+}
+
+.card-v2 .card-incident-badge {
+    background: transparent;
+    border: 1px solid rgba(168, 85, 247, 0.6);
+    color: #a855f7;
+    font-size: 10px;
+    padding: 1px 6px;
+}
+
+.card-v2 .card-deadline-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 6px;
+}
+
+.card-v2 .card-deadline {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-weight: 600;
+}
+
+.sla-text-overdue,
+.sla-text-danger {
+    color: var(--danger);
+}
+
+.sla-text-warning,
+.sla-text-warn {
+    color: var(--warning);
+}
+
+.sla-text-ok,
+.sla-text-success {
+    color: var(--success);
+}
+
+.sla-text-neutral {
+    color: #888;
+}
+
+.card-v2 .card-prio-outline {
+    display: inline-flex;
+    align-items: center;
+    padding: 1px 8px;
+    border: 1px solid currentColor;
+    border-radius: 999px;
+    background: transparent;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--text-sec);
+}
+
+.card-v2 .card-prio-outline.prio-Kritisch {
+    color: var(--danger);
+}
+
+.card-v2 .card-prio-outline.prio-Hoch {
+    color: var(--warning);
+}
+
+.card-v2 .card-prio-outline.prio-Normal {
+    color: var(--info);
+}
+
+.card-v2 .card-prio-outline.prio-Niedrig {
+    color: var(--success);
+}
+
+.card-v2 .card-owner-line {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+}
+
+.card-v2 .card-owner-line>span:not(.card-incident-badge) {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.card-v2 .card-owner-line .card-incident-badge {
+    margin-left: auto;
+    flex-shrink: 0;
+    white-space: nowrap;
+}
+
+.card-v2 .card-icon {
+    display: inline-flex;
+    color: var(--warning);
+}
+
+.card-v2 .card-hover-meta {
+    display: flex;
+    gap: 10px;
+    font-size: 11px;
+    color: #888;
+}
+
+.card-v2 .card-hover-meta span {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+}
+
+.sla-overdue-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    flex-shrink: 0;
+}
+
+/* SLA-Countdown im Ticket-Detail: gleiche Badge-Form, Ampelfarbe je nach Dringlichkeit */
+.sla-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    width: fit-content;
+    max-width: 100%;
+    padding: 3px 7px;
+    border-radius: var(--radius-sm);
+    font-weight: 600;
+    font-size: var(--fs-sm);
+    white-space: nowrap;
+}
+
+.sla-badge-success {
+    border: 1px solid rgba(var(--success-rgb), 0.38);
+    background: rgba(var(--success-rgb), 0.12);
+    color: var(--success);
+}
+
+.sla-badge-warning {
+    border: 1px solid rgba(var(--warning-rgb), 0.42);
+    background: rgba(var(--warning-rgb), 0.14);
+    color: var(--warning);
+}
+
+.sla-badge-danger {
+    border: 1px solid rgba(var(--danger-rgb), 0.42);
+    background: rgba(var(--danger-rgb), 0.12);
+    color: var(--danger);
+}
+
+/* Dezenter Hinweis für Benutzer: bewusst ohne Ampelfarben, nie alarmierend */
+.sla-badge-muted {
+    border: 1px solid var(--border);
+    background: var(--card-hover);
+    color: var(--text-sec);
+}
+
+/* Popup bekommt einen dünnen roten Rahmen, wenn die Frist bereits überschritten ist */
+#ticket-modal .modal.is-sla-overdue {
+    border-color: rgba(var(--danger-rgb), 0.55);
+    box-shadow: 0 0 0 1px rgba(var(--danger-rgb), 0.3), var(--shadow-modal);
+}
+
+/* Eigener Datum/Uhrzeit-Picker (ersetzt den nativen datetime-local-Kalender, der sich
+   nicht ins dunkle Design einfügen lässt) */
+.dtp-field {
+    position: relative;
+}
+
+.dtp-trigger {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    width: 100%;
+    height: var(--control-h);
+    padding: 0 14px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-control);
+    background: var(--field-bg);
+    color: var(--text);
+    font-size: var(--control-font);
+    font-variant-numeric: tabular-nums;
+    cursor: pointer;
+    outline: none;
+    transition: border-color var(--ease), box-shadow var(--ease);
+}
+
+.dtp-trigger:hover {
+    border-color: var(--hover-border);
+}
+
+.dtp-field.open .dtp-trigger {
+    border-color: var(--primary-solid);
+    box-shadow: var(--focus-ring);
+}
+
+.dtp-trigger svg {
+    color: var(--text-sec);
+    flex-shrink: 0;
+}
+
+.dtp-value.is-placeholder {
+    color: var(--text-sec);
+}
+
+/* Wird per JS aus dem Modal gelöst und direkt an <body> gehängt (position:fixed, Koordinaten
+   per JS), damit ein scrollbarer .modal-body den Kalender nie mehr abschneidet. */
+.dtp-popover.dtp-popover-detached {
+    position: fixed;
+    z-index: var(--z-dropdown);
+    padding: var(--space-3);
+    width: 280px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    background: var(--bg2);
+    box-shadow: var(--shadow-float);
+    opacity: 0;
+    transform: translateY(-4px);
+    visibility: hidden;
+    pointer-events: none;
+    transition: opacity var(--ease), transform var(--ease), visibility var(--ease);
+}
+
+.dtp-popover.dtp-popover-detached.open {
+    opacity: 1;
+    transform: translateY(0);
+    visibility: visible;
+    pointer-events: auto;
+}
+
+.dtp-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: var(--space-2);
+}
+
+.dtp-month-label {
+    font-weight: 600;
+    color: var(--text);
+}
+
+.dtp-nav {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 26px;
+    height: 26px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--field-bg);
+    color: var(--text-sec);
+    cursor: pointer;
+}
+
+.dtp-nav:hover {
+    color: var(--text);
+    border-color: var(--hover-border);
+}
+
+.dtp-weekdays,
+.dtp-grid {
+    display: grid;
+    grid-template-columns: repeat(7, 1fr);
+    gap: 2px;
+}
+
+.dtp-weekdays span {
+    text-align: center;
+    padding: 4px 0;
+    color: var(--text-sec);
+    font-size: var(--fs-xs);
+    font-weight: 600;
+}
+
+.dtp-day {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 30px;
+    border: 1px solid transparent;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--text);
+    font-size: var(--fs-sm);
+    font-variant-numeric: tabular-nums;
+    cursor: pointer;
+}
+
+.dtp-day:hover {
+    background: var(--card-hover);
+}
+
+.dtp-day.is-outside {
+    color: var(--text-sec);
+    opacity: 0.5;
+}
+
+.dtp-day.is-today {
+    border-color: var(--border-strong, var(--border));
+    font-weight: 600;
+}
+
+.dtp-day.is-selected {
+    background: var(--primary-solid);
+    color: #fff;
+    font-weight: 600;
+}
+
+/* Durchsuchbare Personenauswahl (z. B. "Ticket im Namen von") */
+.user-picker-list {
+    max-height: 180px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin-top: var(--space-2);
+    padding: 4px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-control);
+    background: var(--field-bg);
+}
+
+.user-picker-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    padding: 6px 10px;
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+}
+
+.user-picker-row:hover {
+    background: var(--card-hover);
+}
+
+.user-picker-row.selected {
+    background: var(--sel-bg);
+    border: 1px solid var(--sel-border);
+}
+
+.user-picker-name {
+    color: var(--text);
+    font-size: var(--control-font);
+}
+
+.user-picker-meta {
+    color: var(--text-sec);
+    font-size: var(--fs-xs);
+    white-space: nowrap;
+}
+
+.date-input-row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+}
+
+.date-input-row input {
+    flex: 1;
+    min-width: 0;
+}
+
+.date-input-row .btn-icon {
+    flex-shrink: 0;
+}
+
+.sla-item-row {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+}
+
+/* Kompound-Selektor nötig, damit die weiße Schrift die allgemeinen ".requests-banner-copy b"-
+   Farbregeln (sonst rot-auf-rot bzw. unsichtbar) zuverlässig überstimmt */
+.requests-banner-copy b.overdue-count {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 20px;
+    height: 20px;
+    padding: 0 6px;
+    border-radius: var(--radius-pill);
+    background: var(--danger);
+    color: #fff;
+    font-size: var(--fs-xs);
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    line-height: 1;
+}
+
+.sla-overdue-list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    max-height: 65vh;
+    overflow-y: auto;
+}
+
+.sla-overdue-item {
+    display: flex;
+    justify-content: flex-start;
+    gap: var(--space-3);
+    width: 100%;
+    padding: var(--space-3);
+    border: 1px solid rgba(var(--danger-rgb), 0.35);
+    border-radius: var(--radius-control);
+    background: rgba(var(--danger-rgb), 0.08);
+    color: var(--text);
+    text-align: left;
+    white-space: normal;
+}
+
+.sla-overdue-icon {
+    flex: 0 0 auto;
+    color: var(--danger);
+}
+
+.sla-overdue-copy {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+}
+
+.sla-overdue-copy strong {
+    overflow-wrap: anywhere;
+}
+
+.sla-overdue-copy span,
+.sla-overdue-copy time {
+    color: var(--text-sec);
+    font-size: var(--fs-sm);
+}
+
+.ticket-card:hover {
+    border-color: var(--sel-border);
+    background: var(--card-hover);
+    box-shadow: var(--shadow-float);
+    transform: translateY(-2px);
+}
+
+.ticket-card.dragging {
+    opacity: 0.5;
+    transform: scale(0.97);
+}
+
+.ticket-card.incident-drop-target {
+    outline: 2px dashed var(--primary-solid);
+    outline-offset: 2px;
+    background: rgba(var(--primary-rgb), 0.12);
+}
+
+.t-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--space-2);
+}
+
+.t-head>.t-tag,
+.t-head>.t-team,
+.t-head>.t-incident-badge,
+.t-head>.ticket-number {
+    flex-shrink: 0;
+    white-space: nowrap;
+}
+
+.t-cats {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: var(--space-1);
+    max-width: 58%;
+}
+
+.t-title {
+    margin: 8px 0;
+    font-size: var(--fs-md);
+    font-weight: 700;
+    color: var(--text);
+    line-height: 1.35;
+    overflow-wrap: break-word;
+    letter-spacing: 0;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+
+.ticket-wait-reason {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    max-width: 100%;
+    margin: 0 0 7px;
+    padding: 4px 7px;
+    border: 1px solid rgba(var(--wait-rgb), 0.42);
+    border-radius: var(--radius-sm);
+    background: rgba(var(--wait-rgb), 0.12);
+    color: var(--wait);
+    font-size: var(--fs-xs);
+    font-weight: 600;
+}
+
+.ticket-wait-reason span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.t-meta {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: var(--space-1) var(--space-2);
+    color: var(--text-sec);
+    font-size: var(--fs-sm);
+}
+
+/* Anfragesteller + Datum links, Nachrichten-/Notizzähler rechts – eine schlanke Zeile statt eines eigenen Blocks */
+.t-sub {
+    padding-bottom: 8px;
+    border-bottom: 1px solid var(--border);
+    font-size: 11px;
+}
+
+.t-author {
+    display: inline-flex;
+    align-items: center;
+    flex: 1 1 auto;
+    gap: var(--space-1);
+    min-width: 72px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.t-counts {
+    display: flex;
+    flex-shrink: 0;
+    gap: var(--space-2);
+}
+
+.ticket-card-ops {
+    display: flex;
+    flex-wrap: nowrap;
+    gap: var(--space-2);
+    margin-top: 8px;
+}
+
+.ticket-card-owner {
+    flex: 1 1 auto;
+    overflow: hidden;
+}
+
+.ticket-card-participants,
+.ticket-card-work {
+    flex: 0 0 auto;
+}
+
+.ticket-card-owner,
+.ticket-card-participants,
+.ticket-card-work {
+    min-width: 0;
+    height: 28px;
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    padding: 0 var(--space-2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--card-hover);
+    color: var(--text-sec);
+    font-size: var(--fs-xs);
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.ticket-card-owner {
+    color: var(--text);
+}
+
+.ticket-card-owner.is-unassigned {
+    border-style: dashed;
+    border-color: rgba(var(--warning-rgb), 0.5);
+    color: var(--warning);
+}
+
+.ticket-card-owner span,
+.ticket-card-participants span,
+.ticket-card-work span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.ticket-card-activity {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    margin-top: 9px;
+    padding: 7px 9px;
+    border: 1px solid rgba(var(--primary-rgb), 0.18);
+    border-radius: var(--radius-sm);
+    background: rgba(var(--primary-rgb), 0.06);
+    color: var(--text-sec);
+    font-size: var(--fs-xs);
+}
+
+.ticket-card-activity span {
+    min-width: 0;
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.ticket-card-activity time {
+    flex: 0 0 auto;
+    color: var(--text-sec);
+    font-weight: 600;
+}
+
+.ticket-card-activity.has-user-update {
+    border-color: rgba(var(--warning-rgb), 0.45);
+    background: rgba(var(--warning-rgb), 0.11);
+    color: var(--text);
+}
+
+
+/* Kontoanfragen + Überfällige Tickets */
+.board-banners {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-3);
+    max-width: 1500px;
+    margin: 0 auto var(--space-3);
+}
+
+.board-banners>button,
+.list-view-toolbar>button,
+.list-view-toolbar>details>summary,
+.list-view-bulk-bar button {
+    align-self: center;
+    height: var(--control-h);
+    min-height: var(--control-h);
+    white-space: nowrap;
+}
+
+.topbar-menu {
+    position: relative;
+}
+
+.topbar-menu>summary {
+    list-style: none;
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    height: var(--icon-btn);
+    padding: 0 var(--space-3);
+    border-radius: var(--radius-control);
+    cursor: pointer;
+}
+
+.topbar-menu>summary::-webkit-details-marker {
+    display: none;
+}
+
+.topbar-menu-body {
+    position: absolute;
+    top: calc(100% + 6px);
+    right: 0;
+    z-index: var(--z-dropdown);
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    min-width: 220px;
+    padding: var(--space-2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    background: var(--bg2);
+    box-shadow: var(--shadow-float);
+}
+
+.topbar-menu-body>button {
+    justify-content: flex-start;
+    width: 100%;
+}
+
+.lv-more {
+    position: relative;
+}
+
+.lv-more>summary {
+    list-style: none;
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    cursor: pointer;
+}
+
+.lv-more>summary::-webkit-details-marker {
+    display: none;
+}
+
+.lv-more-body {
+    position: absolute;
+    top: calc(100% + 6px);
+    left: 0;
+    z-index: 50;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--space-2);
+    min-width: 260px;
+    padding: var(--space-3);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    background: var(--bg2);
+    box-shadow: var(--shadow-modal);
+}
+
+.absence-banner {
+    position: fixed;
+    top: 72px;
+    right: 16px;
+    z-index: 900;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    max-width: 300px;
+    padding: var(--space-3);
+    border: 1px solid rgba(var(--warning-rgb), 0.5);
+    border-radius: var(--radius-lg);
+    background: var(--bg2);
+    box-shadow: var(--shadow-modal);
+}
+
+.absence-banner-text {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.absence-banner-text strong {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--warning);
+}
+
+.absence-banner-text span {
+    font-size: var(--fs-sm);
+    color: var(--text-sec);
+}
+
+.substitute-popup {
+    border: 2px solid rgba(var(--warning-rgb), 0.8);
+    box-shadow: 0 0 0 6px rgba(var(--warning-rgb), 0.15), var(--shadow-modal);
+}
+
+.substitute-popup-body {
+    max-height: 60vh;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+}
+
+.substitute-tabs {
+    margin-bottom: 0;
+}
+
+.substitute-panel {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+}
+
+.substitute-panel[hidden] {
+    display: none;
+}
+
+.substitute-absence {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    padding: var(--space-3);
+    border: 1px solid rgba(var(--warning-rgb), 0.5);
+    border-radius: var(--radius-control);
+    background: rgba(var(--warning-rgb), 0.1);
+    font-size: var(--fs-sm);
+    font-weight: 600;
+    color: var(--text);
+}
+
+.substitute-notice {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+}
+
+.substitute-lead {
+    margin: 0;
+    font-size: var(--fs-md);
+    font-weight: 600;
+    color: var(--text);
+}
+
+.substitute-section h4 {
+    margin: 0 0 var(--space-2);
+    font-size: var(--fs-xs);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--text-sec);
+}
+
+.substitute-list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.substitute-list li {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-control);
+    background: var(--card-bg);
+    font-size: var(--fs-sm);
+}
+
+.substitute-list li.is-check svg {
+    color: var(--text-sec);
+    flex-shrink: 0;
+}
+
+.substitute-ticket {
+    flex-shrink: 0;
+    padding: 2px 8px;
+    border-radius: var(--radius-sm);
+    background: var(--sel-bg);
+    color: var(--sel-text);
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.substitute-line {
+    margin: 0;
+    font-size: var(--fs-sm);
+}
+
+.log-term-filters {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: var(--space-3);
+    padding: var(--space-3) var(--space-4);
+    border-bottom: 1px solid var(--border);
+}
+
+.log-term-filters label {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+}
+
+.log-term-filters label>span {
+    font-size: var(--fs-xs);
+    font-weight: 600;
+    color: var(--text-sec);
+    text-transform: uppercase;
+    letter-spacing: 0.02em;
+}
+
+.log-term-filters input {
+    width: 100%;
+    min-width: 0;
+}
+
+.archive-filters {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+}
+
+.archive-filters>select {
+    width: auto;
+    min-width: 200px;
+}
+
+.archive-filters .date-input-row {
+    width: 170px;
+}
+
+.archive-filter-label {
+    font-size: var(--fs-xs);
+    color: var(--text-sec);
+    text-transform: uppercase;
+    letter-spacing: 0.02em;
+}
+
+.archive-header {
+    flex-wrap: wrap;
+}
+
+.archive-header .section-search {
+    min-width: 220px;
+    flex: 1 1 240px;
+}
+
+.report-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: var(--space-3);
+}
+
+.report-kpis {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: var(--space-3);
+    margin-bottom: var(--space-4);
+}
+
+.report-kpi {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    padding: var(--space-3);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-control);
+    background: var(--card-bg);
+}
+
+.report-kpi span {
+    font-size: var(--fs-xs);
+    color: var(--text-sec);
+}
+
+.report-kpi strong {
+    font-size: var(--fs-lg);
+}
+
+.report-list {
+    display: flex;
+    flex-direction: column;
+    margin-bottom: var(--space-4);
+}
+
+.report-row {
+    display: flex;
+    justify-content: space-between;
+    padding: var(--space-2) 0;
+    border-bottom: 1px solid var(--border);
+    font-size: var(--fs-sm);
+}
+
+#reports-modal .modal-body {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+}
+
+#textblocks-modal .modal-body,
+#textblock-pick-modal .modal-body {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+}
+
+.perm-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: var(--space-2);
+}
+
+.todo-done-at {
+    display: block;
+    margin-top: 2px;
+    font-size: var(--fs-xs);
+    color: var(--text-sec);
+}
+
+#iam-search {
+    margin-bottom: var(--space-3);
+}
+
+.absence-overview-row {
+    font-size: var(--fs-sm);
+    align-items: center;
+}
+
+.absence-overview-row strong {
+    display: block;
+    font-size: var(--fs-sm);
+    font-weight: 600;
+}
+
+.absence-overview-row .hint {
+    display: block;
+    margin: 0;
+    font-size: var(--fs-sm);
+}
+
+.aa-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: var(--space-3);
+}
+
+.aa-row>div:first-child {
+    flex: 1 1 220px;
+    min-width: 0;
+}
+
+.aa-row .hint {
+    display: block;
+    margin-top: 2px;
+}
+
+.aa-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+}
+
+.aa-actions .aa-assign {
+    min-width: 180px;
+}
+
+.absence-overview-row {
+    display: flex;
+    justify-content: space-between;
+    gap: var(--space-3);
+    padding: var(--space-2) 0;
+    border-bottom: 1px solid var(--border);
+}
+
+.requests-board,
+.overdue-board {
+    margin: 0;
+}
+
+.requests-board[hidden],
+.overdue-board[hidden] {
+    display: none;
+}
+
+.requests-banner {
+    display: flex;
+    justify-content: flex-start;
+    width: fit-content;
+    max-width: 100%;
+    min-height: 42px;
+    padding: 6px 12px;
+    border: 1px solid rgba(var(--warning-rgb), 0.38);
+    border-radius: var(--radius-control);
+    background: rgba(var(--warning-rgb), 0.08);
+    color: var(--text);
+    text-align: left;
+}
+
+.requests-banner:hover {
+    border-color: rgba(var(--warning-rgb), 0.65);
+    background: rgba(var(--warning-rgb), 0.14);
+}
+
+.requests-banner>[data-lucide="user-round-plus"] {
+    color: var(--warning);
+}
+
+.requests-banner-copy {
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-2);
+}
+
+.requests-banner-copy strong {
+    font-size: var(--fs-sm);
+}
+
+.requests-banner-copy>span {
+    color: var(--text-sec);
+    font-size: var(--fs-sm);
+}
+
+.requests-banner-copy b {
+    color: var(--warning);
+    font-variant-numeric: tabular-nums;
+}
+
+.requests-banner-arrow {
+    margin-left: var(--space-2);
+    color: var(--text-sec);
+}
+
+.overdue-banner {
+    border-color: rgba(var(--danger-rgb), 0.38);
+    background: rgba(var(--danger-rgb), 0.08);
+}
+
+.overdue-banner:hover {
+    border-color: rgba(var(--danger-rgb), 0.65);
+    background: rgba(var(--danger-rgb), 0.14);
+}
+
+.overdue-banner>[data-lucide="alarm-clock"] {
+    color: var(--danger);
+}
+
+.overdue-banner .requests-banner-copy b:not(.overdue-count) {
+    color: var(--danger);
+}
+
+.request-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+    gap: var(--space-3);
+}
+
+.request-card {
+    border-color: rgba(var(--warning-rgb), 0.5);
+    cursor: default;
+}
+
+.request-card .req-name {
+    font-weight: 600;
+    color: var(--text);
+}
+
+.request-card .req-mail {
+    color: var(--text-sec);
+    font-size: var(--fs-sm);
+    overflow-wrap: anywhere;
+}
+
+.req-actions {
+    display: flex;
+    gap: var(--space-2);
+    margin-top: var(--space-3);
+}
+
+

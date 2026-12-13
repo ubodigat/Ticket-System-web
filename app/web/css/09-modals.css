@@ -1,0 +1,562 @@
+/* --- 12. Modals ----------------------------------------------------------- */
+
+.modal-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: var(--z-modal);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: var(--space-4);
+    background: rgba(0, 0, 0, 0.6);
+    backdrop-filter: blur(4px);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.2s;
+}
+
+.modal-overlay.open {
+    opacity: 1;
+    pointer-events: auto;
+}
+
+/* Liegt über anderen Modals (Bestätigung, 2FA, Protokoll) */
+.modal-overlay.modal-top {
+    z-index: var(--z-modal-top);
+}
+
+.modal {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    max-width: 600px;
+    max-height: 88vh;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    background: var(--bg2);
+    box-shadow: var(--shadow-modal);
+    transform: translateY(20px);
+    transition: transform 0.3s cubic-bezier(0.18, 0.89, 0.32, 1.28);
+}
+
+.modal-overlay.open .modal {
+    transform: translateY(0);
+}
+
+/* Breiten */
+.modal-sm {
+    max-width: 420px;
+}
+
+.modal-md {
+    max-width: 600px;
+}
+
+.modal-lg {
+    max-width: 720px;
+}
+
+.modal-xl {
+    max-width: 900px;
+}
+
+.modal-header,
+.modal-footer {
+    flex-shrink: 0;
+}
+
+.modal-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+    min-height: 64px;
+    padding: var(--space-3) var(--space-5);
+    border-bottom: 1px solid var(--border);
+}
+
+.modal-header h3 {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-width: 0;
+    margin: 0;
+    font-size: var(--fs-lg);
+    overflow-wrap: anywhere;
+}
+
+.modal-header h3 svg {
+    width: 18px !important;
+    height: 18px !important;
+    margin: 0 !important;
+    color: var(--primary-solid);
+    flex-shrink: 0;
+}
+
+.modal-actions {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+    flex-shrink: 0;
+}
+
+.modal-actions input {
+    width: 240px;
+}
+
+.modal-body {
+    flex: 1;
+    padding: var(--space-5);
+    overflow-y: auto;
+}
+
+.modal-body.flush {
+    padding: 0;
+}
+
+.modal-footer {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: 10px;
+    padding: var(--space-4) var(--space-5);
+    border-top: 1px solid var(--border);
+    border-radius: 0 0 var(--radius-lg) var(--radius-lg);
+    background: var(--card-bg);
+}
+
+.modal-footer:empty {
+    display: none;
+}
+
+.modal-footer.action-footer {
+    display: none;
+}
+
+/* Für Dialoge mit mehreren Auswahlmöglichkeiten (Druckoptionen, Ticket anlegen), bei denen ein
+   eindeutiger, beschrifteter Bestätigen-Button klarer ist als ein reines Kopfzeilen-Icon */
+.modal-footer.modal-footer-visible {
+    display: flex;
+}
+
+.modal-footer.modal-footer-visible .btn-secondary,
+.modal-footer.modal-footer-visible .btn-primary {
+    display: inline-flex;
+}
+
+.modal-footer .footer-cancel,
+.modal-footer .close-m {
+    display: none !important;
+}
+
+.modal-footer.action-footer .btn-primary,
+.modal-footer.action-footer .btn-danger {
+    display: none !important;
+}
+
+.modal-actions .btn-icon {
+    flex-shrink: 0;
+}
+
+/* Ticket-Modal mit Historie-Seitenleiste */
+.modal-container {
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+    gap: var(--space-5);
+    width: 100%;
+    max-width: 1280px;
+}
+
+.modal-container>.modal {
+    flex: 1;
+    max-width: 920px;
+}
+
+#ticket-modal .modal-container>.modal {
+    max-width: 960px;
+}
+
+#ticket-modal .modal-body {
+    padding: var(--space-6);
+}
+
+.modal-sidebar {
+    display: none;
+    flex-direction: column;
+    width: 300px;
+    max-height: 88vh;
+    overflow: hidden;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    background: var(--bg2);
+    box-shadow: var(--shadow-modal);
+}
+
+.modal-sidebar.open {
+    display: flex;
+}
+
+.sidebar-header {
+    padding: var(--space-4);
+    border-bottom: 1px solid var(--border);
+}
+
+.sidebar-title-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: var(--space-3);
+    font-weight: 600;
+}
+
+.sidebar-content {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: var(--space-4);
+    overflow-y: auto;
+}
+
+.history-card {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: var(--space-3);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: var(--card-bg);
+    cursor: pointer;
+    transition: border-color var(--ease), background var(--ease);
+}
+
+.history-card:hover {
+    border-color: var(--hover-border);
+    background: var(--card-hover);
+}
+
+.history-card.active {
+    border-color: var(--sel-border);
+    background: var(--sel-bg);
+}
+
+.history-card.archived {
+    opacity: 0.6;
+    border-style: dashed;
+}
+
+.history-title {
+    font-size: 13px;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.history-meta {
+    display: flex;
+    justify-content: space-between;
+    color: var(--text-sec);
+    font-size: var(--fs-xs);
+}
+
+/* Kopfdaten eines Tickets */
+.meta-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px var(--space-4);
+    margin-bottom: var(--space-5);
+    padding: var(--space-4);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: var(--card-hover);
+}
+
+.meta-item {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+}
+
+.meta-item>strong {
+    color: var(--text-sec);
+    font-size: var(--fs-xs);
+    font-weight: 600;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+}
+
+.meta-value {
+    color: var(--text);
+    overflow-wrap: anywhere;
+}
+
+/* 2FA */
+.qr-box {
+    display: inline-block;
+    margin-bottom: var(--space-4);
+    padding: 10px;
+    border-radius: var(--radius-control);
+    background: #fff;
+}
+
+.qr-box img {
+    display: block;
+    width: 150px;
+    height: 150px;
+}
+
+
+/* --- 13. Zuständigkeiten und Teilaufgaben ---------------------------------- */
+
+.responsibility-section {
+    margin: var(--space-5) 0;
+    padding: var(--space-4);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: rgba(var(--primary-rgb), 0.04);
+}
+
+.responsibility-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-3);
+}
+
+.ticket-todo-panel {
+    margin-top: var(--space-2);
+}
+
+.ticket-todos {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    margin-bottom: 10px;
+}
+
+.ticket-todo {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+    min-height: var(--row-h);
+    padding: 4px 6px 4px var(--space-3);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-control);
+    background: var(--field-bg);
+}
+
+.ticket-todo.done {
+    opacity: 0.65;
+}
+
+.ticket-todo.done label span {
+    text-decoration: line-through;
+}
+
+.ticket-todo label {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+    color: var(--text);
+    font-size: var(--fs-base);
+    font-weight: 400;
+    letter-spacing: 0;
+    text-transform: none;
+    cursor: pointer;
+}
+
+.todo-meta {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    color: var(--text-sec);
+    font-size: var(--fs-sm);
+    white-space: nowrap;
+}
+
+/* Abschlusszeitpunkt einer erledigten Teilaufgabe -- direkt rechts neben dem (durchgestrichenen)
+   Text, nicht erst im rechten Metadaten-Block, damit der Bezug zur jeweiligen Zeile eindeutig bleibt. */
+.todo-done-at {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    margin-left: var(--space-2);
+    color: var(--text-sec);
+    font-size: var(--fs-xs, 11px);
+    font-weight: 400;
+    text-decoration: none;
+    white-space: nowrap;
+    flex-shrink: 0;
+}
+
+.todo-create-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(140px, 190px) auto;
+    gap: var(--space-2);
+    align-items: center;
+}
+
+.todo-create-row .btn-primary {
+    min-width: 0;
+}
+
+.time-create-row {
+    grid-template-columns: 96px 118px 108px minmax(0, 1fr) auto;
+}
+
+/* Zeiterfassung */
+.time-tracking-panel {
+    margin-top: var(--space-4);
+}
+
+.time-entry-list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    margin-bottom: 10px;
+}
+
+.time-entry-row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    min-height: var(--row-h);
+    padding: 4px 6px 4px var(--space-3);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-control);
+    background: var(--field-bg);
+}
+
+.time-entry-duration {
+    font-weight: 600;
+    color: var(--text);
+    flex-shrink: 0;
+}
+
+.time-entry-meta {
+    flex: 1;
+    min-width: 0;
+    color: var(--text-sec);
+    font-size: var(--fs-sm);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.time-entry-period {
+    color: var(--text);
+    font-variant-numeric: tabular-nums;
+}
+
+/* Großstörungen */
+.t-incident-badge {
+    border-color: rgba(var(--danger-rgb), 0.4);
+    background: rgba(var(--danger-rgb), 0.14);
+    color: var(--danger);
+    font-weight: 700;
+}
+
+.incident-notice {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    margin-bottom: var(--space-3);
+    padding: var(--space-3);
+    border: 1px solid rgba(var(--danger-rgb), 0.35);
+    border-radius: var(--radius-control);
+    background: rgba(var(--danger-rgb), 0.08);
+}
+
+.incident-notice[hidden],
+.incident-linked-list[hidden] {
+    display: none;
+}
+
+.incident-notice-text {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.incident-linked-add {
+    margin-bottom: var(--space-3);
+}
+
+.incident-notice-text strong {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--danger);
+}
+
+.incident-notice-text span {
+    color: var(--text);
+    font-size: var(--fs-sm);
+}
+
+.incident-select-field {
+    margin: var(--space-3) 0 0;
+}
+
+.incident-linked-list {
+    margin-top: var(--space-4);
+}
+
+.incident-linked-table {
+    display: grid;
+    gap: var(--space-2);
+}
+
+.incident-linked-row {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    padding: 6px 6px 6px 12px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-control);
+    background: var(--field-bg);
+    color: var(--text);
+}
+
+.incident-linked-row:hover {
+    background: var(--hover-bg);
+    border-color: var(--hover-border);
+}
+
+.incident-linked-open {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1.5fr) minmax(100px, 0.8fr) minmax(90px, 0.6fr);
+    gap: var(--space-2);
+    align-items: center;
+    padding: 4px 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+.incident-linked-row span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.incident-linked-row strong {
+    margin-right: var(--space-2);
+}
+
+.incident-linked-unlink {
+    flex: 0 0 auto;
+}
+
+
