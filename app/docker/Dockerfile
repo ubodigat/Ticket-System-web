@@ -23,10 +23,15 @@ COPY server/package.json server/package.json
 # @types/node kommt nur als Peer-Abhaengigkeit von mysql2 mit (reine Typdefinitionen).
 RUN npm ci --omit=dev && rm -rf node_modules/@types && npm cache clean --force
 
-# "cp" statt COPY --from direkt: die Datei im Original traegt eine Dateiberechtigung zum Binden von
-# Port 443. Sie wird hier nicht gebraucht (Port 8443) und wuerde ohne Sonderrechte den Start verhindern.
-FROM caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0 AS caddy
-RUN cp /usr/bin/caddy /caddy
+# Das fertige Caddy-Image enthaelt noch x/net v0.60.0 (GO-2026-6866).
+# Bis upstream nachzieht, die korrigierte Abhaengigkeit beim Build explizit ersetzen.
+# Go/xcaddy bleiben in dieser Build-Stufe; das Laufzeit-Image bekommt nur das Binary,
+# ohne Dateiberechtigung zum Binden privilegierter Ports (wir verwenden Port 8443).
+FROM caddy:2.11.9-builder-alpine@sha256:eb9c50343f779a125fd9d5fc3fbafcde2bafb6d61454af0bdad174f3a4eb6ae6 AS caddy
+RUN CGO_ENABLED=0 xcaddy build v2.11.9 --output /caddy \
+      --replace golang.org/x/net=golang.org/x/net@v0.62.0 \
+    && go version -m /caddy | grep -Eq '=>[[:space:]]+golang.org/x/net[[:space:]]+v0\.62\.0[[:space:]]' \
+    && /caddy version
 
 FROM node:26-trixie-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818 AS runtime
 # Aendert sich monatlich (install.sh, Online-Update), damit Sicherheitsupdates der Debian-Pakete ins

@@ -60,6 +60,9 @@ jobs:
       - name: Installer security regressions
         run: bash app/tests/installer-security.sh
 
+      - name: Image scanner regressions (without Docker or downloads)
+        run: bash app/tests/image-scan-regressions.sh
+
       - name: Signed release regressions (release tags, foreign keys, release assets)
         run: bash app/tests/release-signature.sh
 

@@ -1,5 +1,15 @@
 # Änderungen
 
+## 13.12.2026 – Caddy-Abhängigkeit und Image-Sicherheitsprüfung
+
+- Caddy 2.11.9 wird in einer separaten, per Digest fixierten Build-Stufe mit `golang.org/x/net v0.62.0`
+  gebaut. Das fertige Upstream-Image enthält noch `v0.60.0`, betroffen von GO-2026-6866
+  (https://pkg.go.dev/vuln/GO-2026-6866). Der Build prüft die Ersatzversion im erzeugten Binary.
+- Der App-Scan umfasst jetzt auch Caddy ohne Pfadausnahmen. Technische Scannerfehler werden nicht mehr
+  als Warnung übergangen. Regressionstests prüfen Erfolg, Schwachstellenfund und Scannerfehler ohne Docker.
+- Der tatsächliche Container-Build und Schwachstellenscan müssen in GitHub Actions laufen; lokal wurden
+  dafür keine Programme oder Images installiert bzw. heruntergeladen.
+
 ## 13.12.2026 – Nur noch zwei Container, Adresse & HTTPS vereinfacht, neue Ordnerstruktur, Fristen in Ortszeit, große Datenbestände, Löschregeln, Updates ab Einrichtung, Outlook entfernt
 
 Ersetzt die Erreichbarkeitsvarianten, den Host-Dienst und die Office-Ansicht vom 30.11.2026.

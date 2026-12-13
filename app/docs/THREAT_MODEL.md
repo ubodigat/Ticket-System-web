@@ -88,5 +88,7 @@ MariaDB-Integration (UTC und Europe/Berlin), Nachweis der Dateiverschlüsselung,
 
 `npm audit --audit-level=high` und der OSV-Scan müssen ohne Befund durchlaufen. Das fertige App-Image wird bei
 jeder Änderung und wöchentlich gescannt (`app/tests/image-scan.sh`): Behebbare Lücken ab „hoch“ lassen die CI
-fehlschlagen; Befunde in Caddy und MariaDB werden gemeldet, weil nur deren Hersteller sie beheben können.
+fehlschlagen, einschließlich Caddy. Der Caddy-Build ersetzt derzeit `golang.org/x/net` durch `v0.62.0`
+(GO-2026-6866), bis die Korrektur im fertigen Upstream-Image enthalten ist. MariaDB-Befunde werden
+als Hinweis ausgegeben; ein technischer Scannerfehler bricht die CI bei beiden Images ab.
 Dependabot prüft npm, Docker-Images und GitHub Actions regelmäßig.

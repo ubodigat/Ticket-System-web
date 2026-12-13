@@ -10,8 +10,8 @@
 #
 # Der Scanner laeuft als Container mit festgelegtem Digest und bekommt nur das exportierte Image, keinen
 # Zugriff auf Docker. Es zaehlt, was man beheben kann: Schwachstellen ab "hoch" MIT verfuegbarer Korrektur
-# lassen die Pruefung scheitern. Caddy und MariaDB kommen fertig gebaut vom jeweiligen Projekt; ihre Funde
-# werden nur gezeigt, weil erst ein neues Image (Dependabot) sie behebt.
+# lassen die Pruefung scheitern, einschliesslich Caddy. MariaDB-Funde werden zusaetzlich angezeigt;
+# Scannerfehler lassen auch diese Pruefung scheitern und werden nicht als erfolgreicher Scan gewertet.
 set -euo pipefail
 SCANNER="anchore/grype:v0.122.1@sha256:661583704a253c0448ed63998b5ea2cd9d5a76ee71eedc4aed439b8ce3e93a1c"
 WORK="$(mktemp -d)"
@@ -30,9 +30,8 @@ scan() { # Dienst [weitere Optionen]
 
 export_image app
 export_image mariadb
-printf '\n### MariaDB und Caddy (nur Hinweis)\n'
-scan mariadb || echo "::warning::MariaDB-Image konnte nicht geprueft werden"
-scan app --exclude './usr/lib/**' --exclude './var/lib/dpkg/**' --exclude './app/**' || echo "::warning::Caddy konnte nicht geprueft werden"
-printf '\n### Image des Ticketsystems (Debian und npm)\n'
-scan app --exclude './usr/local/bin/caddy' --fail-on high
+printf '\n### MariaDB (Befunde als Hinweis; Scannerfehler sind fatal)\n'
+scan mariadb
+printf '\n### Vollstaendiges App-Image (Debian, npm und Caddy)\n'
+scan app --fail-on high
 printf '\nKeine behebbaren Schwachstellen ab "hoch".\n'

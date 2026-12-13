@@ -4,6 +4,12 @@ Stand: 13.12.2026. Diese Seite nennt, was automatisch geprüft wird und was jede
 muss. Erfolgreiche Tests und ein leerer Schwachstellenscan garantieren weder Fehlerfreiheit noch das Fehlen
 aller Sicherheitslücken.
 
+Zum Image-Scan-Fix vom 13.12.2026: Die lokalen Scan-Regressionstests (Docker-Testersatz),
+Shell-Syntaxprüfung und 14 bestehende Tests in `security-audit-2026-11-04.test.ts` bestehen.
+Der Caddy-Build mit korrigiertem `x/net` sowie der vollständige Grype-Scan wurden lokal nicht
+ausgeführt; das muss der nächste Container-Job in GitHub Actions bestätigen. Der bereitgestellte
+Logauszug zeigt nur einen Medium-Fund und nicht die vollständige Liste, die zum Exitcode 2 führte.
+
 ## Automatisch in der CI bei jeder Änderung
 
 | Bereich | Prüfung | Grenze |
