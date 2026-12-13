@@ -24,7 +24,7 @@
     "fastify": "^5.12.8",
     "file-type": "^22.3.0",
     "kysely": "^0.29.8",
-    "ldapts": "^9.2.0",
+    "ldapts": "^9.3.6",
     "mysql2": "^3.24.6",
     "nodemailer": "^10.5.0",
     "otpauth": "^9.6.0",
