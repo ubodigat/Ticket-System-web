@@ -12,6 +12,12 @@ Logauszug zeigt nur einen Medium-Fund und nicht die vollständige Liste, die zum
 
 ## Automatisch in der CI bei jeder Änderung
 
+Zum Caddy-Abhängigkeitsfix für Lauf `49110683100`: 24 Sicherheits-/Supervisor-Tests,
+Scan-/Build-Regressionen mit Docker-/Compose-Testersatz und die Shell-Syntax der Build-Anweisung
+bestehen lokal. Die sechs im Screenshot gemeldeten Module werden auf korrigierte Versionen gesetzt
+und beim Build im erzeugten Binary überprüft. Der echte Linux-Build und Grype-Scan sind lokal
+nicht ausgeführt worden; der nächste GitHub-Container-Job muss sie bestätigen.
+
 Zum MariaDB-Scan-Fix vom 13.12.2026: Scan-Regressionen, Installer-Regressionen, Shell-Syntax und
 24 vorhandene Sicherheits-/Supervisor-Tests bestehen lokal. Der separate Online-Updater-Test
 ist hier durch Windows-Dateirechte (`install: cannot change permissions`) blockiert. Der tatsächliche

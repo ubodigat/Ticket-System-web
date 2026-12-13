@@ -88,8 +88,9 @@ MariaDB-Integration (UTC und Europe/Berlin), Nachweis der Dateiverschlüsselung,
 
 `npm audit --audit-level=high` und der OSV-Scan müssen ohne Befund durchlaufen. Die fertigen Images werden bei
 jeder Änderung und wöchentlich gescannt (`app/tests/image-scan.sh`): Behebbare Lücken ab „hoch“ lassen die CI
-fehlschlagen, einschließlich Caddy. Der Caddy-Build ersetzt derzeit `golang.org/x/net` durch `v0.62.0`
-(GO-2026-6866), bis die Korrektur im fertigen Upstream-Image enthalten ist. Das MariaDB-Image baut auf
+fehlschlagen, einschließlich Caddy. Der Caddy-Build ersetzt derzeit `golang.org/x/net` durch `v0.64.0`,
+`github.com/klauspost/compress` durch `v1.20.2` und die betroffenen OpenTelemetry-Module durch `v1.47.0`.
+Der Build prüft diese Ersatzversionen im erzeugten Binary. Das MariaDB-Image baut auf
 einem fixierten Upstream-Digest auf und installiert beim Build die offiziellen Ubuntu-Paketupdates.
 Installer und Updater bauen es ohne Cache neu; die Mindestversion für CVE-2026-136270 wird geprüft.
 Beide Images haben dieselbe Scan-Schwelle. Auch nach einem Fehler wird das zweite Image geprüft;

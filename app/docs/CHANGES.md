@@ -1,5 +1,17 @@
 # Änderungen
 
+## 13.12.2026 – Weitere Caddy-Abhängigkeiten aus dem vollständigen Image-Scan korrigiert
+
+- `github.com/klauspost/compress v1.20.2`: GHSA-fpmh-frq8-7rj8 (hoher Befund).
+- OpenTelemetry-Kern, SDK, Log-SDK und Trace auf `v1.47.0`: GHSA-q7gw-24fr-5p69 und GO-2026-6975.
+- `golang.org/x/net v0.64.0`: GO-2026-7051; ersetzt den vorherigen Fix auf `v0.62.0`.
+- Die effektiven Ersatzversionen aller sechs betroffenen Module werden im fertigen Binary geprüft.
+  Das per Digest fixierte Builder-Image enthält Go 1.27.5, das auch die Standardbibliotheksseite
+  von GO-2026-7051 korrigiert. `XCADDY_SETCAP=0` und der Starttest ohne Sonderrechte bleiben aktiv.
+- Quellen: https://github.com/klauspost/compress/security/advisories/GHSA-fpmh-frq8-7rj8,
+  https://pkg.go.dev/vuln/GO-2026-6974, https://pkg.go.dev/vuln/GO-2026-6975,
+  https://pkg.go.dev/vuln/GO-2026-7051.
+
 ## 13.12.2026 – MariaDB-Systempakete aktualisieren und beide Images vollständig prüfen
 
 - Das aktuelle MariaDB-Upstream-Image enthält noch veraltete Ubuntu-Pakete, darunter `glibc`

@@ -23,18 +23,29 @@ COPY server/package.json server/package.json
 # @types/node kommt nur als Peer-Abhaengigkeit von mysql2 mit (reine Typdefinitionen).
 RUN npm ci --omit=dev && rm -rf node_modules/@types && npm cache clean --force
 
-# Das fertige Caddy-Image enthaelt noch x/net v0.60.0 (GO-2026-6866).
-# Bis upstream nachzieht, die korrigierte Abhaengigkeit beim Build explizit ersetzen.
+# Das fertige Caddy-Image enthaelt noch verwundbare Go-Abhaengigkeiten.
+# Bis upstream nachzieht, alle im Scan gemeldeten Module beim Build korrigieren.
 # Go/xcaddy bleiben in dieser Build-Stufe; das Laufzeit-Image bekommt nur das Binary,
 # ohne Dateiberechtigung zum Binden privilegierter Ports (wir verwenden Port 8443).
 FROM caddy:2.11.9-builder-alpine@sha256:eb9c50343f779a125fd9d5fc3fbafcde2bafb6d61454af0bdad174f3a4eb6ae6 AS caddy
 # Das Builder-Image setzt XCADDY_SETCAP=1. Explizit abschalten: eine Datei mit
 # cap_net_bind_service scheitert unter cap_drop: ALL beim exec mit EPERM.
 RUN XCADDY_SETCAP=0 CGO_ENABLED=0 xcaddy build v2.11.9 --output /caddy \
-      --replace golang.org/x/net=golang.org/x/net@v0.62.0 \
+      --replace golang.org/x/net=golang.org/x/net@v0.64.0 \
+      --replace github.com/klauspost/compress=github.com/klauspost/compress@v1.20.2 \
+      --replace go.opentelemetry.io/otel=go.opentelemetry.io/otel@v1.47.0 \
+      --replace go.opentelemetry.io/otel/sdk=go.opentelemetry.io/otel/sdk@v1.47.0 \
+      --replace go.opentelemetry.io/otel/sdk/log=go.opentelemetry.io/otel/sdk/log@v1.47.0 \
+      --replace go.opentelemetry.io/otel/trace=go.opentelemetry.io/otel/trace@v1.47.0 \
     && getcap /caddy > /tmp/caddy-capabilities \
     && test ! -s /tmp/caddy-capabilities \
-    && go version -m /caddy | grep -Eq '=>[[:space:]]+golang.org/x/net[[:space:]]+v0\.62\.0[[:space:]]' \
+    && go version -m /caddy > /tmp/caddy-build-info \
+    && for module in golang.org/x/net@v0.64.0 github.com/klauspost/compress@v1.20.2 \
+         go.opentelemetry.io/otel@v1.47.0 go.opentelemetry.io/otel/sdk@v1.47.0 \
+         go.opentelemetry.io/otel/sdk/log@v1.47.0 go.opentelemetry.io/otel/trace@v1.47.0; do \
+         awk -v name="${module%@*}" -v version="${module##*@}" \
+           '$1 == "=>" && $2 == name && $3 == version { found=1 } END { exit !found }' /tmp/caddy-build-info || exit 1; \
+       done \
     && /caddy version
 
 FROM node:26-trixie-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818 AS runtime
