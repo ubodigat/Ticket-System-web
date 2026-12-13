@@ -86,9 +86,12 @@ MariaDB-Integration (UTC und Europe/Berlin), Nachweis der Dateiverschlüsselung,
 
 ## 7. Abhängigkeiten
 
-`npm audit --audit-level=high` und der OSV-Scan müssen ohne Befund durchlaufen. Das fertige App-Image wird bei
+`npm audit --audit-level=high` und der OSV-Scan müssen ohne Befund durchlaufen. Die fertigen Images werden bei
 jeder Änderung und wöchentlich gescannt (`app/tests/image-scan.sh`): Behebbare Lücken ab „hoch“ lassen die CI
 fehlschlagen, einschließlich Caddy. Der Caddy-Build ersetzt derzeit `golang.org/x/net` durch `v0.62.0`
-(GO-2026-6866), bis die Korrektur im fertigen Upstream-Image enthalten ist. MariaDB-Befunde werden
-als Hinweis ausgegeben; ein technischer Scannerfehler bricht die CI bei beiden Images ab.
+(GO-2026-6866), bis die Korrektur im fertigen Upstream-Image enthalten ist. Das MariaDB-Image baut auf
+einem fixierten Upstream-Digest auf und installiert beim Build die offiziellen Ubuntu-Paketupdates.
+Installer und Updater bauen es ohne Cache neu; die Mindestversion für CVE-2026-136270 wird geprüft.
+Beide Images haben dieselbe Scan-Schwelle. Auch nach einem Fehler wird das zweite Image geprüft;
+der Gesamtlauf schlägt bei behebbaren hohen/kritischen Befunden oder technischen Scannerfehlern fehl.
 Dependabot prüft npm, Docker-Images und GitHub Actions regelmäßig.

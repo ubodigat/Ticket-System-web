@@ -50,6 +50,8 @@ step "Genau zwei Container, beide betriebsbereit"
 [[ "$(docker ps --quiet | wc -l)" == "${EXPECTED_CONTAINERS:-2}" ]] || { docker ps >&2; fail "Es laufen weitere Container"; }
 compose exec -T --user 10002:10002 app /usr/local/bin/caddy version \
   || fail "Caddy kann unter dem Web-Benutzer mit den Container-Sicherheitsregeln nicht starten"
+compose exec -T mariadb sh -ec 'dpkg --compare-versions "$(dpkg-query -W -f="\${Version}" libc6)" ge 2.39-0ubuntu8.13' \
+  || fail "MariaDB enthaelt nicht die glibc-Korrektur fuer CVE-2026-136270"
 
 step "Nur HTTPS, /health nicht von aussen, fremde Namen abgewiesen"
 published="$(docker ps --format '{{.Ports}}')"

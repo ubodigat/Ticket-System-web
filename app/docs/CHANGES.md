@@ -1,5 +1,17 @@
 # Änderungen
 
+## 13.12.2026 – MariaDB-Systempakete aktualisieren und beide Images vollständig prüfen
+
+- Das aktuelle MariaDB-Upstream-Image enthält noch veraltete Ubuntu-Pakete, darunter `glibc`
+  mit CVE-2026-136270. Ein abgeleitetes Image installiert beim Build die offiziellen Paketupdates
+  und prüft `libc6 >= 2.39-0ubuntu8.13` (https://ubuntu.com/security/CVE-2026-136270).
+- Installer und Updater bauen das Datenbank-Image ohne Cache; zur Laufzeit bleibt die Datenbank
+  vom externen Netz getrennt. Datenvolume, Verschlüsselung, Einstiegspunkt und Container-Rechte bleiben erhalten.
+- Der Verschlüsselungs-Integrationstest verwendet ebenfalls das abgeleitete Image; Dependabot
+  verfolgt dessen fixierten Basis-Digest. Der Container-Test prüft die installierte glibc-Version.
+- Der Image-Scan verwendet für App und MariaDB ausdrücklich dieselbe Schwelle (`high`, nur behebbare
+  Funde). Er prüft beide Images auch nach einem Fehler und gibt anschließend einen Fehlercode zurück.
+
 ## 13.12.2026 – Container-Start nach dem Caddy-Build korrigiert
 
 - Das Caddy-Builder-Image aktiviert `XCADDY_SETCAP` standardmäßig. Der neue Build schaltet dies

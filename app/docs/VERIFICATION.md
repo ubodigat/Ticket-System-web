@@ -12,6 +12,11 @@ Logauszug zeigt nur einen Medium-Fund und nicht die vollständige Liste, die zum
 
 ## Automatisch in der CI bei jeder Änderung
 
+Zum MariaDB-Scan-Fix vom 13.12.2026: Scan-Regressionen, Installer-Regressionen, Shell-Syntax und
+24 vorhandene Sicherheits-/Supervisor-Tests bestehen lokal. Der separate Online-Updater-Test
+ist hier durch Windows-Dateirechte (`install: cannot change permissions`) blockiert. Der tatsächliche
+MariaDB-Paketupdate-Build, die Verschlüsselungsintegration und Grype laufen erst in der Linux-CI.
+
 Der Caddy-Build prüft zusätzlich fehlende Datei-Capabilities und startet das fertige Binary im
 Laufzeit-Image als Web-Benutzer mit leerem Capability-Bounding-Set und `no-new-privs`.
 Dies deckt den im CI-Lauf #170 aufgetretenen `spawn EPERM` ab. Dieser Linux-Starttest wird

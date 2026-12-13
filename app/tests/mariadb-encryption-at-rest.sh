@@ -6,6 +6,8 @@
 set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 image="$(awk '/^  mariadb:/{f=1} f&&/image:/{print $2; exit}' "$root/app/docker/docker-compose.yml")"
+# Dasselbe Image samt Betriebssystem-Korrekturen wie in der produktiven Installation.
+docker build --no-cache --tag "$image" "$root/app/docker/mariadb"
 name="ts-at-rest-$$"; volume="ts-at-rest-$$"
 work="$(mktemp -d)"
 cleanup() { docker rm -f "$name" >/dev/null 2>&1 || true; docker volume rm -f "$volume" >/dev/null 2>&1 || true; rm -rf "$work"; }

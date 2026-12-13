@@ -10,8 +10,8 @@
 #
 # Der Scanner laeuft als Container mit festgelegtem Digest und bekommt nur das exportierte Image, keinen
 # Zugriff auf Docker. Es zaehlt, was man beheben kann: Schwachstellen ab "hoch" MIT verfuegbarer Korrektur
-# lassen die Pruefung scheitern, einschliesslich Caddy. MariaDB-Funde werden zusaetzlich angezeigt;
-# Scannerfehler lassen auch diese Pruefung scheitern und werden nicht als erfolgreicher Scan gewertet.
+# lassen die Pruefung scheitern, einschliesslich Caddy und MariaDB. Beide Images werden auch nach
+# einem Fund geprueft; Fehlercodes werden gesammelt und niemals als erfolgreicher Scan gewertet.
 set -euo pipefail
 SCANNER="anchore/grype:v0.122.1@sha256:661583704a253c0448ed63998b5ea2cd9d5a76ee71eedc4aed439b8ce3e93a1c"
 WORK="$(mktemp -d)"
@@ -25,13 +25,18 @@ export_image() { # Dienst -> $WORK/<Dienst>.tar
 }
 scan() { # Dienst [weitere Optionen]
   local name="$1"; shift
-  docker run --rm --volume "$WORK:/images:ro" "$SCANNER" "docker-archive:/images/$name.tar" --only-fixed "$@"
+  docker run --rm --volume "$WORK:/images:ro" "$SCANNER" "docker-archive:/images/$name.tar" --only-fixed --fail-on high "$@"
 }
 
 export_image app
 export_image mariadb
-printf '\n### MariaDB (Befunde als Hinweis; Scannerfehler sind fatal)\n'
-scan mariadb
+result=0
+printf '\n### MariaDB (Betriebssystem und Datenbank)\n'
+scan mariadb || result=$?
 printf '\n### Vollstaendiges App-Image (Debian, npm und Caddy)\n'
-scan app --fail-on high
+scan app || { code=$?; [[ "$result" != 0 && "$code" == 2 ]] || result=$code; }
+if [[ "$result" != 0 ]]; then
+  echo "::error::Image-Pruefung fehlgeschlagen (Exitcode $result); siehe Befunde beider Images oben." >&2
+  exit "$result"
+fi
 printf '\nKeine behebbaren Schwachstellen ab "hoch".\n'

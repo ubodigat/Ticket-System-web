@@ -635,6 +635,8 @@ set_env_var APP_COMMIT "$(git -C "$REPO_DIR" -c safe.directory="$REPO_DIR" rev-p
 set_env_var APP_BUILT_AT "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$ENV_FILE"
 set_env_var PACKAGES_MONTH "$(date -u +%Y-%m)" "$ENV_FILE"
 compose build app
+# Frische Sicherheitsupdates auch dann, wenn der Upstream-Digest unveraendert ist.
+compose build --no-cache mariadb
 
 # Sicherungsschluessel: der oeffentliche bleibt auf dem Server, der private nur im
 # Wiederherstellungs-Kit (Review 11/2026, Punkt 4).

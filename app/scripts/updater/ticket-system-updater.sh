@@ -196,7 +196,8 @@ sync_database() {
 }
 
 build_app() { # commit
-  "${COMPOSE[@]}" build --build-arg "PACKAGES_MONTH=$(date -u +%Y-%m)" --build-arg "APP_COMMIT=$1" --build-arg "APP_BUILT_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)" app
+  "${COMPOSE[@]}" build --build-arg "PACKAGES_MONTH=$(date -u +%Y-%m)" --build-arg "APP_COMMIT=$1" --build-arg "APP_BUILT_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)" app || return 1
+  "${COMPOSE[@]}" build --no-cache mariadb
 }
 
 # Code, Image und Datenbankschema eines Commits ausrollen und auf den Healthcheck warten.

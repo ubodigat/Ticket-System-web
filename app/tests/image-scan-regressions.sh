@@ -30,6 +30,7 @@ export PATH="$fixture/bin:$PATH"
 bash "$root/app/tests/image-scan.sh" > "$fixture/success.log" 2>&1
 grep -q 'Keine behebbaren Schwachstellen' "$fixture/success.log"
 grep -q 'docker-archive:/images/app.tar --only-fixed --fail-on high' "$SCAN_TEST_LOG"
+grep -q 'docker-archive:/images/mariadb.tar --only-fixed --fail-on high' "$SCAN_TEST_LOG"
 if grep -q -- '--exclude' "$SCAN_TEST_LOG"; then
   echo 'An image component was excluded from the scan' >&2; exit 1
 fi
@@ -47,7 +48,33 @@ expect_failure() {
 expect_failure SCAN_TEST_APP_EXIT 2 # vulnerability threshold
 expect_failure SCAN_TEST_APP_EXIT 1 # scanner/database/network failure
 expect_failure SCAN_TEST_MARIADB_EXIT 1
-if grep -q 'docker-archive:/images/app.tar' "$SCAN_TEST_LOG"; then
-  echo 'Continued after an incomplete MariaDB scan' >&2; exit 1
-fi
+grep -q 'docker-archive:/images/app.tar' "$SCAN_TEST_LOG" # still scan the second image
+expect_failure SCAN_TEST_MARIADB_EXIT 2 # database findings must fail the gate, too
+grep -q 'docker-archive:/images/app.tar' "$SCAN_TEST_LOG"
+SCAN_TEST_APP_EXIT=2 expect_failure SCAN_TEST_MARIADB_EXIT 1 # keep technical failure
+SCAN_TEST_MARIADB_EXIT=2 expect_failure SCAN_TEST_APP_EXIT 1
+
+# Execute the real updater build function with a Compose double. Verify the fresh DB build
+# and failure propagation without running the host updater or modifying system directories.
+sed -n '/^build_app() {/,/^}/p' "$root/app/scripts/updater/ticket-system-updater.sh" > "$fixture/build-function.sh"
+source "$fixture/build-function.sh"
+build_compose() {
+  printf '%s\n' "$*" >> "$fixture/builds"
+  case " $* " in
+    *' mariadb '*) return "${DB_BUILD_EXIT:-0}" ;;
+    *) return "${APP_BUILD_EXIT:-0}" ;;
+  esac
+}
+COMPOSE=(build_compose)
+: > "$fixture/builds"
+build_app fixture-commit
+grep -q '^build --no-cache mariadb$' "$fixture/builds"
+[[ "$(wc -l < "$fixture/builds")" == 2 ]]
+: > "$fixture/builds"
+result=0
+APP_BUILD_EXIT=7 build_app fixture-commit || result=$?
+[[ "$result" == 1 && "$(wc -l < "$fixture/builds")" == 1 ]]
+result=0
+DB_BUILD_EXIT=8 build_app fixture-commit || result=$?
+[[ "$result" == 8 ]]
 printf 'Image scan regressions passed (success, findings and scanner failures).\n'
