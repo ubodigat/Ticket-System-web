@@ -18,7 +18,7 @@
     "@fastify/cookie": "^11.1.5",
     "@fastify/helmet": "^13.2.0",
     "@fastify/rate-limit": "^11.2.2",
-    "@simplewebauthn/browser": "^14.0.0",
+    "@simplewebauthn/browser": "^14.2.0",
     "@simplewebauthn/server": "^14.1.0",
     "argon2": "^0.45.2",
     "fastify": "^5.12.8",
