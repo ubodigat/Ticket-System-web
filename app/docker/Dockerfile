@@ -24,7 +24,7 @@ RUN npm ci --omit=dev && rm -rf node_modules/@types && npm cache clean --force
 
 # "cp" statt COPY --from direkt: die Datei im Original traegt eine Dateiberechtigung zum Binden von
 # Port 443. Sie wird hier nicht gebraucht (Port 8443) und wuerde ohne Sonderrechte den Start verhindern.
-FROM caddy:2-alpine@sha256:d8542f48d34a9cf4e4c11a478865229840e87e4c96ea3f439101f31a5d35f75f AS caddy
+FROM caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0 AS caddy
 RUN cp /usr/bin/caddy /caddy
 
 FROM node:26-bookworm-slim@sha256:5df79989ed685e09f0a98019db4cebfb22fb9df1a53c0161664a011f7ff6b0f1 AS runtime
