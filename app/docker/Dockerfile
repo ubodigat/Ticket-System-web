@@ -3,7 +3,7 @@
 # Hauptversion testet die CI (.github/workflows/ci.yml, Security-Audit R-22).
 # Build-Kontext ist das Verzeichnis app/; .dockerignore laesst nur die hier kopierten Dateien zu
 # (Security-Audit R-31: keine Schluessel, Sicherungen oder .env-Dateien im Build-Kontext).
-FROM node:26-bookworm-slim@sha256:5df79989ed685e09f0a98019db4cebfb22fb9df1a53c0161664a011f7ff6b0f1 AS build
+FROM node:26-bookworm-slim@sha256:4a5807762790d6e489c993634938788d597859e636be4c5219f4f3690119ba2f AS build
 WORKDIR /build
 COPY package.json package-lock.json ./
 COPY server/package.json server/package.json
@@ -15,7 +15,7 @@ RUN npm run build
 
 # Nur Laufzeit-Abhaengigkeiten (Security-Audit R-31): typescript, tsx, vitest und @types gehoeren
 # nicht ins Produktiv-Image.
-FROM node:26-bookworm-slim@sha256:5df79989ed685e09f0a98019db4cebfb22fb9df1a53c0161664a011f7ff6b0f1 AS deps
+FROM node:26-bookworm-slim@sha256:4a5807762790d6e489c993634938788d597859e636be4c5219f4f3690119ba2f AS deps
 WORKDIR /build
 COPY package.json package-lock.json ./
 COPY server/package.json server/package.json
@@ -27,7 +27,7 @@ RUN npm ci --omit=dev && rm -rf node_modules/@types && npm cache clean --force
 FROM caddy:2-alpine@sha256:d8542f48d34a9cf4e4c11a478865229840e87e4c96ea3f439101f31a5d35f75f AS caddy
 RUN cp /usr/bin/caddy /caddy
 
-FROM node:26-bookworm-slim@sha256:5df79989ed685e09f0a98019db4cebfb22fb9df1a53c0161664a011f7ff6b0f1 AS runtime
+FROM node:26-bookworm-slim@sha256:4a5807762790d6e489c993634938788d597859e636be4c5219f4f3690119ba2f AS runtime
 # Aendert sich monatlich (install.sh, Online-Update), damit Sicherheitsupdates der Debian-Pakete ins
 # Image kommen, ohne sie bei jedem Build neu zu laden.
 ARG PACKAGES_MONTH=
