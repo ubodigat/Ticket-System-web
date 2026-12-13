@@ -57,6 +57,12 @@ grep -q ":$PORT->8443" <<<"$published" || fail "HTTPS-Port nicht veroeffentlicht
 [[ "$(status "https://localhost:$PORT/" -H 'Host: attacker.example.test')" == 421 ]] || fail "Fremder Name wird bedient"
 [[ "$(status "https://localhost:$PORT/ticket-system-ca.crt")" == 200 ]] || fail "Stammzertifikat fehlt"
 
+step "Stammzertifikat gilt nur fuer die eigenen Adressen"
+openssl x509 -in "$CA" -noout -text > "$WORK/ca.txt"
+grep -A6 'Name Constraints: critical' "$WORK/ca.txt" | grep -q 'DNS:localhost' || { cat "$WORK/ca.txt" >&2; fail "Stammzertifikat ist nicht beschraenkt"; }
+if compose exec -T --user 10002:10002 app test -e /data/caddy/pki; then echo "::warning::Caddy hat eine eigene Zertifizierungsstelle angelegt (wird nicht benutzt und nicht verteilt)"; fi
+if compose exec -T --user 10002:10002 app cat /data/server/local-ca.json >/dev/null 2>&1; then fail "Der Webserver kann den Schluessel der Ausstellerstelle lesen"; fi
+
 step "Jeder Dienst laeuft unter eigenem Benutzer ohne Sonderrechte"
 in_app <<'JS'
 import { readdirSync, readFileSync } from 'node:fs';
@@ -86,7 +92,8 @@ build_config() { # JSON der Einstellung
   in_app <<JS
 import { buildCaddyfile } from './dist/domain/serverConfig.js';
 process.stdout.write(buildCaddyfile($1, { addresses: (process.env.SERVER_ADDRESSES ?? '').split(',').filter(Boolean), httpsPort: $PORT, localGateway: '172.30.250.1' },
-  { adminListen: 'unix//run/ticket/web/admin.sock|0660', appUpstream: 'unix//run/ticket/app/app.sock', storage: '/data/caddy', certFile: '/data/server/cert.pem', keyFile: '/data/server/key.pem', port: 8443 }));
+  { adminListen: 'unix//run/ticket/web/admin.sock|0660', appUpstream: 'unix//run/ticket/app/app.sock', storage: '/data/caddy', certFile: '/data/server/cert.pem', keyFile: '/data/server/key.pem',
+    localCertFile: '/data/server/local-cert.pem', localKeyFile: '/data/server/local-key.pem', port: 8443 }));
 JS
 }
 while IFS= read -r config; do
@@ -158,6 +165,48 @@ for (let attempt = 1; ; attempt++) {
   }
 }
 process.exit(0);
+JS
+
+step "Office-Vorschau ist eingesperrt: kein Netz, keine fremden Dateien, begrenzter Speicher"
+in_app <<'JS'
+import { readdirSync, readFileSync } from 'node:fs';
+let found = 0;
+for (const pid of readdirSync('/proc').filter(name => /^\d+$/.test(name))) {
+  try {
+    const text = readFileSync(`/proc/${pid}/status`, 'utf8');
+    const field = name => text.match(new RegExp(`^${name}:\\s+(\\S+)`, 'm'))?.[1];
+    if (field('Uid') !== '10003') continue;
+    found++;
+    // Filter 1 ist der von Docker, der zweite der eigene Netzwerkfilter.
+    if (field('NoNewPrivs') !== '1' || Number(field('Seccomp_filters')) < 2) throw new Error(`${field('Name')} laeuft ohne Netzwerkfilter`);
+    if (readFileSync(`/proc/${pid}/oom_score_adj`, 'utf8').trim() !== '1000') throw new Error(`${field('Name')} wird bei Speichermangel nicht zuerst beendet`);
+  } catch (error) { if (error.code !== 'ENOENT' && error.code !== 'ESRCH') throw error; }
+}
+if (!found) throw new Error('Office-Vorschau laeuft nicht');
+JS
+compose exec -T --user 10003:10003 app node --input-type=module - <<'JS'
+import { spawnSync } from 'node:child_process';
+import { networkArguments, PATH_LEVELS, pathArguments } from './dist/supervisor/sandbox.js';
+import { NETWORK_FILTER, OFFICE_WORK, RUN } from './dist/supervisor/services.js';
+// Derselbe Versuch ohne und mit Sperre: nur so ist belegt, dass die Sperre wirkt und nicht etwas anderes.
+const attempt = `
+  const fs = require('fs'), net = require('net');
+  const read = path => { try { fs.readFileSync(path); return 'ok'; } catch (error) { return error.code; } };
+  const write = path => { try { fs.writeFileSync(path, 'x'); fs.unlinkSync(path); return 'ok'; } catch (error) { return error.code; } };
+  const result = { page: read('/app/public/index.html'), work: write('${OFFICE_WORK}/probe'), tmp: write('/tmp/office-probe') };
+  const done = value => { console.log(JSON.stringify({ ...result, net: value })); process.exit(0); };
+  net.connect(9, '127.0.0.1').on('connect', () => done('ok')).on('error', error => done(error.code));`;
+const run = args => {
+  const result = spawnSync('setpriv', [...args, '--', process.execPath, '-e', attempt], { encoding: 'utf8', cwd: '/' });
+  if (result.status !== 0) throw new Error(`setpriv: ${result.stderr}`);
+  return JSON.parse(result.stdout);
+};
+const open = run(['--no-new-privs']);
+// Jede Stufe: auch die fuer aeltere Kernel muss sperren.
+const locked = PATH_LEVELS.map(unsupported => run([...networkArguments(NETWORK_FILTER), ...pathArguments(NETWORK_FILTER, `${RUN}/office`, OFFICE_WORK, unsupported)]));
+console.log({ open, locked });
+const expected = [[open, { page: 'ok', work: 'ok', tmp: 'ok', net: 'ECONNREFUSED' }], ...locked.map(result => [result, { page: 'EACCES', work: 'ok', tmp: 'EACCES', net: 'EACCES' }])];
+for (const [actual, wanted] of expected) for (const key of Object.keys(wanted)) if (actual[key] !== wanted[key]) throw new Error(`${key}: ${actual[key]} statt ${wanted[key]}`);
 JS
 
 step "Virenscanner einschalten: die Oberflaeche bleibt dabei durchgehend erreichbar"

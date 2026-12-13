@@ -74,7 +74,13 @@ grep -q '^ONLINE_UPDATES=true$' "$repo/app/config/.env"
 ! grep -q '^UPDATE_ALLOW_MAIN_DEPLOY=' "$repo/app/config/.env"
 grep -q '^DB_NAME=ticketsystem$' "$repo/app/config/.env"
 run status > "$fixture/out"; grep -q "Freigabe: Version ${v2:0:7}" "$fixture/out"
-grep -q 'Signaturpruefung: aus' "$fixture/out"
+grep -q 'Signaturpruefung: nicht moeglich' "$fixture/out"
+grep -qx 'signing=0' "$sys/var/lib/ticket-system-update/state/agent.env"
+
+key() { GNUPGHOME="$fixture/gpg" gpg --batch --quiet --passphrase '' --quick-gen-key "$1" ed25519 sign 1y; GNUPGHOME="$fixture/gpg" gpg --batch --with-colons --fingerprint "$1" | awk -F: '/^fpr:/ {print $10; exit}'; }
+fpr="$(key 'Release <release@example.invalid>')"
+other="$(key 'Other <other@example.invalid>')"
+keys="$sys/etc/ticket-system-updater/keys"
 
 # Host-Updater: Freigabe gilt fuer genau den freigegebenen Commit und genau einen Lauf.
 bridge="$fixture/bridge"; mkdir -p "$bridge/requests" "$bridge/state" "$fixture/bin"
@@ -123,6 +129,18 @@ printf 'setup\n' > "$policy"
 dispatch "status $nonce -"; grep -qx 'policy=setup' "$bridge/state/status.env"
 dispatch "run $nonce $v2"
 grep -qx 'result=update_not_armed' "$bridge/state/accepted.env"
+# Security-Audit R-32: ohne Schluessel des Herausgebers gibt es keine dauerhafte Erlaubnis -- weder aus der
+# Oberflaeche noch durch root, und eine schon eingetragene zaehlt nicht.
+dispatch "allow $nonce -"
+grep -qx 'result=signing_key_missing' "$bridge/state/accepted.env"; grep -qx setup "$policy"
+expect_fail enable --always
+grep -q 'nur fuer signierte Versionen' "$fixture/out"; grep -qx setup "$policy"
+printf 'always\n' > "$policy"
+dispatch "status $nonce -"; grep -qx 'policy=approve' "$bridge/state/status.env"
+dispatch "run $nonce $v2"; grep -qx 'result=update_not_armed' "$bridge/state/accepted.env"
+printf 'setup\n' > "$policy"
+mkdir -p "$keys"; chmod 0700 "$keys"
+GNUPGHOME="$fixture/gpg" gpg --batch --export "$fpr" | GNUPGHOME="$keys" gpg --batch --quiet --import
 dispatch "allow $nonce -"
 grep -qx 'result=always' "$bridge/state/accepted.env"; grep -qx always "$policy"
 [[ "$(stat -c %a "$policy")" == 600 ]]
@@ -141,6 +159,15 @@ dispatch "allow $nonce -"; grep -qx 'result=policy_locked' "$bridge/state/accept
 # root schaltet dauerhaft ein; eine Einzelfreigabe beendet das wieder.
 expect_fail enable --always "--commit=$v2"
 run enable --always > "$fixture/out"; grep -q 'EINGESCHALTET' "$fixture/out"; grep -qx always "$policy"; [[ ! -e "$arm" ]]
+grep -qx 'signing=1' "$sys/var/lib/ticket-system-update/state/agent.env"
+# Der neueste Stand ist unsigniert: die Oberflaeche erfaehrt es, und der Lauf selbst bricht vor jeder Aenderung ab.
+dispatch "status $nonce -"; grep -qx 'signingKeys=1' "$bridge/state/status.env"; grep -qx 'remoteSigned=0' "$bridge/state/status.env"
+updater() { TICKET_SYSTEM_UPDATER_CONF="$fixture/updater.conf" bash "$repo/app/scripts/updater/ticket-system-updater.sh" "$@"; }
+updater job run "$nonce" "$v2" >/dev/null 2>&1 || true
+grep -qx 'failed=1' "$bridge/state/job.env"; grep -qx 'step=check' "$bridge/state/job.env"
+grep -q 'Keine gueltige Signatur' "$bridge/state/job.log"
+[[ "$(git -C "$repo" rev-parse HEAD)" == "$v1" ]]
+rm -rf "$keys"
 grep -q '^POLICY_FILE=/etc/ticket-system-updater/policy$' "$conf"
 run enable "--commit=$v2" > /dev/null; grep -qx approve "$policy"
 
@@ -163,11 +190,8 @@ expect_fail enable "--commit=$extra"
 grep -q 'Dateiliste' "$fixture/out"
 grep -qx "commit=$v2" "$arm"
 
-# Optionaler GPG-Schluessel: falscher Fingerabdruck und Datei mit zwei Schluesseln werden abgelehnt;
+# GPG-Schluessel: falscher Fingerabdruck und Datei mit zwei Schluesseln werden abgelehnt;
 # mit hinterlegtem Schluessel muss die Version signiert sein.
-key() { GNUPGHOME="$fixture/gpg" gpg --batch --quiet --passphrase '' --quick-gen-key "$1" ed25519 sign 1y; GNUPGHOME="$fixture/gpg" gpg --batch --with-colons --fingerprint "$1" | awk -F: '/^fpr:/ {print $10; exit}'; }
-fpr="$(key 'Release <release@example.invalid>')"
-other="$(key 'Other <other@example.invalid>')"
 GNUPGHOME="$fixture/gpg" gpg --batch --armor --export "$fpr" > "$fixture/release.asc"
 GNUPGHOME="$fixture/gpg" gpg --batch --armor --export "$fpr" "$other" > "$fixture/two-keys.asc"
 expect_fail enable "--key=$fixture/release.asc" "--fingerprint=$other"
@@ -186,6 +210,7 @@ signed="$(GNUPGHOME="$fixture/gpg" commit 'Version 5 signiert' -S"$fpr")"
 run enable "--commit=$signed" > "$fixture/out"
 grep -q 'Signatur OK' "$fixture/out"
 grep -qx "commit=$signed" "$arm"
+dispatch "status $nonce -"; grep -qx 'remoteSigned=1' "$bridge/state/status.env"
 run status > "$fixture/out"; grep -q "Signaturpruefung: $fpr" "$fixture/out"
 
 # Manuelles Update (verify-and-pull.sh): gleiche Pruefung, Uebernahme nur nach Bestaetigung des Commits.
@@ -202,6 +227,23 @@ git -C "$src" commit -qam 'Version 6 ohne Manifest'; git -C "$src" push -q origi
 if pull "--commit=$(git -C "$src" rev-parse HEAD)"; then echo 'verify-and-pull hat manipulierte Version uebernommen' >&2; exit 1; fi
 grep -q 'Pruefsumme passt nicht' "$fixture/out"
 [[ "$(git -C "$repo" rev-parse HEAD)" == "$signed" ]]
+
+# Liegt der Schluessel der installierten Version bei, wird er festgehalten -- auch beim manuellen Update ohne
+# Online-Updates. Ein im neuen Stand ausgetauschter Schluessel zaehlt nicht.
+GNUPGHOME="$fixture/gpg" gpg --batch --armor --export "$fpr" > "$src/install/release-signing-key.asc"
+printf 'Version 7\n' > "$src/app/app.txt"
+pinned="$(GNUPGHOME="$fixture/gpg" commit 'Version 7 mit Schluessel' -S"$fpr")"
+pull "--commit=$pinned"
+GNUPGHOME="$fixture/gpg" gpg --batch --armor --export "$other" > "$src/install/release-signing-key.asc"
+printf 'Version 8\n' > "$src/app/app.txt"
+hijacked="$(GNUPGHOME="$fixture/gpg" commit 'Version 8 mit fremdem Schluessel' -S"$other")"
+rm -rf "$keys"
+if pull "--commit=$hijacked"; then echo 'verify-and-pull hat eine Version mit fremdem Schluessel uebernommen' >&2; exit 1; fi
+grep -q 'Keine gueltige Signatur' "$fixture/out"
+expect_fail enable "--commit=$hijacked"
+grep -q 'Keine gueltige Signatur' "$fixture/out"
+run enable --always > "$fixture/out"; grep -q 'EINGESCHALTET' "$fixture/out"
+run status > "$fixture/out"; grep -q "Signaturpruefung: $fpr" "$fixture/out"
 
 # Ausschalten entfernt Erlaubnis, Freigabe, Dienst, Konfiguration und Schluessel.
 run disable > "$fixture/out"

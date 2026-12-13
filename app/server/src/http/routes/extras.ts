@@ -21,6 +21,7 @@ import { notifyUser } from '../../domain/notifications.js';
 import { canAccessTicket, canReadAttachment, recipientsWithAccess } from '../../domain/ticketAccess.js';
 import { mysqlTimestamp } from '../../db/date.js';
 import { convertOfficePreview, discardOfficePreview } from '../../documents/officePreview.js';
+import { uploadContent } from '../../domain/uploadContent.js';
 import { validateUploadedFile } from '../../domain/fileValidation.js';
 import { scanIfConfigured } from '../../domain/antivirus.js';
 
@@ -394,8 +395,15 @@ export function registerExtrasV2Routes(app: FastifyInstance, deps: ExtrasRouteDe
       const supported = /\.(pdf|xlsx|xls|ods|docx|doc|odt|pptx|ppt|odp)$/i.test(filename);
       if (!supported) return reply.code(415).send({ error: 'unsupported_preview' });
       if (!/\.pdf$/i.test(filename) && !deps.env.OFFICE_SOCKET) return reply.code(503).send({ error: 'preview_not_configured' });
-      const encoded = fieldCipher.decryptField(attachment.data_b64, dataDek, attachmentCtx('data', id));
-      const original = Buffer.from(encoded, 'base64');
+      // Grosse Uploads liegen in Teilstuecken; data_b64 enthaelt dann nur das Verzeichnis (Security-Audit I-7).
+      const upload = await app.db.selectFrom('file_uploads').select('size_bytes').where('id', '=', id).where('completed', '=', true).executeTakeFirst();
+      let original: Buffer;
+      if (upload) {
+        if (!Number.isSafeInteger(upload.size_bytes) || upload.size_bytes > 15 * 1024 * 1024) return reply.code(413).send({ error: 'preview_too_large' });
+        const parts: Buffer[] = [];
+        for await (const part of uploadContent(app.db, deps, id, upload.size_bytes)) parts.push(part);
+        original = Buffer.concat(parts);
+      } else original = Buffer.from(fieldCipher.decryptField(attachment.data_b64, dataDek, attachmentCtx('data', id)), 'base64');
       let pdf: Buffer;
       try { pdf = /\.pdf$/i.test(filename) ? original : await convertOfficePreview(id, filename, original, deps.env.OFFICE_SOCKET!); }
       catch (error) {

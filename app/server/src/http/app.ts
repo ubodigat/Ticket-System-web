@@ -251,7 +251,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   app.addHook('preHandler', ticketRouteGuard(deps.db));
 
   registerHealthRoutes(app);
-  registerSetupRoutes(app, { env: deps.env, keyProvider: deps.keyProvider });
+  registerSetupRoutes(app, { env: deps.env, keyProvider: deps.keyProvider, server });
   registerAuthRoutes(app, { env: deps.env, keyProvider: deps.keyProvider });
 
   // V2 API - vollständig sicher, RBAC, normalisiert

@@ -7,7 +7,8 @@ import { buildCaddyfile, gatewayOf, normalizeCustomCertificate, publicUrl, webCo
 
 const codes = (value: unknown) => { const result = webConfigSchema.safeParse(value); return result.success ? [] : result.error.issues.map(issue => issue.message); };
 const facts = { addresses: ['192.0.2.10', '10.0.0.5'], httpsPort: 443, localGateway: '172.30.250.1' };
-const paths = { adminListen: 'unix//run/ticket/web/admin.sock|0660', appUpstream: 'unix//run/ticket/app/app.sock', storage: '/data/caddy', certFile: '/data/server/cert.pem', keyFile: '/data/server/key.pem', port: 8443 };
+const paths = { adminListen: 'unix//run/ticket/web/admin.sock|0660', appUpstream: 'unix//run/ticket/app/app.sock', storage: '/data/caddy', certFile: '/data/server/cert.pem', keyFile: '/data/server/key.pem',
+  localCertFile: '/data/server/local-cert.pem', localKeyFile: '/data/server/local-key.pem', port: 8443 };
 const build = (config: WebConfig, override = {}) => buildCaddyfile(config, { ...facts, ...override }, paths);
 
 describe('Adresse & HTTPS: Eingaben', () => {
@@ -63,6 +64,8 @@ describe('Adresse & HTTPS: Webserver-Konfiguration', () => {
       expect(text).toContain('auto_https disable_redirects');
       expect(text).toContain('protocols h1 h2');
       expect(text).not.toMatch(/http:\/\/|http_port|:80\b/);
+      // Security-Audit R-35: die unbeschraenkte eigene Zertifizierungsstelle von Caddy kommt nie zum Einsatz.
+      expect(text).not.toContain('tls internal');
       // Geschweifte Klammern paarweise (ein Tippfehler im Erzeuger faellt so schon hier auf).
       expect(text.split('{').length).toBe(text.split('}').length);
     }
@@ -70,7 +73,7 @@ describe('Adresse & HTTPS: Webserver-Konfiguration', () => {
   it('laesst den Zugriff ueber die Serveradresse immer bestehen', () => {
     const text = build({ certificate: 'letsencrypt', address: 'support.example.com', email: 'it@example.com' });
     expect(text).toMatch(/^support\.example\.com \{\n\ttls \{\n\t\tissuer acme \{\n\t\t\temail it@example\.com\n\t\t\tdisable_http_challenge/m);
-    expect(text).toMatch(/^192\.0\.2\.10, 10\.0\.0\.5, 127\.0\.0\.1, localhost \{\n\ttls internal/m);
+    expect(text).toMatch(/^192\.0\.2\.10, 10\.0\.0\.5, 127\.0\.0\.1, localhost \{\n\ttls "\/data\/server\/local-cert\.pem" "\/data\/server\/local-key\.pem"/m);
     expect(text).toContain('default_sni 192.0.2.10');
   });
   it('legt keine Adresse doppelt an', () => {

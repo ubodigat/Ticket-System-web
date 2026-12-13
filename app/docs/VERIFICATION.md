@@ -12,9 +12,9 @@ aller Sicherheitslücken.
 | Oberfläche | `app/server/test/web-structure.test.ts`: Syntax aller Module, Importe, unbekannte Namen, Sprachschlüssel und ob jeder API-Aufruf zu einer vorhandenen Server-Route passt | Keine echte Bedienung, Datenfelder werden nicht verglichen |
 | Datenbank | `app/tests/mariadb-*.mjs` gegen eine echte MariaDB: Schema-Abgleich, Sicherung und Wiederherstellung, gleichzeitige Ticketnummern, Blättern, Auswertung, Löschregeln (UTC und Europe/Berlin) | Kleine Datenmengen, kein Lasttest |
 | Dateiverschlüsselung | `app/tests/mariadb-encryption-at-rest.sh` sucht Klartext in den Datenbankdateien | Host-Datenträger nicht enthalten |
-| Container | `app/tests/container.sh` baut das Image, installiert beide Container und prüft Adresse, Zertifikate, Vorschau und Virenscanner | Kein echtes Let’s-Encrypt-Zertifikat |
+| Container | `app/tests/container.sh` baut das Image, installiert beide Container und prüft Adresse, Zertifikate, Vorschau, Virenscanner und die Abschottung der Office-Vorschau | Kein echtes Let’s-Encrypt-Zertifikat |
 | Installer und Betrieb | Shell-Tests unter `app/tests/` für Installer, Sicherung, Updater und Signaturen | Docker ist teilweise simuliert |
-| Abhängigkeiten | `npm audit`, OSV-Scan | Nur bekannte Schwachstellen |
+| Abhängigkeiten | `npm audit`, OSV-Scan, Scan der Container-Images (`app/tests/image-scan.sh`, zusätzlich wöchentlich) | Nur bekannte Schwachstellen; noch nicht behebbare werden nur gemeldet |
 
 ## Nicht automatisch geprüft
 

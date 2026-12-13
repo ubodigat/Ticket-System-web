@@ -31,7 +31,7 @@ volumes:
 services:
   mariadb:
     logging: *diagnostics
-    image: mariadb:12.3@sha256:99c125f103f5d081ebbc9ffe064e63daf7f688ac33a5f7f29af2d7260a96debf
+    image: mariadb:12.3@sha256:627879448e584e4483ca080e2278c504e222324a745185b4e313a4e9a5ae3bba
     restart: unless-stopped
     networks: [internal]
     environment:
@@ -117,6 +117,8 @@ services:
     tmpfs:
       - /tmp:size=512m,mode=1777
       - /run/ticket:size=1m,mode=0755
+      # Arbeitsverzeichnis der Office-Vorschau, nur fuer deren Benutzer (supervisor/services.ts).
+      - /run/office-work:size=256m,mode=0755
     mem_limit: 4g
     pids_limit: 512
     healthcheck:

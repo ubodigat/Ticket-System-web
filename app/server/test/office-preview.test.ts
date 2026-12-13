@@ -57,6 +57,7 @@ describe('local office conversion', () => {
     for (const setting of ['DisableMacrosExecution', 'DisableActiveContent', 'BlockUntrustedRefererLinks']) {
       expect(OFFICE_PROFILE).toMatch(new RegExp(`oor:name="${setting}"[^>]*><value>true</value>`));
     }
+    expect(OFFICE_PROFILE).toMatch(/oor:name="ooInetProxyType"[^>]*><value>2</);
     expect(officeArguments('file:///p', '/out', '/in.xlsx', 'xlsx').join(' ')).toContain('SinglePageSheets');
     expect(officeArguments('file:///p', '/out', '/in.docx', 'docx').join(' ')).not.toContain('SinglePageSheets');
   });

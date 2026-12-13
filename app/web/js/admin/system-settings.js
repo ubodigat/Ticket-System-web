@@ -341,7 +341,7 @@ Object.assign(AdminBoard, {
     CONTACT_FIELDS: [['email', 'email'], ['phone', 'phone'], ['mobile', 'mobile'], ['department', 'uwDepartment'], ['jobTitle', 'jobTitle'],
         ['officeLocation', 'uwOffice'], ['building', 'uwBuilding'], ['room', 'uwRoom'], ['supervisor', 'supervisor'], ['groups', 'userGroupsLabel'],
         ['workTimes', 'uwWorkDays'], ['availability', 'uwAvailability'], ['employeeNumber', 'uwEmployeeNumber'], ['costCenter', 'uwCostCenter'], ['entryDate', 'uwEntryDate']],
-    DEFAULT_CONTACT_FIELDS: ['email', 'phone', 'mobile', 'department', 'jobTitle', 'officeLocation', 'building', 'room', 'supervisor', 'groups', 'workTimes', 'availability'],
+    DEFAULT_CONTACT_FIELDS: ['email', 'phone', 'department'],
 
     // tab: Reiter, der geoeffnet werden soll (z. B. 'sys-categories'); options.groupId filtert die Kategorien.
     openSystemSettings: async (tab = null, options = {}) => {

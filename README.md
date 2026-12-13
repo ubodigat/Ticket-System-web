@@ -10,7 +10,7 @@ oder Datenbank). Auf diesem Server **als root** ausführen; Docker und alle ben�
 installiert der Befehl selbst. Empfohlen: mindestens 4 GB RAM, mit Virenscanner 6 GB.
 
 ```bash
-bash -c 'set -euo pipefail; if ! command -v curl >/dev/null; then apt-get update && apt-get install -y curl ca-certificates; fi; f=$(mktemp); trap "rm -f \"$f\"" EXIT; curl -fsSL https://raw.githubusercontent.com/ubodigat/Ticket-System-web/main/install/install.sh -o "$f"; printf "%s  %s\n" "5065771d2e77c31d17707ca620fb0467ba94aeb15724d46d8ad838077e7487a4" "$f" | sha256sum -c -; INSTALL_MANIFEST_SHA256=a8ad46b07fe6a0429e7ec56a12e7589016dce868152be775c6f2df4d6d9a728b bash "$f"'
+bash -c 'set -euo pipefail; if ! command -v curl >/dev/null; then apt-get update && apt-get install -y curl ca-certificates; fi; f=$(mktemp); trap "rm -f \"$f\"" EXIT; curl -fsSL https://raw.githubusercontent.com/ubodigat/Ticket-System-web/main/install/install.sh -o "$f"; printf "%s  %s\n" "d518333d393b0b3f311c79db40b3dad685d11e273ce55f58900e5a4a88e35bc9" "$f" | sha256sum -c -; INSTALL_MANIFEST_SHA256=747bd5be4247b2e9aa95523e76f92cb2d26f24085502f09df2197b5c5c2b9a56 bash "$f"'
 ```
 
 Der Befehl prüft das Installationsskript **vor der Ausführung** und danach alle Dateien des
@@ -36,7 +36,8 @@ Auf dem Server laufen danach genau **zwei Container**:
 1. **Adresse öffnen.** Beim ersten Aufruf zeigt der Browser eine Zertifikatswarnung, weil das
    Zertifikat selbst signiert ist. Den Fingerabdruck mit der Ausgabe des Installers vergleichen und
    fortfahren.
-2. **Setup ausfüllen:** Setup-Token, Unternehmen und das erste Superadmin-Konto. Danach anmelden.
+2. **Setup ausfüllen:** Setup-Token, Unternehmen, das erste Superadmin-Konto, Virenscanner (empfohlen) und
+   Updates. Danach anmelden.
 3. **Adresse und Zertifikat festlegen** unter **Systemeinstellungen › Adresse & HTTPS**. Im internen
    Netz ohne eigenen Namen kann alles bleiben, wie es ist.
 
@@ -56,7 +57,9 @@ Gut zu wissen:
   Adresse immer mit `https://` weitergeben.
 - **Zertifikatswarnung abstellen:** Beim selbst signierten Zertifikat das Stammzertifikat unter
   `https://<Adresse>/ticket-system-ca.crt` laden und auf den Arbeitsplätzen als vertrauenswürdige
-  Stammzertifizierungsstelle einrichten (im Unternehmen am besten per Gruppenrichtlinie).
+  Stammzertifizierungsstelle einrichten (im Unternehmen am besten per Gruppenrichtlinie). Es gilt nur für
+  die Adressen dieses Ticketsystems, nicht für andere Webseiten. Nach einem Wechsel der Adresse das neue
+  verteilen.
 - **Ohne Internet** funktioniert alles außer Let’s Encrypt und den Signaturen des Virenscanners.
 - **Passkeys** brauchen einen Namen statt einer IP-Adresse und ein vertrauenswürdiges Zertifikat.
 - Reverse Proxy, Tunnel und Fehlersuche: [Betrieb](app/docs/OPERATIONS.md#adresse-und-https).
@@ -102,9 +105,10 @@ keine allgemeine DSGVO-Konformität her.
 umgewandelt und im Browser angezeigt. Das ist eine reine Ansicht; Schriftarten oder besondere
 Office-Funktionen können von Microsoft Office abweichen. Makroformate bleiben gesperrt, Dateien über
 15 MB werden heruntergeladen statt angezeigt. Die Vorschau ist immer dabei und muss nicht eingerichtet
-werden. Sie läuft unter einem eigenen Benutzer ohne Zugriff auf Datenbank, Schlüssel und Anmeldung.
+werden. Sie läuft abgeschottet unter einem eigenen Benutzer: ohne Netzwerk, ohne Zugriff auf Datenbank,
+Schlüssel und Anmeldung.
 
-**Virenscanner:** Unter **Systemeinstellungen › Adresse & HTTPS** einschalten. Er braucht 2 GB freien
+**Virenscanner:** Im Setup vorausgewählt, später unter **Systemeinstellungen › Adresse & HTTPS**. Er braucht 2 GB freien
 Arbeitsspeicher und beim ersten Mal Internet für die Signaturen. Das Ticketsystem läuft während der
 Einrichtung normal weiter. Sobald der Scanner bereit ist, wird jede hochgeladene Datei geprüft;
 ungeprüfte Dateien werden dann abgelehnt.
@@ -193,12 +197,12 @@ Dateien über 15 MB werden blockweise übertragen und verschlüsselt in MariaDB 
 die Freigabe erfolgt erst nach vollständiger Prüfung. Das
 Tageskontingent beträgt für normale Konten einmal, für Admins viermal die eingestellte
 Dateigröße, für die gesamte Installation mindestens 20 GB. Dateien über 15 MB werden
-heruntergeladen statt vorgerendert. Die abschließende Prüfung hält jede Datei einmal im
-Arbeitsspeicher, höchstens zwei gleichzeitig. Die In-App-Datenbanksicherung (Systeminfo) ist auf 512 MB begrenzt;
+heruntergeladen statt vorgerendert. Die abschließende Prüfung arbeitet in
+Teilstücken von höchstens 8 MB. Die In-App-Datenbanksicherung (Systeminfo) ist auf 512 MB begrenzt;
 Installationen mit großen Anhängen zusätzlich auf Datenbankebene sichern (`mariadb-dump`).
 
-Die In-App-Sicherung ist mit einer Passphrase verschlüsselt (AES-256-GCM, Schlüssel per scrypt) und
-lässt sich in **jede** Installation einspielen – auch in eine neuere Version (mit Warnhinweis und
+Die In-App-Sicherung ist verschlüsselt (AES-256-GCM). Die Passphrase erzeugt der Server und zeigt sie
+einmal an; sie getrennt von der Datei aufbewahren. Die Sicherung lässt sich in **jede** Installation einspielen – auch in eine neuere Version (mit Warnhinweis und
 Bestätigung). Details: [Betrieb](app/docs/OPERATIONS.md#sicherung-in-der-oberfläche).
 
 Optionaler vollständiger 500-MiB-Test (isolierte Datenbank-Nachbildung, ca. 1–2 GB RAM):
@@ -274,8 +278,8 @@ bash install/install.sh
 
 `verify-and-pull.sh` holt den neuen Stand, zeigt die Änderungen, prüft alle Dateien per SHA-256
 gegen `install/install-manifest.sha256` und übernimmt erst nach Bestätigung des angezeigten Commits
-(Fast-Forward). Ist für Online-Updates ein GPG-Schlüssel hinterlegt, muss der Stand zusätzlich damit
-signiert sein (Security-Audit R-14).
+(Fast-Forward). Liegt der installierten Version der Signaturschlüssel des Herausgebers bei
+(`install/release-signing-key.asc`) oder ist er auf dem Server hinterlegt, muss der neue Stand damit signiert sein.
 
 Der Installer übernimmt bestehende Daten und Schlüssel, sichert die Datenbank, prüft das
 Laufzeit-Datenbankkonto und bringt die Datenbank auf das aktuelle Schema. Es gibt keine
@@ -332,8 +336,11 @@ oder Volumes zu löschen. Beides steckt im Wiederherstellungs-Kit.
 
 | Einstellung | Bedeutung |
 | --- | --- |
-| **Aktiviert** | Ein Superadmin spielt Updates jederzeit in der Oberfläche ein, bestätigt mit Passwort und 2FA-Code. |
+| **Aktiviert** | Ein Superadmin spielt signierte Updates jederzeit in der Oberfläche ein, bestätigt mit Passwort und 2FA-Code. |
 | **Deaktiviert** | Zusätzlich muss root jedes Update auf dem Server freigeben. |
+
+„Aktiviert“ gibt es nur für signierte Versionen: Der Server prüft bei jedem Update die Signatur des
+Herausgebers. Liegt der Version noch kein Signaturschlüssel bei, bleibt nur die Freigabe je Update.
 
 Gewählt wird bei der Ersteinrichtung. Später unter Systemeinstellungen › Info & Updates **Ausschalten**
 oder auf dem Server als root (`/opt/ticket-system` ist das Standard-Installationsverzeichnis):
@@ -379,10 +386,10 @@ Schutzmaßnahmen:
   bisherige Version wiederhergestellt.
 - Nur Superadmins können Updates starten, mit erneuter Bestätigung von Passwort und 2FA-Code. Jede
   Aktion wird protokolliert.
-- Optional: `enable --key=/pfad/schluessel.asc` hinterlegt den GPG-Schlüssel des Herausgebers. Der
-  Befehl zeigt den Fingerabdruck zum Vergleich. Danach muss jede Version zusätzlich mit diesem
-  Schlüssel signiert sein (Commit oder Release-Tag `v…`/`release-…`). Bei einer Installation über
-  einen signierten Release-Tag ist dieser Schlüssel automatisch hinterlegt.
+- Liegt der installierten Version `install/release-signing-key.asc` bei, hinterlegt der Installer diesen
+  Schlüssel auf dem Server. Ab dann muss jede Version damit signiert sein (Commit oder Release-Tag
+  `v…`/`release-…`). Ein neuer Stand kann den hinterlegten Schlüssel nicht austauschen.
+  `enable --key=/pfad/schluessel.asc` hinterlegt ihn von Hand und zeigt den Fingerabdruck zum Vergleich.
 
 Weitere Befehle (als root):
 

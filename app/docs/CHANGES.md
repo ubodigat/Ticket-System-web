@@ -36,6 +36,27 @@ Ersetzt die Erreichbarkeitsvarianten, den Host-Dienst und die Office-Ansicht vom
   Löschsperre je Ticket, Vorschau und 24 Stunden Bedenkzeit. Ohne Regel wird wie bisher kein Ticket gelöscht.
 - **Sicherung einspielen:** Eine hochgeladene, aber nicht eingespielte Datei wird beim Schließen des Dialogs
   bzw. nach 15 Minuten vom Server entfernt.
+- **Sicherheitsprüfung vom 13.12.2026 umgesetzt:**
+  - **Office-Vorschau:** aktuelles LibreOffice (Debian 13). Zusätzlich abgeschottet: kein Netzwerk, Schreiben
+    nur im eigenen Arbeitsverzeichnis, feste Grenzen für Rechenzeit und Speicher (R-33).
+  - **Updates:** Dauerhaft aktivierte Updates gibt es nur noch für signierte Versionen. Der Server hinterlegt
+    den mitgelieferten Signaturschlüssel und nimmt danach nichts anderes an; ohne Schlüssel warnt die
+    Oberfläche, und root gibt jedes Update frei. Auch das manuelle Update prüft die Signatur (R-32, R-14).
+  - **Selbst signiertes Zertifikat:** Das Stammzertifikat gilt nur noch für die Adressen des Ticketsystems,
+    sein Schlüssel wird verworfen. **Nach dem Update auf den Arbeitsplätzen das bisherige Stammzertifikat
+    entfernen und das neue einrichten** (R-35).
+  - **Sicherung in der Oberfläche:** Die Passphrase erzeugt der Server und zeigt sie einmal an; stärkere
+    Schlüsselableitung. Erstellen, Hochladen und Einspielen arbeiten mit Dateien statt im Arbeitsspeicher
+    (R-37). Der persönliche Datenexport wird ebenfalls stückweise übertragen.
+  - **Pakete aktualisiert** (u. a. fastify), npm aus dem Laufzeit-Image entfernt (R-34, R-36). Die CI prüft das
+    fertige Image bei jeder Änderung und wöchentlich auf bekannte Lücken.
+  - **Virenscanner** ist im Setup vorausgewählt.
+  - **Behoben:** Bei eingeschaltetem Virenscanner wurde jede Datei abgelehnt, weil das Ende der Antwort von
+    ClamAV nicht richtig gelesen wurde.
+  - **Kontaktdaten:** Ohne eigene Auswahl sehen Admins nur E-Mail, Telefon und Abteilung.
+  - **Systemprotokoll:** Ereignisse bleiben mindestens 365 Tage; kürzere Einstellungen werden angehoben.
+  - **Vorschau großer Uploads** liest jetzt die gespeicherten Teilstücke statt nur deren Verzeichnis.
+- **Setup-Seite:** neues Hintergrundbild, 160 KB statt 2,5 MB.
 - **Updates ab der Ersteinrichtung:** Das Setup fragt, ob Updates aktiviert werden. Dann genügt in der
   Oberfläche ein Klick auf „Jetzt aktualisieren“, ohne Freigabe auf dem Server. Voreinstellung ist
   „deaktiviert“. Auf dem Server schaltet `online-updates.sh enable --always` sie dauerhaft ein; die

@@ -218,12 +218,20 @@ ensure_update_bridge() {
   run_root chmod 0700 "$UPDATE_BRIDGE_HOST_DIR/requests"
 }
 
+signing_key_stored() {
+  run_root env GNUPGHOME=/etc/ticket-system-updater/keys gpg --batch --list-keys --with-colons 2>/dev/null | grep -q '^pub:'
+}
+
+# Schluessel des Herausgebers fuer alle spaeteren Updates festhalten. Einmal hinterlegt, tauscht ihn keine neue
+# Version mehr aus (Schluesselwechsel: app/scripts/online-updates.sh enable --key=...).
 trust_release_key_for_updates() {
   local key="$REPO_DIR/install/release-signing-key.asc"
-  [[ -n "$INSTALL_REF" && -f "$key" ]] || return 0
-  release_key_matches "$key" || { echo "Release-Schluessel passt nicht zum Fingerabdruck -- nicht fuer Online-Updates hinterlegt." >&2; return 1; }
+  [[ -f "$key" && ! -L "$key" ]] || return 0
+  if [[ -n "$INSTALL_REF" ]]; then
+    release_key_matches "$key" || { echo "Release-Schluessel passt nicht zum Fingerabdruck -- nicht fuer Online-Updates hinterlegt." >&2; return 1; }
+  elif signing_key_stored; then return 0; fi
   run_root env GNUPGHOME=/etc/ticket-system-updater/keys gpg --batch --quiet --import "$key"
-  log "Release signing key $INSTALL_SIGNER_FINGERPRINT trusted for online updates"
+  log "Signaturschluessel des Herausgebers fuer Updates hinterlegt"
 }
 
 # Was der Update-Dienst einspielen darf (siehe app/scripts/updater). Neue Installation: "setup", die
@@ -231,7 +239,8 @@ trust_release_key_for_updates() {
 # strengere Einstellung "approve" (jedes Update einzeln auf dem Server freigeben).
 set_update_policy() {
   local file=/etc/ticket-system-updater/policy value=approve
-  if [[ "$ENABLE_UPDATES" == true ]]; then value=always
+  if [[ "$ENABLE_UPDATES" == true ]]; then
+    if signing_key_stored; then value=always; else warn "Dauerhafte Online-Updates brauchen signierte Versionen; dieser Version liegt kein Signaturschluessel bei. Jedes Update wird einzeln freigegeben."; fi
   elif run_root test -f "$file"; then return 0
   elif grep -q '^ONLINE_UPDATES=setup$' "$ENV_FILE"; then value=setup; fi
   printf '%s\n' "$value" | run_root tee "$file" >/dev/null
@@ -253,7 +262,7 @@ install_host_updater() {
   run_root install -m 0644 "$APP_DIR/scripts/updater/ticket-system-updater.path" /etc/systemd/system/ticket-system-updater.path
   run_root systemctl daemon-reload
   run_root systemctl enable --now ticket-system-updater.path
-  printf 'enabled=1\n' | run_root tee "$UPDATE_BRIDGE_HOST_DIR/state/agent.env" >/dev/null
+  printf 'enabled=1\nsigning=%s\n' "$(signing_key_stored && echo 1 || echo 0)" | run_root tee "$UPDATE_BRIDGE_HOST_DIR/state/agent.env" >/dev/null
   set_env_var ONLINE_UPDATES true "$ENV_FILE"
 }
 

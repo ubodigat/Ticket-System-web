@@ -9,6 +9,7 @@ import { ensureDek } from '../../crypto/dekService.js';
 import { fieldCipher } from '../../crypto/fieldCrypto.js';
 import { HEAD_BYTES, validateUploadedStream } from '../../domain/fileValidation.js';
 import { scanIfConfigured } from '../../domain/antivirus.js';
+import { UPLOAD_CHUNK_BYTES, uploadContent } from '../../domain/uploadContent.js';
 import { MAX_UPLOAD_BYTES, dailyUploadQuota, installationDailyUploadQuota, loadUploadLimitBytes } from '../../domain/uploadLimits.js';
 import { canAccessTicket, canReadAttachment } from '../../domain/ticketAccess.js';
 import { hasPermission } from '../../domain/adminPermissions.js';
@@ -16,7 +17,6 @@ import { COMPANY_LOGO_MAX_BYTES, COMPANY_LOGO_MIME_TYPES, COMPANY_LOGO_PURPOSE, 
 
 export { MAX_UPLOAD_BYTES };
 const MAX_PARALLEL_COMPLETIONS = 2;
-export const UPLOAD_CHUNK_BYTES = 8 * 1024 * 1024;
 // Ziel ist genau eines: ein Ticket (optional eine Chat-Nachricht oder interne Notiz darin), ein
 // Wissensdatenbank-Artikel oder das Firmenlogo. Die tatsaechlich erlaubte Groesse stellt der
 // Superadmin ein (uploadLimits.ts); fuer das Logo gilt zusaetzlich COMPANY_LOGO_MAX_BYTES.
@@ -155,18 +155,9 @@ export function registerUploadRoutes(app: FastifyInstance, deps: ExtrasRouteDeps
         if (upload.purpose && upload.size_bytes > COMPANY_LOGO_MAX_BYTES) throw { statusCode: 413, message: 'file_too_large' };
         await targetAccess(actor, upload.ticket_id, upload.message_id, upload.note_id);
         const fileDek = await ensureDek(trx, deps.keyProvider, 'file_uploads.filename');
-        const chunkDek = await ensureDek(trx, deps.keyProvider, 'file_uploads.data');
         const filename = fieldCipher.decryptField(upload.filename, fileDek, ctx(id, 'filename'));
         const size = upload.size_bytes;
-        async function* chunks(): AsyncGenerator<Buffer> {
-          for (let part = 0, offset = 0; offset < size; part++) {
-            const chunk = await trx.selectFrom('file_upload_chunks').select('data_enc').where('upload_id', '=', id).where('part', '=', part).executeTakeFirstOrThrow();
-            const decoded = Buffer.from(fieldCipher.decryptField(chunk.data_enc, chunkDek, ctx(`${id}:${part}`, 'data')), 'base64');
-            if (decoded.length !== Math.min(UPLOAD_CHUNK_BYTES, size - offset)) throw new Error('invalid_stored_chunk');
-            offset += decoded.length;
-            yield decoded;
-          }
-        }
+        const chunks = () => uploadContent(trx, deps, id, size);
         let head = Buffer.alloc(0);
         for await (const chunk of chunks()) { head = Buffer.from(chunk.subarray(0, HEAD_BYTES)); break; }
         const validated = await validateUploadedStream({ filename, totalSize: size, head, open: chunks, maxSizeBytes: MAX_UPLOAD_BYTES });
@@ -225,16 +216,9 @@ export function registerUploadRoutes(app: FastifyInstance, deps: ExtrasRouteDeps
         { ...ctx(id, 'data'), tableName: table }));
       if (manifest.storage !== 'chunks-v1' || manifest.size !== upload.size_bytes || manifest.chunks !== Math.ceil(upload.size_bytes / UPLOAD_CHUNK_BYTES)) throw new Error('invalid_upload_manifest');
       const nameDek = await ensureDek(app.db, deps.keyProvider, 'file_uploads.filename');
-      const dek = await ensureDek(app.db, deps.keyProvider, 'file_uploads.data');
       const filename = fieldCipher.decryptField(upload.filename, nameDek, ctx(id, 'filename'));
-      async function* content() {
-        for (let part = 0; part * UPLOAD_CHUNK_BYTES < upload!.size_bytes; part++) {
-          const chunk = await app.db.selectFrom('file_upload_chunks').select('data_enc').where('upload_id', '=', id).where('part', '=', part).executeTakeFirstOrThrow();
-          yield Buffer.from(fieldCipher.decryptField(chunk.data_enc, dek, ctx(`${id}:${part}`, 'data')), 'base64');
-        }
-      }
       return reply.header('cache-control', 'no-store').header('content-length', upload.size_bytes)
-        .header('content-disposition', `attachment; filename*=UTF-8''${encodeURIComponent(filename)}`).type(upload.mime_type).send(Readable.from(content()));
+        .header('content-disposition', `attachment; filename*=UTF-8''${encodeURIComponent(filename)}`).type(upload.mime_type).send(Readable.from(uploadContent(app.db, deps, id, upload.size_bytes)));
     } catch (error) { return routeError(app, reply, error); }
   });
   // Firmenlogo fuer angemeldete Personen (Ausdrucke). Gestreamt in Teilstuecken wie jeder grosse Anhang;
@@ -252,19 +236,9 @@ export function registerUploadRoutes(app: FastifyInstance, deps: ExtrasRouteDeps
       const etag = `"${id}"`;
       const cacheControl = (req.query as { v?: unknown })?.v === id ? 'private, max-age=86400' : 'private, no-cache';
       if (req.headers['if-none-match'] === etag) return reply.code(304).header('etag', etag).header('cache-control', cacheControl).send();
-      const dek = await ensureDek(app.db, deps.keyProvider, 'file_uploads.data');
-      async function* content() {
-        for (let part = 0, offset = 0; offset < size; part++) {
-          const chunk = await app.db.selectFrom('file_upload_chunks').select('data_enc').where('upload_id', '=', id!).where('part', '=', part).executeTakeFirstOrThrow();
-          const decoded = Buffer.from(fieldCipher.decryptField(chunk.data_enc, dek, ctx(`${id}:${part}`, 'data')), 'base64');
-          if (decoded.length !== Math.min(UPLOAD_CHUNK_BYTES, size - offset)) throw new Error('invalid_stored_chunk');
-          offset += decoded.length;
-          yield decoded;
-        }
-      }
       return reply.header('cache-control', cacheControl).header('etag', etag).header('content-length', size)
         .header('content-disposition', 'inline; filename="logo"').header('content-security-policy', "default-src 'none'; sandbox")
-        .type(upload.mime_type).send(Readable.from(content()));
+        .type(upload.mime_type).send(Readable.from(uploadContent(app.db, deps, id, size)));
     } catch (error) { return routeError(app, reply, error); }
   });
 }

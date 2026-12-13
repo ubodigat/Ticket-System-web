@@ -106,7 +106,8 @@ describe('Punkt 2: Zwei-Faktor-Pflicht fuer Admins ab der Einrichtung', () => {
     const app = Fastify();
     const { db, writes } = recorder(table => table === 'app_settings' ? { setup_completed_at: null } : table === 'groups' ? { id: 'g' } : undefined);
     app.decorate('db', db);
-    registerSetupRoutes(app, { env: { INSTALLATION_ID: '11111111-1111-4111-8111-111111111111', SETUP_TOKEN: 's'.repeat(24), COOKIE_SECRET: 'c'.repeat(32), NODE_ENV: 'production' } as any, keyProvider: {} as any });
+    registerSetupRoutes(app, { env: { INSTALLATION_ID: '11111111-1111-4111-8111-111111111111', SETUP_TOKEN: 's'.repeat(24), COOKIE_SECRET: 'c'.repeat(32), NODE_ENV: 'production' } as any, keyProvider: {} as any,
+      server: { antivirusPossible: async () => 'unavailable', setAntivirus: async () => undefined } });
     try {
       const response = await app.inject({ method: 'POST', url: '/api/v1/setup/complete', payload: {
         companyName: 'Firma', portalName: 'Portal', adminUsername: 'root', adminEmail: 'root@example.org',
@@ -126,10 +127,11 @@ describe('Punkt 2: Zwei-Faktor-Pflicht fuer Admins ab der Einrichtung', () => {
   });
 
   it('uebernimmt die Wahl zu Online-Updates und haelt die Einrichtung auch ohne Update-Dienst nicht auf', async () => {
-    const run = async (onlineUpdates: string | undefined, reply: string | null) => {
+    const run = async (onlineUpdates: string | undefined, reply: string | null, antivirus?: string, possible: 'yes' | 'no_memory' | 'unavailable' = 'yes') => {
       const dir = mkdtempSync(join(tmpdir(), 'setup-bridge-'));
       for (const name of ['requests', 'state']) mkdirSync(join(dir, name));
-      if (reply) writeFileSync(join(dir, 'state', 'agent.env'), 'enabled=1\n');
+      if (reply) writeFileSync(join(dir, 'state', 'agent.env'), 'enabled=1\nsigning=1\n');
+      const switched: boolean[] = [];
       const requests: string[] = [];
       const timer = setInterval(() => {
         for (const file of readdirSync(join(dir, 'requests')).filter(name => name.endsWith('.req'))) {
@@ -141,24 +143,36 @@ describe('Punkt 2: Zwei-Faktor-Pflicht fuer Admins ab der Einrichtung', () => {
       const app = Fastify();
       const { db, writes } = recorder(table => table === 'app_settings' ? { setup_completed_at: null } : table === 'groups' ? { id: 'g' } : undefined);
       app.decorate('db', db);
-      registerSetupRoutes(app, { env: { INSTALLATION_ID: '11111111-1111-4111-8111-111111111111', SETUP_TOKEN: 's'.repeat(24), COOKIE_SECRET: 'c'.repeat(32), NODE_ENV: 'production', UPDATE_BRIDGE_DIR: dir } as any, keyProvider: {} as any });
+      registerSetupRoutes(app, { env: { INSTALLATION_ID: '11111111-1111-4111-8111-111111111111', SETUP_TOKEN: 's'.repeat(24), COOKIE_SECRET: 'c'.repeat(32), NODE_ENV: 'production', UPDATE_BRIDGE_DIR: dir } as any, keyProvider: {} as any,
+        server: { antivirusPossible: async () => possible, setAntivirus: async enabled => { switched.push(enabled); } } });
       try {
-        const available = (await app.inject({ method: 'GET', url: '/api/v1/setup/status' })).json().updatesAvailable;
+        const before = (await app.inject({ method: 'GET', url: '/api/v1/setup/status' })).json();
+        expect(before.updatesSigned).toBe(reply !== null);
+        expect(before.antivirus).toBe(possible);
+        const available = before.updatesAvailable;
         const response = await app.inject({ method: 'POST', url: '/api/v1/setup/complete', payload: {
           companyName: 'Firma', portalName: 'Portal', adminUsername: 'root', adminEmail: 'root@example.org',
-          adminName: 'Root', adminPassword: 'ein sehr langes passwort', setupToken: 's'.repeat(24), onlineUpdates
+          adminName: 'Root', adminPassword: 'ein sehr langes passwort', setupToken: 's'.repeat(24), onlineUpdates, antivirus
         } });
+        scanner = { result: response.json().antivirus, switched };
         return { status: response.statusCode, result: response.json().onlineUpdates, requests, available,
           audited: writes.some(w => w.table === 'global_audit_log' && w.values.action === 'update.policy_changed') };
       } finally { clearInterval(timer); await app.close(); rmSync(dir, { recursive: true, force: true }); }
     };
+    let scanner: { result: string; switched: boolean[] } | undefined;
     expect(await run('on', 'always')).toEqual({ status: 201, result: 'on', requests: ['allow'], available: true, audited: true });
     expect(await run('off', 'approve')).toEqual({ status: 201, result: 'off', requests: ['restrict'], available: true, audited: true });
     // Ohne Angabe gilt die strengere Wahl, damit die Entscheidung nicht offen bleibt.
     expect(await run(undefined, 'approve')).toMatchObject({ status: 201, result: 'off', requests: ['restrict'] });
     expect(await run('on', 'policy_locked')).toEqual({ status: 201, result: 'failed', requests: ['allow'], available: true, audited: false });
     expect(await run('on', null)).toEqual({ status: 201, result: 'unavailable', requests: [], available: false, audited: false });
+    expect(await run('on', 'signing_key_missing')).toMatchObject({ status: 201, result: 'failed', audited: false });
     expect((await run('vielleicht', 'always')).status).toBe(400);
+    // Security-Audit I-5: der Virenscanner ist ohne ausdrueckliche Abwahl an -- ausser der Speicher reicht nicht.
+    await run('off', 'approve'); expect(scanner).toEqual({ result: 'on', switched: [true] });
+    await run('off', 'approve', 'off'); expect(scanner).toEqual({ result: 'off', switched: [] });
+    await run('off', 'approve', 'on', 'no_memory'); expect(scanner).toEqual({ result: 'no_memory', switched: [] });
+    await run('off', 'approve', 'on', 'unavailable'); expect(scanner).toEqual({ result: 'unavailable', switched: [] });
   }, 20_000);
 
   it('verlangt TOTP oder Passkey fuer Admin-Konten', () => {

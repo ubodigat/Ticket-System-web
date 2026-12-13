@@ -12,8 +12,8 @@
 # Benutzer angemeldet ist, stellt sudo voran. Mit absolutem Pfad funktioniert der Befehl aus jedem Verzeichnis.
 #
 # enable --always  erlaubt Updates dauerhaft: Superadmins spielen neue Versionen ohne weiteren Befehl auf
-#         dem Server ein. Geprueft wird jedes Mal (nur origin/main, nur vorwaerts, alle Pruefsummen, bei
-#         hinterlegtem Schluessel auch die Signatur).
+#         dem Server ein. Geprueft wird jedes Mal (nur origin/main, nur vorwaerts, alle Pruefsummen und die
+#         Signatur des Herausgebers). Ohne Signaturschluessel ist das nicht moeglich.
 # enable  gibt genau EIN Update frei und beendet eine dauerhafte Erlaubnis. Richtet beim ersten Mal den
 #         Update-Dienst (systemd) ein, holt den neuen Stand von GitHub,
 #         prueft alle Dateien gegen install-manifest.sha256 (SHA-256) und zeigt Version, Aenderungen
@@ -21,8 +21,9 @@
 #         Update, hoechstens 24 Stunden. Der Updater verbraucht die Freigabe beim Start -- danach ist
 #         er wieder gesperrt, auch wenn das Update scheitert.
 #         Ohne Terminal (Automatisierung) den Commit mit --commit=<hash> bestaetigen.
-#         Optional --key: GPG-Schluessel des Herausgebers hinterlegen. Dann muss jede Version
-#         zusaetzlich mit diesem Schluessel signiert sein (Commit oder Release-Tag).
+# Signaturschluessel: Ist noch keiner hinterlegt, wird der aus der installierten Version uebernommen
+#         (install/release-signing-key.asc). Ab dann muss jede Version damit signiert sein (Commit oder
+#         Release-Tag). Mit --key laesst sich ein anderer hinterlegen, z. B. nach einem Schluesselwechsel.
 # disable zieht eine Freigabe zurueck und entfernt Update-Dienst, Konfiguration und Schluessel.
 #         Daten und laufende Anwendung bleiben unberuehrt.
 set -euo pipefail
@@ -123,6 +124,14 @@ store_key() { # datei erwarteter_fingerabdruck
   GNUPGHOME="$KEY_DIR" gpg --batch --quiet --import "$key"
 }
 
+# Ohne hinterlegten Schluessel den der installierten Version festhalten. Er kommt aus demselben, bereits als
+# root ausgefuehrten Stand -- spaetere Versionen koennen ihn nicht mehr austauschen.
+pin_release_key() {
+  local key="$REPO_DIR/install/release-signing-key.asc"
+  [[ -z "$(stored_fingerprints)" && -f "$key" && ! -L "$key" ]] || return 0
+  store_key "$key" "$(key_fingerprint "$key")"
+}
+
 write_policy() { # always | approve
   local tmp
   install -d -m 0700 "$CONF_DIR"
@@ -151,7 +160,7 @@ install_service() {
   install -m 0644 "$REPO_DIR/app/scripts/updater/ticket-system-updater.path" "$UNIT_DIR/ticket-system-updater.path"
   systemd_call daemon-reload
   systemd_call enable --now ticket-system-updater.path
-  printf 'enabled=1\n' > "$BRIDGE_DIR/state/agent.env"
+  printf 'enabled=1\nsigning=%s\n' "$([[ -n "$(stored_fingerprints)" ]] && echo 1 || echo 0)" > "$BRIDGE_DIR/state/agent.env"
   chmod 0644 "$BRIDGE_DIR/state/agent.env"
   # Damit ein spaeterer Installer-Lauf den Dienst beibehaelt.
   sed -i '/^UPDATE_ALLOW_MAIN_DEPLOY=/d' "$ENV_FILE"
@@ -201,9 +210,10 @@ enable_updates() {
   [[ -f "$ENV_FILE" ]] || die "$ENV_FILE fehlt -- zuerst installieren (bash install/install.sh)."
   [[ -z "$(git_repo status --porcelain)" ]] || die "Im Installationsverzeichnis gibt es lokale Aenderungen am Code (git status). Bitte zuerst bereinigen."
 
-  if [[ -n "$key" ]]; then store_key "$key" "$expected_fpr"; fi
+  if [[ -n "$key" ]]; then store_key "$key" "$expected_fpr"; else pin_release_key; fi
 
   if [[ "$always" == true ]]; then
+    [[ -n "$(stored_fingerprints)" ]] || die "Dauerhafte Updates gibt es nur fuer signierte Versionen, und dieser Version liegt kein Signaturschluessel bei. Entweder jedes Update einzeln freigeben ($SELF enable) oder den Schluessel des Herausgebers angeben (--key=<schluessel.asc>)."
     info "Update-Dienst einrichten"
     install_service
     rm -f "$ARM_FILE"
@@ -306,8 +316,8 @@ show_status() {
     expires="$(sed -n 's/^expires=\([0-9]\{1,12\}\)$/\1/p' "$ARM_FILE" | head -n 1)"
   fi
   if [[ -f "$POLICY_FILE" && ! -L "$POLICY_FILE" ]]; then policy="$(head -n 1 "$POLICY_FILE")"; fi
-  if [[ "$policy" == always ]]; then
-    echo "Updates: dauerhaft erlaubt"
+  if [[ "$policy" == always && -n "$(stored_fingerprints)" ]]; then
+    echo "Updates: dauerhaft erlaubt (nur signierte Versionen)"
   elif [[ "$policy" == setup ]]; then
     echo "Updates: noch nicht entschieden (Ersteinrichtung im Browser)"
   elif [[ -n "$commit" && -n "$expires" ]] && (( expires > $(date +%s) )); then
@@ -316,7 +326,7 @@ show_status() {
     echo "Freigabe: keine -- Updates sind gesperrt (freigeben: $SELF enable)"
   fi
   fpr="$(stored_fingerprints)"
-  echo "Signaturpruefung: ${fpr:-aus (kein Schluessel hinterlegt; Pruefsummen werden immer geprueft)}"
+  echo "Signaturpruefung: ${fpr:-nicht moeglich (kein Schluessel hinterlegt) -- jedes Update braucht eine Einzelfreigabe}"
 }
 
 case "${1:-}" in

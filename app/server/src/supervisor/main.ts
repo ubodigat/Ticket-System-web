@@ -12,15 +12,17 @@ Contributors: see CONTRIBUTORS.md and CHANGES.md.
 //
 //   app     10001  Ticketsystem; nur hier liegen Schluessel und Datenbankzugang
 //   web     10002  Caddy: HTTPS und Zertifikate
-//   office  10003  Office-Vorschau (LibreOffice) -- verarbeitet fremde Dateien, kennt keine Geheimnisse
+//   office  10003  Office-Vorschau (LibreOffice) -- verarbeitet fremde Dateien, kennt keine Geheimnisse und
+//                  laeuft eingesperrt: kein Netz, nur eigene Dateien, begrenzter Speicher (sandbox.ts)
 //   scanner 10004  Virenscanner (ClamAV), nur wenn eingeschaltet
 //
 // Die Dienste sprechen nur ueber Unix-Sockets miteinander, deren Verzeichnisse genau den beteiligten
 // Benutzern gehoeren. Faellt App oder Webserver aus, endet der Container und Docker startet ihn neu.
-import { spawn, type ChildProcess, type StdioOptions } from 'node:child_process';
-import { chmodSync, chownSync, existsSync, mkdirSync, statSync } from 'node:fs';
+import { spawn, spawnSync, type ChildProcess, type StdioOptions } from 'node:child_process';
+import { chmodSync, chownSync, existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
-import { DIRECTORIES, appEnvironment, baseEnvironment, caddyErrorFromLog, BASE_CADDY_CONFIG, SERVICE_USERS, RUN, DATA } from './services.js';
+import { DIRECTORIES, appEnvironment, baseEnvironment, caddyErrorFromLog, BASE_CADDY_CONFIG, NETWORK_FILTER, OFFICE_WORK, SERVICE_USERS, RUN, DATA } from './services.js';
+import { networkArguments, networkFilter, PATH_LEVELS, pathArguments } from './sandbox.js';
 
 const children = new Map<string, ChildProcess>();
 let stopping = false;
@@ -77,16 +79,46 @@ function startCore(): void {
   }
 }
 
+// Frueher stellte Caddy die selbst signierten Zertifikate aus, mit einem Stammzertifikat fuer beliebige Namen.
+// Dessen Schluessel bleibt nicht liegen (Security-Audit R-35). Nur der Webserver darf dort loeschen.
+function removeUnrestrictedCa(): void {
+  const uid = SERVICE_USERS.web;
+  spawnSync('rm', ['-rf', `${DATA}/caddy/pki`, `${DATA}/caddy/certificates/local`], { uid, gid: uid, env: baseEnvironment({}), stdio: 'ignore', cwd: '/' });
+}
+
+// Funktioniert setpriv mit diesen Einschraenkungen auf diesem Kernel? Geprueft wird unter dem Benutzer des Dienstes.
+function works(user: keyof typeof SERVICE_USERS, args: string[]): boolean {
+  const uid = SERVICE_USERS[user];
+  return spawnSync('setpriv', [...args, '--', 'true'], { uid, gid: uid, env: baseEnvironment({}), stdio: 'ignore', cwd: '/' }).status === 0;
+}
+
+// Netzwerkfilter bereitlegen (root-eigen, nur lesbar). Ohne ihn bleibt die Office-Vorschau aus.
+let networkFilterReady = false;
+function prepareSandbox(): void {
+  const filter = networkFilter();
+  if (!filter) return;
+  writeFileSync(NETWORK_FILTER, filter, { mode: 0o644 });
+  networkFilterReady = works('office', networkArguments(NETWORK_FILTER));
+}
+
 // Office-Vorschau: faellt sie aus, laeuft alles andere weiter; sie wird neu gestartet.
-function startOffice(delay = 1000): void {
+function startOffice(): void {
+  if (!networkFilterReady) { log('Office-Vorschau bleibt aus: Dieser Kernel kann sie nicht vom Netz trennen (Seccomp fehlt).'); return; }
+  const network = networkArguments(NETWORK_FILTER);
+  const paths = PATH_LEVELS.map(unsupported => pathArguments(NETWORK_FILTER, `${RUN}/office`, OFFICE_WORK, unsupported))
+    .find(args => works('office', [...network, ...args]));
+  if (!paths) log('Office-Vorschau: ohne Landlock (Kernel vor 5.13); Netz und Speicher sind trotzdem gesperrt bzw. begrenzt.');
+  runOffice([...network, ...(paths ?? [])]);
+}
+function runOffice(sandbox: string[], delay = 1000): void {
   const startedAt = Date.now();
-  const office = start('office', 'office', process.execPath, ['dist/supervisor/officeWorker.js'],
-    baseEnvironment({ OFFICE_SOCKET: `${RUN}/office/office.sock` }), ['ignore', 'inherit', 'inherit']);
+  const office = start('office', 'office', 'choom', ['-n', '1000', '--', 'setpriv', ...sandbox, '--', process.execPath, 'dist/supervisor/officeWorker.js'],
+    baseEnvironment({ OFFICE_SOCKET: `${RUN}/office/office.sock`, TMPDIR: OFFICE_WORK }), ['ignore', 'inherit', 'inherit']);
   office.on('exit', () => {
     children.delete('office');
     if (stopping) return;
     const next = Date.now() - startedAt > 60_000 ? 1000 : Math.min(delay * 2, 60_000);
-    setTimeout(() => { if (!stopping) startOffice(next); }, next);
+    setTimeout(() => { if (!stopping) runOffice(sandbox, next); }, next);
   });
 }
 
@@ -126,7 +158,9 @@ async function runScanner(run: number): Promise<void> {
       await pause(delay); delay = Math.min(delay * 2, 600_000);
       continue;
     }
-    const clamd = launch('clamd', 'clamd', ['--foreground', '--config-file=/app/clamav/clamd.conf']);
+    // Auch der Scanner liest fremde Dateien; Netz braucht nur freshclam.
+    const clamdArgs = ['--foreground', '--config-file=/app/clamav/clamd.conf'];
+    const clamd = networkFilterReady ? launch('clamd', 'setpriv', [...networkArguments(NETWORK_FILTER), '--', 'clamd', ...clamdArgs]) : launch('clamd', 'clamd', clamdArgs);
     const updater = launch('freshclam', 'freshclam', ['--daemon', '--foreground', '--checks=6', '--config-file=/app/clamav/freshclam.conf', '--stdout']);
     const startedAt = Date.now();
     await waitForExit(clamd);
@@ -156,7 +190,7 @@ if (typeof process.getuid !== 'function' || process.getuid() !== 0) {
 }
 process.on('SIGTERM', () => void stop(0));
 process.on('SIGINT', () => void stop(0));
-try { prepareDirectories(); } catch (error) {
+try { prepareDirectories(); removeUnrestrictedCa(); prepareSandbox(); } catch (error) {
   log(`Verzeichnisse konnten nicht vorbereitet werden: ${(error as Error).message}`);
   process.exit(1);
 }

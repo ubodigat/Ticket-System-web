@@ -9,7 +9,8 @@ Wer als normaler Benutzer angemeldet ist, stellt `sudo` voran.
 
 Bei der Ersteinrichtung wird gewählt, ob Updates aktiviert sind:
 
-- **Aktiviert:** Superadmins spielen Updates direkt in der Oberfläche ein.
+- **Aktiviert:** Superadmins spielen Updates direkt in der Oberfläche ein. Das gibt es nur für signierte
+  Versionen, also wenn der Signaturschlüssel des Herausgebers hinterlegt ist (siehe unten).
 - **Deaktiviert** (Voreinstellung): root gibt jedes Update auf dem Server frei. Die Freigabe gilt für genau
   einen Commit, einen Lauf und höchstens 24 Stunden.
 
@@ -26,7 +27,7 @@ Updater beim Start und ist danach wieder gesperrt. In der Oberfläche lassen sic
 ausschalten, aber nicht wieder einschalten; das geht nur auf dem Server. Ablauf eines Updates:
 
 1. **Prüfung**: Commit auf `origin/main` als Fast-Forward, alle Dateien per SHA-256
-   gegen `install/install-manifest.sha256` (bei hinterlegtem GPG-Schlüssel auch die Signatur), keine lokalen
+   gegen `install/install-manifest.sha256`, bei hinterlegtem Schlüssel die Signatur, keine lokalen
    Änderungen, freier Speicher.
 2. **Sicherung**: verschlüsselte Datensicherung der Datenbank.
 3. **Herunterladen**: Code auf den geprüften Stand bringen.
@@ -40,11 +41,24 @@ zurück; die Daten bleiben erhalten. „Erneut ausrollen“ wiederholt den aktue
 Abbruch, „Zurücksetzen“ kehrt zur Version vor dem letzten Update zurück. Sind Updates deaktiviert,
 braucht beides ebenfalls eine Freigabe (`enable` ohne neue Version gibt dafür frei).
 
+### Signaturprüfung
+
+Prüfsummen zeigen nur, dass nichts beschädigt wurde. Von wem eine Version stammt, zeigt erst die Signatur.
+
+- Liegt der installierten Version `install/release-signing-key.asc` bei, hinterlegt der Installer diesen
+  Schlüssel unter `/etc/ticket-system-updater/keys` (nur root). Ab dann muss jede neue Version damit signiert
+  sein; ein Update kann den hinterlegten Schlüssel nicht austauschen.
+- Den Fingerabdruck mit der Angabe auf der Website des Herausgebers vergleichen:
+  `bash app/scripts/online-updates.sh status`.
+- Ohne Schlüssel weist die Oberfläche darauf hin, dass Versionen nicht signiert sind. Dauerhaft aktivierte
+  Updates sind dann nicht möglich, jedes Update braucht eine Freigabe durch root.
+- Von Hand hinterlegen: `bash app/scripts/online-updates.sh enable --key=<schluessel.asc> --fingerprint=<FPR>`.
+
 ### Manuell
 
 ```bash
 bash app/scripts/backup.sh
-bash app/scripts/verify-and-pull.sh     # zeigt Änderungen, prüft Prüfsummen, übernimmt nach Bestätigung
+bash app/scripts/verify-and-pull.sh     # zeigt Änderungen, prüft Prüfsummen und Signatur, übernimmt nach Bestätigung
 bash install/install.sh
 ```
 
@@ -73,7 +87,7 @@ man danach in der Oberfläche ein.
 |---|---|
 | `--https-port=N` | anderer HTTPS-Port (Standard 443). Let’s Encrypt braucht 443 |
 | `--reset-address` | Adresse, Zertifikat und Proxy auf den Auslieferungszustand setzen (Notfall) |
-| `--enable-updates` / `--disable-updates` | Online-Updates dauerhaft aktivieren bzw. abschalten und den Dienst entfernen |
+| `--enable-updates` / `--disable-updates` | Online-Updates dauerhaft aktivieren (nur signierte Versionen) bzw. abschalten und den Dienst entfernen |
 | `--backup-public-key=DATEI` | eigener öffentlicher Sicherungsschlüssel statt eines neu erzeugten |
 
 ```bash
@@ -103,7 +117,13 @@ Eingestellt wird alles unter **Systemeinstellungen › Adresse & HTTPS** (nur Su
 - **Eigenes Zertifikat:** Zertifikat mit Zwischenzertifikaten und unverschlüsselter Schlüssel. Geprüft
   werden Format, Ablauf, Name und ob der Schlüssel passt. Vor dem Ablauf ein neues hochladen.
 - **Stammzertifikat** für die Arbeitsplätze: `https://<Adresse>/ticket-system-ca.crt`. Der Fingerabdruck
-  steht in der Oberfläche und in der Ausgabe des Installers.
+  steht in der Oberfläche und in der Ausgabe des Installers. Es ist auf die Adressen dieses Ticketsystems
+  beschränkt (Name Constraints) und sein Schlüssel wird nach dem Ausstellen verworfen: Selbst wer den Server
+  übernimmt, kann damit keine Zertifikate für andere Webseiten erzeugen. Das Serverzertifikat erneuert sich
+  von selbst.
+- **Neue Adresse = neues Stammzertifikat:** Kommt ein Name oder eine IP-Adresse dazu, die das bisherige nicht
+  abdeckt, entsteht ein neues. Die Oberfläche sagt das nach dem Speichern an; das neue verteilen und das alte
+  von den Arbeitsplätzen entfernen.
 - **Nach einem Wechsel der Adresse** Passkeys neu registrieren und in Microsoft Entra die Redirect-URI
   anpassen.
 
@@ -157,7 +177,8 @@ Ein Ping sagt nichts über HTTPS aus. `/health` ist von außen absichtlich gespe
 
 ## Virenscanner
 
-Unter **Systemeinstellungen › Adresse & HTTPS** ein- und ausschalten. Voraussetzung sind 2 GB freier
+Im Setup vorausgewählt, sofern der Server genug Arbeitsspeicher hat. Später unter
+**Systemeinstellungen › Adresse & HTTPS** ein- und ausschalten. Voraussetzung sind 2 GB freier
 Arbeitsspeicher und Internet für die Signaturen. Einrichtung und Aktualisierung laufen im Hintergrund, das
 Ticketsystem bleibt erreichbar. Ab der ersten erfolgreichen Einrichtung werden Dateien nur noch geprüft
 angenommen; fällt der Scanner aus, werden Uploads abgelehnt, bis er wieder läuft oder ausgeschaltet wird.
@@ -177,8 +198,8 @@ Unter **Systemeinstellungen › Info & Updates** erstellen und spielen Superadmi
 2FA-Code eine Sicherung der Datenbank ein (Tickets, Personen, Einstellungen, Anhänge; höchstens
 512 MB).
 
-- **Verschlüsselt:** AES-256-GCM, der Schlüssel entsteht per scrypt aus der Sicherungs-Passphrase
-  (mindestens 16 Zeichen, nicht trivial; die Oberfläche kann eine sichere erzeugen). Lesbar ohne
+- **Verschlüsselt:** AES-256-GCM, der Schlüssel entsteht per scrypt aus der Sicherungs-Passphrase. Sie wird
+  vom Server zufällig erzeugt und **nur einmal angezeigt**; ohne sie ist die Datei wertlos. Lesbar ohne
   Passphrase sind nur Formatversion, Installationskennung, Version, Schema-Stand und Zeitpunkt –
   auch diese sind gegen Veränderung geschützt. Zum Einspielen wird zusätzlich der SHA-256-Hash
   verlangt, der beim Erstellen angezeigt wurde.
@@ -197,6 +218,10 @@ Unter **Systemeinstellungen › Info & Updates** erstellen und spielen Superadmi
   gelten nur in ihrer ursprünglichen Installation und müssen dort neu erstellt werden.
 - Sicherungen, die vor dem 30.11.2026 erstellt wurden (Format 1), lassen sich weiterhin
   einspielen, aber nur in derselben Installation.
+
+- **Speicherplatz:** Erstellen und Einspielen arbeiten mit verschlüsselten Dateien im Volume `app-data`, nicht
+  im Arbeitsspeicher. Sie werden danach und bei jedem Start gelöscht. Reicht der Platz nicht, bricht der
+  Vorgang ab, ohne etwas zu ändern.
 
 ## Sicherung
 
@@ -303,7 +328,7 @@ Systemeinstellungen › Kontaktdaten & Profile (nur Superadmins):
   Eintrittsdatum, Telefon, Mobil, Arbeitszeiten, Erreichbarkeit). Rolle, Gruppen und vorgesetzte
   Person sind nie selbst änderbar. Der Server übernimmt nur freigegebene Teile.
 - **Kontaktdaten für Admins**: welche Angaben Admins im Ticket (Name › „Kontaktdaten anzeigen“) und
-  im Personenverzeichnis sehen -- Standard, abweichend je Gruppe oder je Admin-Konto (die genaueste
+  im Personenverzeichnis sehen -- Standard (anfangs E-Mail, Telefon und Abteilung), abweichend je Gruppe oder je Admin-Konto (die genaueste
   Regel gilt). Superadmins und Admins mit Benutzerverwaltung sehen immer alles.
 
 ## Ticket-Sichtbarkeit
@@ -366,15 +391,24 @@ Details: [Kryptografie](CRYPTOGRAPHY.md).
 Vertrauensanker der Installation ist ein Signaturschlüssel, dessen Fingerabdruck an einer vom
 Repository unabhängigen Stelle veröffentlicht ist (z. B. eigene Website).
 
-1. Einmalig: Signaturschlüssel erzeugen (`gpg --quick-gen-key "Name <mail>" ed25519 sign 2y`), dann
-   `bash app/scripts/create-release.sh init <SCHLÜSSEL-ID>` -- schreibt `install/release-signing-key.asc`
-   (genau ein Schlüssel) und zeigt den Fingerabdruck. Datei committen, Fingerabdruck auf der eigenen
-   Website veröffentlichen, Schlüssel auf keys.openpgp.org hochladen, `git config user.signingkey <FPR>`.
+1. Einmalig: `bash app/scripts/create-release.sh init` (Windows: in Git Bash, mit Gpg4win). Das Skript erzeugt
+   einen Signaturschlüssel, schreibt den öffentlichen Teil nach `install/release-signing-key.asc`, zeigt den
+   Fingerabdruck und lässt Git Commits in diesem Repository signieren. Mit `init <SCHLÜSSEL-ID>` wird ein
+   vorhandener Schlüssel verwendet. Danach:
+   - Manifest neu erzeugen und beides committen.
+   - Fingerabdruck auf der eigenen Website veröffentlichen, Schlüssel bei GitHub hinterlegen und auf
+     keys.openpgp.org hochladen.
+   - Privaten Schlüssel sichern und getrennt aufbewahren. Geht er verloren, muss jeder Server den neuen
+     Schlüssel von Hand hinterlegen.
 2. Je Release: `node app/scripts/create-install-manifest.mjs`, Commit, dann
    `bash app/scripts/create-release.sh tag vJJJJ.MM.N`. Das Skript prüft sauberen Stand, Manifest und
    Schlüssel, legt den signierten Tag an und erzeugt unter `release-assets/<version>/` die Assets
    `install.sh`, `install.sh.asc` und `install-manifest.sha256.txt`. Gepusht wird nichts.
 3. `git push origin main vJJJJ.MM.N`, GitHub-Release anlegen, die drei Dateien anhängen.
+
+Server nehmen nur Versionen an, deren neuester Commit oder Tag mit diesem Schlüssel signiert ist. Nach einem
+Merge auf GitHub (z. B. Dependabot) ist der neueste Commit von GitHub signiert; danach einen eigenen Commit oder
+einen Tag anlegen. Das GitHub-Konto mit Zwei-Faktor-Anmeldung und `main` mit Branch-Schutz absichern.
 
 Installation eines Releases: `INSTALL_REF=vJJJJ.MM.N INSTALL_SIGNER_FINGERPRINT=<FPR> bash install/install.sh`.
 Der Installer akzeptiert nur einen Tag, dessen Signatur vom veröffentlichten Hauptschlüssel stammt
@@ -398,6 +432,11 @@ Sonderrechte. Sie sprechen nur über Sockets miteinander, auf die genau ein ande
 | Office-Vorschau (LibreOffice) | 10003 | keine |
 | Virenscanner (ClamAV) | 10004 | keine |
 
+Die Office-Vorschau verarbeitet fremde Dateien und ist deshalb zusätzlich abgeschottet
+(`supervisor/sandbox.ts`): Ein Seccomp-Filter sperrt das Netzwerk, Landlock erlaubt Lesen nur bei
+Programm- und Systemdateien und Schreiben nur im eigenen Arbeitsverzeichnis, und jede Umwandlung hat Grenzen für
+Rechenzeit, Speicher und Dateigröße. Bei Speichermangel wird sie zuerst beendet, nicht die Anwendung.
+
 Das Dateisystem ist schreibgeschützt. Einstellungen, Zertifikate und Virensignaturen liegen im Volume
 `app-data`, die Datenbank in `mariadb-data`.
 
@@ -409,7 +448,7 @@ erreichen den Docker-Daemon nie.
 
 Grenzen: `app` 4 GB, `mariadb` 2 GB. Ohne Virenscanner genügen 4 GB RAM auf dem Server, mit
 Virenscanner 6 GB. Upload-Abschluss, Typprüfung und Virenscan arbeiten in Teilstücken von höchstens 8 MB;
-Sicherung und Wiederherstellung in der Oberfläche halten höchstens die verschlüsselte Datei (bis 512 MB).
+Sicherung, Wiederherstellung und persönlicher Datenexport arbeiten ebenfalls stückweise.
 
 ## Rate-Limits
 

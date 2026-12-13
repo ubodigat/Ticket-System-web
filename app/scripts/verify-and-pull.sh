@@ -2,9 +2,10 @@
 # Manuelles Update, Schritt 1: neuen Stand pruefen und uebernehmen (danach "bash install/install.sh").
 # Security-Audit R-14: "git pull" allein prueft nichts. Dieses Skript holt neue Commits, zeigt die
 # Aenderungen, prueft ALLE Dateien des neuen Stands per SHA-256 gegen install-manifest.sha256 (gleiche
-# Pruefung wie der Online-Updater) und -- falls fuer Online-Updates ein GPG-Schluessel hinterlegt ist
-# (/etc/ticket-system-updater/keys) -- zusaetzlich die Signatur. Uebernommen wird erst nach Bestaetigung
-# des angezeigten Commits und nur als Fast-Forward.
+# Pruefung wie der Online-Updater) und die Signatur des Herausgebers. Dessen Schluessel ist der fuer
+# Online-Updates hinterlegte (/etc/ticket-system-updater/keys), sonst der aus der INSTALLIERTEN Version
+# (install/release-signing-key.asc) -- nie der aus dem neuen Stand. Nur wenn es beide nicht gibt, beruht die
+# Uebernahme allein auf der Bestaetigung des angezeigten Commits. Uebernommen wird nur als Fast-Forward.
 #
 #   bash app/scripts/verify-and-pull.sh [--commit=<40 Hex-Zeichen>]   (ohne Terminal ist --commit Pflicht)
 set -euo pipefail
@@ -38,11 +39,19 @@ printf '\nInstalliert:   %s\nNeue Version:  %s\nCommit:        %s\n\nAenderungen
   "$(git_repo log -1 --date=short --pretty='%h  %ad  %s' "$CURRENT_HEAD")" \
   "$(git_repo log -1 --date=short --pretty='%h  %ad  %s' "$NEW_HEAD")" "$NEW_HEAD"
 git_repo log --no-merges --max-count=30 --date=short --pretty='  %ad %h %s' "$CURRENT_HEAD..$NEW_HEAD"
-printf '\n==> Pruefsummen'
-[[ -d "$KEY_DIR" ]] && printf ' und Signatur'
-printf '\n'
-conf="$(mktemp)"
-trap 'rm -f "$conf"' EXIT
+printf '\n==> Pruefsummen und Signatur\n'
+work="$(mktemp -d)"; chmod 0700 "$work"
+trap 'rm -rf "$work"' EXIT
+conf="$work/updater.conf"
+if ! GNUPGHOME="$KEY_DIR" gpg --batch --list-keys --with-colons 2>/dev/null | grep -q '^pub:'; then
+  KEY_DIR="$work/keys"; mkdir -m 0700 "$KEY_DIR"
+  if git_repo cat-file -e "$CURRENT_HEAD:install/release-signing-key.asc" 2>/dev/null; then
+    git_repo show "$CURRENT_HEAD:install/release-signing-key.asc" | GNUPGHOME="$KEY_DIR" gpg --batch --quiet --import \
+      || { echo "Der Signaturschluessel der installierten Version ist unlesbar." >&2; exit 1; }
+  else
+    echo "WARNUNG: Kein Signaturschluessel vorhanden. Geprueft wird nur, dass die Dateien unbeschaedigt sind, nicht von wem sie stammen." >&2
+  fi
+fi
 printf 'REPO_DIR=%q\nBRIDGE_DIR=%q\nKEY_DIR=%q\nARM_FILE=%q\n' "$REPO_DIR" /nonexistent "$KEY_DIR" /nonexistent > "$conf"
 TICKET_SYSTEM_UPDATER_CONF="$conf" bash "$REPO_DIR/app/scripts/updater/ticket-system-updater.sh" verify "$NEW_HEAD" \
   || { echo "Pruefung fehlgeschlagen -- nichts uebernommen." >&2; exit 1; }

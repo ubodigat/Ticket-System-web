@@ -1,6 +1,6 @@
 import Fastify from 'fastify';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { randomUUID } from 'node:crypto';
+import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { X509Certificate, randomUUID } from 'node:crypto';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -43,7 +43,7 @@ describe('Servereinstellungen: Adresse & HTTPS', () => {
   it('wendet eine Aenderung sofort an und merkt sie sich', async () => {
     const f = await setup();
     await f.runtime.start();
-    await expect(f.runtime.setWeb({ config: { certificate: 'internal', address: 'a.example.test', proxy: '192.0.2.5' } })).resolves.toEqual({ url: 'https://a.example.test' });
+    await expect(f.runtime.setWeb({ config: { certificate: 'internal', address: 'a.example.test', proxy: '192.0.2.5' } })).resolves.toEqual({ url: 'https://a.example.test', newCa: true });
     expect(f.env.PUBLIC_BASE_URL).toBe('https://a.example.test');
     expect(f.runtime.webProxy()).toBe('192.0.2.5');
     expect((await f.stored()).web).toEqual({ certificate: 'internal', address: 'a.example.test', proxy: '192.0.2.5' });
@@ -79,6 +79,52 @@ describe('Servereinstellungen: Adresse & HTTPS', () => {
     await f.runtime.start();
     await expect(f.runtime.setWeb({ config: { certificate: 'custom', address: 'a.example.test' } })).rejects.toMatchObject({ message: 'certificate_invalid' });
     expect(f.env.PUBLIC_BASE_URL).toBe('https://192.0.2.10');
+  });
+});
+
+describe('Servereinstellungen: selbst signiertes Zertifikat (Security-Audit R-35)', () => {
+  const file = (dir: string, name: string) => readFile(join(dir, name), 'utf8');
+  const names = async (dir: string) => new X509Certificate(await file(dir, 'local-cert.pem')).subjectAltName;
+
+  it('liegt vor dem ersten Laden bereit und bleibt ueber Neustarts gleich', async () => {
+    const f = await setup();
+    await f.runtime.start();
+    expect(f.loaded[0]).toContain('local-cert.pem');
+    expect(await names(f.dir)).toBe('IP Address:192.0.2.10, DNS:localhost, IP Address:127.0.0.1');
+    const before = [await file(f.dir, 'local-cert.pem'), (await f.runtime.ca())!.fingerprint];
+    f.runtime.stop();
+    await f.runtime.start();
+    await f.runtime.renewLocalCertificate();
+    expect([await file(f.dir, 'local-cert.pem'), (await f.runtime.ca())!.fingerprint]).toEqual(before);
+    expect(f.loaded).toHaveLength(2);
+    if (process.platform !== 'win32') expect((await stat(join(f.dir, 'local-ca.json'))).mode & 0o777).toBe(0o600);
+  });
+  it('behaelt das Stammzertifikat, solange es die Adressen abdeckt', async () => {
+    const f = await setup();
+    await f.runtime.start();
+    await expect(f.runtime.setWeb({ config: { certificate: 'internal', address: 'a.example.test' } })).resolves.toMatchObject({ newCa: true });
+    const ca = (await f.runtime.ca())!.fingerprint;
+    await expect(f.runtime.setWeb({ config: { certificate: 'internal' } })).resolves.toMatchObject({ newCa: false });
+    await expect(f.runtime.setWeb({ config: { certificate: 'internal', address: 'a.example.test', proxy: '192.0.2.5' } })).resolves.toMatchObject({ newCa: false });
+    expect((await f.runtime.ca())!.fingerprint).toBe(ca);
+  });
+  it('stellt bei einer Ablehnung Stammzertifikat und Zertifikat wieder her', async () => {
+    const f = await setup({ reject: text => text.includes('broken.example.test') && rejected });
+    await f.runtime.start();
+    const files = ['local-ca.json', 'local-cert.pem', 'local-key.pem'];
+    const before = await Promise.all(files.map(name => file(f.dir, name)));
+    await expect(f.runtime.setWeb({ config: { certificate: 'internal', address: 'broken.example.test' } })).rejects.toMatchObject(rejected);
+    expect(await Promise.all(files.map(name => file(f.dir, name)))).toEqual(before);
+  });
+  it('ersetzt ein beschaedigtes oder fehlendes Zertifikat und laedt es sofort', async () => {
+    const f = await setup();
+    await f.runtime.start();
+    const ca = (await f.runtime.ca())!.fingerprint;
+    await writeFile(join(f.dir, 'local-cert.pem'), 'kaputt');
+    await f.runtime.renewLocalCertificate();
+    expect(await names(f.dir)).toContain('192.0.2.10');
+    expect(f.loaded).toHaveLength(2);
+    expect((await f.runtime.ca())!.fingerprint).toBe(ca);
   });
 });
 
@@ -153,7 +199,7 @@ describe('Servereinstellungen: Schnittstelle', () => {
     expect(invalid.response.statusCode).toBe(400);
     expect(invalid.response.json().fields).toEqual([{ path: 'config.address', code: 'domain_required' }, { path: 'config.email', code: 'email_required' }]);
     const ok = await call(f.runtime, 'superadmin', 'PUT', '/api/v2/server/web', { password: 'correct-password', config });
-    expect(ok.response.json()).toEqual({ url: 'https://a.example.test' });
+    expect(ok.response.json()).toEqual({ url: 'https://a.example.test', newCa: true });
     expect(ok.audit.map(row => row.action)).toEqual(['server.web']);
     expect(JSON.stringify(ok.audit)).not.toContain('correct-password');
     expect((await call(f.runtime, 'superadmin', 'GET', '/api/v2/server')).response.json().web).toMatchObject({ address: 'a.example.test', certificate: 'internal' });

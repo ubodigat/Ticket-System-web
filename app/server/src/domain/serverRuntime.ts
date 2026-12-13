@@ -22,9 +22,10 @@ import { availableMemoryMb } from './serverMemory.js';
 import { join } from 'node:path';
 import type { Env } from '../config/env.js';
 import {
-  DEFAULT_WEB_CONFIG, buildCaddyfile, gatewayOf, isHostName, isIpv4, normalizeCustomCertificate, publicUrl, webConfigSchema,
+  DEFAULT_WEB_CONFIG, buildCaddyfile, gatewayOf, isHostName, isIpv4, localAddresses, normalizeCustomCertificate, publicUrl, webConfigSchema,
   type ServerFacts, type WebConfig, type WebServerPaths
 } from './serverConfig.js';
+import { caCovers, certificateUsable, createLocalCa, issueLocalCertificate, parseLocalCa } from './localCertificates.js';
 
 // Der Scanner haelt seine Signaturen im Arbeitsspeicher. Reicht er nicht, wuerde das Betriebssystem
 // beliebige Prozesse beenden -- dann waere das ganze Ticketsystem weg. Deshalb vorher pruefen.
@@ -47,6 +48,9 @@ export interface RuntimeOptions {
   pollMs?: number;
 }
 
+export const LOCAL_CA_FILE = 'local-ca.json';
+const RENEW_CHECK_MS = 12 * 60 * 60 * 1000;
+
 function failure(statusCode: number, message: string): { statusCode: number; message: string } { return { statusCode, message }; }
 
 export function createServerRuntime(options: RuntimeOptions) {
@@ -56,8 +60,10 @@ export function createServerRuntime(options: RuntimeOptions) {
   const stateFile = join(dir, 'server.json');
   const paths: WebServerPaths = {
     adminListen: `unix/${env.CADDY_ADMIN_SOCKET ?? ''}|0660`, appUpstream: `unix/${env.LISTEN_SOCKET ?? ''}`,
-    storage: env.CADDY_STORAGE_DIR ?? '/data/caddy', certFile: join(dir, 'cert.pem'), keyFile: join(dir, 'key.pem'), port: 8443
+    storage: env.CADDY_STORAGE_DIR ?? '/data/caddy', certFile: join(dir, 'cert.pem'), keyFile: join(dir, 'key.pem'),
+    localCertFile: join(dir, 'local-cert.pem'), localKeyFile: join(dir, 'local-key.pem'), port: 8443
   };
+  const caFile = join(dir, LOCAL_CA_FILE);
   const facts: ServerFacts = {
     addresses: (env.SERVER_ADDRESSES ?? '').split(',').map(value => value.trim()).filter(isIpv4).slice(0, 8),
     httpsPort: env.HTTPS_PORT, localGateway: gatewayOf(env.EDGE_SUBNET ?? '')
@@ -98,7 +104,8 @@ export function createServerRuntime(options: RuntimeOptions) {
   function caddy(method: string, path: string, body?: string, type = 'text/caddyfile'): Promise<{ status: number; text: string }> {
     return new Promise((resolve, reject) => {
       const req = request({ socketPath: env.CADDY_ADMIN_SOCKET, method, path, timeout: 30_000,
-        headers: body === undefined ? {} : { 'content-type': type, 'content-length': Buffer.byteLength(body) } }, res => {
+        // must-revalidate: auch bei gleicher Konfiguration neu laden -- sonst bliebe ein ausgetauschtes Zertifikat unbemerkt.
+        headers: body === undefined ? {} : { 'content-type': type, 'content-length': Buffer.byteLength(body), 'cache-control': 'must-revalidate' } }, res => {
         let text = '';
         res.setEncoding('utf8');
         res.on('data', (chunk: string) => { if (text.length < 65536) text += chunk; });
@@ -133,14 +140,38 @@ export function createServerRuntime(options: RuntimeOptions) {
     });
   }
 
+  const readText = (path: string) => readFile(path, 'utf8').catch(() => null);
+  const readCa = async () => parseLocalCa(await readText(caFile) ?? '');
   async function internalCa(): Promise<{ pem: string; fingerprint: string } | null> {
-    if (!managed || options.loadConfig) return null;
-    try {
-      const result = await caddy('GET', '/pki/ca/local');
-      const pem = String((JSON.parse(result.text) as { root_certificate?: unknown }).root_certificate ?? '');
-      if (result.status !== 200 || !/^-----BEGIN CERTIFICATE-----[A-Za-z0-9+/=\s]+-----END CERTIFICATE-----\s*$/.test(pem)) return null;
-      return { pem, fingerprint: new X509Certificate(pem).fingerprint256 };
-    } catch { return null; }
+    const ca = managed ? await readCa() : null;
+    return ca && { pem: ca.root, fingerprint: new X509Certificate(ca.root).fingerprint256 };
+  }
+
+  // Selbst signiertes Zertifikat fuer diese Einstellung bereitstellen. newCa: Die Adressen waren nicht
+  // abgedeckt, das Stammzertifikat auf den Arbeitsplaetzen muss ausgetauscht werden.
+  async function prepareLocalCertificate(config: WebConfig): Promise<{ changed: boolean; newCa: boolean }> {
+    const addresses = localAddresses(config, facts);
+    const before = await readCa();
+    const ca = before && caCovers(before, addresses) ? before : createLocalCa(addresses);
+    const current = { certificate: await readText(paths.localCertFile) ?? '', privateKey: await readText(paths.localKeyFile) ?? '' };
+    if (ca === before && certificateUsable(ca, current, addresses)) return { changed: false, newCa: false };
+    const next = issueLocalCertificate(ca, addresses);
+    if (ca !== before) await writeAtomic(caFile, JSON.stringify(ca, null, 2) + '\n', 0o600);
+    await writeAtomic(paths.localCertFile, next.certificate, 0o640);
+    await writeAtomic(paths.localKeyFile, next.privateKey, 0o640);
+    if (before && ca !== before) log?.warn({ addresses }, 'Neues Stammzertifikat erzeugt: Das bisherige gilt nicht fuer die neue Adresse. Auf den Arbeitsplaetzen austauschen.');
+    return { changed: true, newCa: before !== null && ca !== before };
+  }
+  async function apply(config: WebConfig): Promise<{ newCa: boolean }> {
+    const result = await prepareLocalCertificate(config);
+    await loadConfig(buildCaddyfile(config, facts, paths));
+    return result;
+  }
+  // Ablauf verhindern, ohne dass jemand daran denken muss.
+  async function renewLocalCertificate(): Promise<void> {
+    if (busy) return;
+    busy = true;
+    try { if ((await prepareLocalCertificate(state.web)).changed) await loadConfig(buildCaddyfile(state.web, facts, paths)); } finally { busy = false; }
   }
 
   // --- Virenscanner -----------------------------------------------------------------------------
@@ -177,6 +208,7 @@ export function createServerRuntime(options: RuntimeOptions) {
   });
 
   let timer: NodeJS.Timeout | undefined;
+  let renewTimer: NodeJS.Timeout | undefined;
   return {
     managed,
     webProxy: () => state.web.proxy ?? null,
@@ -189,10 +221,10 @@ export function createServerRuntime(options: RuntimeOptions) {
       await mkdir(dir, { recursive: true });
       await readState();
       for (let attempt = 1; ; attempt++) {
-        try { await loadConfig(buildCaddyfile(state.web, facts, paths)); break; } catch (error) {
+        try { await apply(state.web); break; } catch (error) {
           if ((error as { message?: string }).message === 'web_config_rejected') {
             webError = 'web_config_rejected';
-            await loadConfig(buildCaddyfile(DEFAULT_WEB_CONFIG, facts, paths));
+            await apply(DEFAULT_WEB_CONFIG);
             break;
           }
           if (attempt >= 60) throw error;
@@ -205,8 +237,11 @@ export function createServerRuntime(options: RuntimeOptions) {
       await checkScanner();
       timer = setInterval(() => void checkScanner().catch(() => undefined), options.pollMs ?? 5000);
       timer.unref();
+      renewTimer = setInterval(() => void renewLocalCertificate().catch(err => log?.error({ err }, 'Selbst signiertes Zertifikat konnte nicht erneuert werden')), RENEW_CHECK_MS);
+      renewTimer.unref();
     },
-    stop(): void { if (timer) clearInterval(timer); },
+    stop(): void { clearInterval(timer); clearInterval(renewTimer); },
+    renewLocalCertificate,
 
     async status() {
       const ca = await internalCa();
@@ -227,14 +262,16 @@ export function createServerRuntime(options: RuntimeOptions) {
     },
     ca: internalCa,
 
-    async setWeb(input: { config: WebConfig; certificatePem?: string | undefined; privateKeyPem?: string | undefined }): Promise<{ url: string }> {
+    async setWeb(input: { config: WebConfig; certificatePem?: string | undefined; privateKeyPem?: string | undefined }): Promise<{ url: string; newCa: boolean }> {
       if (!managed) throw failure(503, 'server_settings_unavailable');
       if (busy) throw failure(409, 'web_change_in_progress');
       busy = true;
       try {
         const config = input.config;
         if (config.certificate === 'letsencrypt' && facts.httpsPort !== 443 && !config.proxy) throw failure(400, 'acme_needs_443');
-        const previous = { state: structuredClone(state), cert: await readFile(paths.certFile, 'utf8').catch(() => null), key: await readFile(paths.keyFile, 'utf8').catch(() => null) };
+        const previous = { state: structuredClone(state), cert: await readText(paths.certFile), key: await readText(paths.keyFile) };
+        const localFiles = [[caFile, 0o600], [paths.localCertFile, 0o640], [paths.localKeyFile, 0o640]] as const;
+        const previousLocal = await Promise.all(localFiles.map(async ([file, mode]) => ({ file, mode, content: await readText(file) })));
         if (config.certificate === 'custom') {
           // Ohne neue Dateien muss das vorhandene Zertifikat zur (ggf. neuen) Adresse passen.
           const checked = normalizeCustomCertificate(input.certificatePem || previous.cert || '', input.privateKeyPem || (input.certificatePem ? '' : previous.key) || '', config.address ?? '');
@@ -243,13 +280,14 @@ export function createServerRuntime(options: RuntimeOptions) {
           await writeAtomic(paths.keyFile, checked.privateKey, 0o640);
         }
         const restoreFiles = async () => {
-          for (const [file, content] of [[paths.certFile, previous.cert], [paths.keyFile, previous.key]] as const) {
-            if (content === null) await rm(file, { force: true }); else await writeAtomic(file, content, 0o640);
+          for (const { file, content, mode } of [{ file: paths.certFile, content: previous.cert, mode: 0o640 }, { file: paths.keyFile, content: previous.key, mode: 0o640 }, ...previousLocal]) {
+            if (content === null) await rm(file, { force: true }); else await writeAtomic(file, content, mode);
           }
         };
         webError = null;
+        let newCa = false;
         try {
-          await loadConfig(buildCaddyfile(config, facts, paths));
+          ({ newCa } = await apply(config));
           state = { ...state, web: config };
           await persist();
         } catch (error) {
@@ -261,16 +299,22 @@ export function createServerRuntime(options: RuntimeOptions) {
         // Ein nicht mehr benutzter privater Schluessel bleibt nicht liegen.
         if (config.certificate !== 'custom') { await rm(paths.certFile, { force: true }); await rm(paths.keyFile, { force: true }); }
         exposeUrl();
-        return { url: publicUrl(state.web, facts) };
+        return { url: publicUrl(state.web, facts), newCa };
       } finally { busy = false; }
+    },
+
+    // Fuer die Ersteinrichtung: laesst sich der Virenscanner hier einschalten?
+    async antivirusPossible(): Promise<'yes' | 'no_memory' | 'unavailable'> {
+      if (!managed || !link) return 'unavailable';
+      const free = await availableMemoryMb();
+      return free !== null && free < ANTIVIRUS_MIN_FREE_MB ? 'no_memory' : 'yes';
     },
 
     async setAntivirus(enabled: boolean): Promise<void> {
       if (!managed || !link) throw failure(503, 'server_settings_unavailable');
       if (enabled === state.antivirus.enabled) return;
       if (enabled) {
-        const free = await availableMemoryMb();
-        if (free !== null && free < ANTIVIRUS_MIN_FREE_MB) throw failure(409, 'antivirus_not_enough_memory');
+        if (await this.antivirusPossible() === 'no_memory') throw failure(409, 'antivirus_not_enough_memory');
       }
       state = { ...state, antivirus: { enabled, activated: false } };
       await persist();

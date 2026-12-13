@@ -60,8 +60,12 @@ export interface WebServerPaths {
   adminListen: string;
   appUpstream: string;
   storage: string;
+  // Eigenes, hochgeladenes Zertifikat
   certFile: string;
   keyFile: string;
+  // Selbst signiertes Zertifikat der Installation (domain/localCertificates.ts)
+  localCertFile: string;
+  localKeyFile: string;
   port: number;
 }
 
@@ -78,6 +82,11 @@ export function publicUrl(config: WebConfig, facts: ServerFacts): string {
   const host = config.address ?? facts.addresses[0] ?? 'localhost';
   // Hinter einem Proxy sieht der Browser immer dessen Port 443.
   return `https://${host}${config.proxy || facts.httpsPort === 443 ? '' : `:${facts.httpsPort}`}`;
+}
+
+// Adressen, fuer die das selbst signierte Zertifikat gebraucht wird (localhost kommt immer dazu).
+export function localAddresses(config: WebConfig, facts: ServerFacts): string[] {
+  return [...new Set([...facts.addresses, ...(config.address && (config.certificate === 'internal' || isIpv4(config.address)) ? [config.address] : [])])];
 }
 
 // Erste Adresse eines IPv4-Netzes plus eins (Gateway des Docker-Netzes), z. B. 172.30.250.0/24 -> 172.30.250.1.
@@ -131,15 +140,15 @@ export function buildCaddyfile(config: WebConfig, facts: ServerFacts, paths: Web
   const addresses = [...new Set([...facts.addresses, ...(config.address && isIpv4(config.address) ? [config.address] : []), '127.0.0.1', 'localhost'])]
     .filter(address => !ownSite || address !== config.address);
   const acme = config.certificate === 'letsencrypt';
+  const local = `\ttls "${paths.localCertFile}" "${paths.localKeyFile}"`;
   const tls = acme ? ['\ttls {', '\t\tissuer acme {', `\t\t\temail ${config.email}`, '\t\t\tdisable_http_challenge', '\t\t}', '\t}']
-    : [config.certificate === 'custom' ? `\ttls "${paths.certFile}" "${paths.keyFile}"` : '\ttls internal'];
+    : [config.certificate === 'custom' ? `\ttls "${paths.certFile}" "${paths.keyFile}"` : local];
 
   const lines = [
     '{',
     `\tadmin ${paths.adminListen}`,
     '\tpersist_config off',
     `\tstorage file_system "${paths.storage}"`,
-    '\tskip_install_trust',
     `\thttps_port ${paths.port}`,
     '\tauto_https disable_redirects',
     // Aufruf ueber die IP-Adresse schickt keinen Servernamen mit.
@@ -179,10 +188,10 @@ export function buildCaddyfile(config: WebConfig, facts: ServerFacts, paths: Web
     ''
   ];
   if (ownSite) lines.push(`${config.address} {`, ...tls, '\timport app', '}', '');
-  lines.push(`${addresses.join(', ')} {`, '\ttls internal', '\timport app', '}', '');
+  lines.push(`${addresses.join(', ')} {`, local, '\timport app', '}', '');
   // Alles andere: der Server kennt diesen Namen nicht. Nur reine IP-Adressen (z. B. nach einem
   // Adresswechsel des Servers) kommen noch durch, fremde Namen nie (Schutz vor DNS-Rebinding).
-  lines.push(':' + paths.port + ' {', '\ttls internal', '\t@ip header_regexp Host ^[0-9.]+(:[0-9]+)?$', '\thandle @ip {', '\t\timport app', '\t}',
+  lines.push(':' + paths.port + ' {', local, '\t@ip header_regexp Host ^[0-9.]+(:[0-9]+)?$', '\thandle @ip {', '\t\timport app', '\t}',
     '\thandle {', '\t\trespond "Diese Adresse ist hier nicht eingerichtet." 421', '\t}', '}', '');
   return lines.join('\n');
 }

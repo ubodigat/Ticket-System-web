@@ -41,7 +41,7 @@ async function fakeHost(options: { remote?: string; accept?: string; silent?: bo
   await mkdir(join(dir, 'requests')); await mkdir(join(dir, 'state'));
   await writeFile(join(dir, 'state', 'agent.env'), 'enabled=1\n');
   const handled: string[] = [];
-  const timer = setInterval(async () => {
+  const answer = async () => {
     if (options.silent) return;
     for (const name of (await readdir(join(dir, 'requests'))).filter(file => file.endsWith('.req'))) {
       const line = (await readFile(join(dir, 'requests', name), 'utf8')).trim();
@@ -55,8 +55,11 @@ async function fakeHost(options: { remote?: string; accept?: string; silent?: bo
         await writeFile(join(dir, 'state', 'job.env'), `nonce=${nonce}\naction=${action}\nrunning=0\nok=1\nfailed=0\nstep=done\n`);
       }
     }
-  }, 20);
-  cleanups.push(async () => { clearInterval(timer); await rm(dir, { recursive: true, force: true }); });
+  };
+  // Durchlaeufe nacheinander: ueberlappende wuerden dieselbe Anfrage zweimal loeschen.
+  let stopped = false;
+  const loop = (async () => { while (!stopped) { await answer(); await new Promise(resolve => setTimeout(resolve, 20)); } })();
+  cleanups.push(async () => { stopped = true; await loop; await rm(dir, { recursive: true, force: true }); });
   return { dir, handled };
 }
 
@@ -132,6 +135,11 @@ describe('update routes (host updater bridge, Security-Audit N-3)', () => {
     const approved = await fakeHost({ signingKeys: 1 });
     expect((await request(approved.dir, 'superadmin', 'GET', 'status')).response.json())
       .toMatchObject({ armed: true, armedCommit: commit, armedUntil: '2026-12-01T10:00:00Z', signatureRequired: true, updateAvailable: true });
+    // Security-Audit R-32: ob die neueste Version signiert ist, steht schon vor dem Versuch fest.
+    for (const [line, remoteSigned] of [['remoteSigned=1\n', true], ['remoteSigned=0\n', false], ['', false]] as const) {
+      const host = await fakeHost({ signingKeys: 1, extra: line });
+      expect((await request(host.dir, 'superadmin', 'GET', 'status')).response.json()).toMatchObject({ signatureRequired: true, remoteSigned });
+    }
     const locked = await fakeHost({ armed: null });
     expect((await request(locked.dir, 'superadmin', 'GET', 'status')).response.json()).toMatchObject({ armed: false, armedCommit: null, updateAvailable: true });
     const run = await request(locked.dir, 'superadmin', 'POST', 'run', { ...stepUp, expected_commit: commit });

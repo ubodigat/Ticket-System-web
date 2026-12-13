@@ -17,7 +17,8 @@ import { fieldCipher, computeBlindIndex } from '../../crypto/fieldCrypto.js';
 import { SETUP_HTML, SETUP_CSS, SETUP_JS } from '../assets/setupPage.js';
 import { ADMIN_CODE_TTL_MS, enrollCodeHash, generateAdminEnrollCode } from '../../domain/mfaEnrollment.js';
 import { SETUP_MFA_POLICY } from '../../domain/securityPolicy.js';
-import { createUpdateBridge, logUpdateAction, requestUpdatePolicy } from './update.js';
+import { logUpdateAction, requestUpdatePolicy, updateAgent } from './update.js';
+import type { ServerRuntime } from '../../domain/serverRuntime.js';
 
 // Setup-Wizard gemäß docs/ARCHITECTURE.md: erscheint einmalig nach der Installation, fragt
 // Unternehmenseinstellungen + ersten (superadmin-)Benutzer ab. Danach ist die Seite gesperrt
@@ -40,12 +41,15 @@ const setupRequestSchema = z.object({
   // Token einmalig in der Konsole aus.
   setupToken: z.string().max(256).optional(),
   // Online-Updates von Anfang an erlauben; sonst braucht jedes Update eine Freigabe auf dem Server.
-  onlineUpdates: z.enum(['on', 'off']).default('off')
+  onlineUpdates: z.enum(['on', 'off']).default('off'),
+  // Virenscanner: ohne Angabe an (Security-Audit I-5); bei zu wenig Arbeitsspeicher bleibt er aus.
+  antivirus: z.enum(['on', 'off']).default('on')
 });
 
 export interface SetupRouteDeps {
   env: Env;
   keyProvider: KeyProvider;
+  server: Pick<ServerRuntime, 'antivirusPossible' | 'setAntivirus'>;
 }
 
 export function registerSetupRoutes(app: FastifyInstance, deps: SetupRouteDeps): void {
@@ -67,8 +71,11 @@ export function registerSetupRoutes(app: FastifyInstance, deps: SetupRouteDeps):
       .executeTakeFirst();
     // tokenRequired informiert das Setup-Formular, ob ein Token-Feld angezeigt werden muss --
     // verrät nicht den Token selbst (der steht nur in .env / der install.sh-Konsolenausgabe).
-    const updatesAvailable = (await createUpdateBridge(deps.env.UPDATE_BRIDGE_DIR).read('agent.env'))?.enabled === '1';
-    return reply.send({ completed: Boolean(row?.setup_completed_at), tokenRequired: Boolean(deps.env.SETUP_TOKEN), updatesAvailable });
+    const completed = Boolean(row?.setup_completed_at);
+    if (completed) return reply.send({ completed, tokenRequired: Boolean(deps.env.SETUP_TOKEN) });
+    const updates = await updateAgent(deps.env.UPDATE_BRIDGE_DIR);
+    return reply.send({ completed, tokenRequired: Boolean(deps.env.SETUP_TOKEN), updatesAvailable: updates.available, updatesSigned: updates.signing,
+      antivirus: await deps.server.antivirusPossible() });
   });
 
   app.post(
@@ -213,13 +220,17 @@ export function registerSetupRoutes(app: FastifyInstance, deps: SetupRouteDeps):
       // Die Wahl gilt ab jetzt auf dem Server. Antwortet der Update-Dienst nicht, ist die Einrichtung trotzdem
       // abgeschlossen; nachholen laesst sie sich unter Systemeinstellungen > Info & Updates.
       let onlineUpdates: 'on' | 'off' | 'failed' | 'unavailable' = 'unavailable';
-      if ((await createUpdateBridge(deps.env.UPDATE_BRIDGE_DIR).read('agent.env'))?.enabled === '1') {
+      if ((await updateAgent(deps.env.UPDATE_BRIDGE_DIR)).available) {
         const policy = input.onlineUpdates === 'on' ? 'always' : 'approve';
-        const applied = await requestUpdatePolicy(deps.env.UPDATE_BRIDGE_DIR, policy).catch(() => false);
+        const applied = await requestUpdatePolicy(deps.env.UPDATE_BRIDGE_DIR, policy).catch(() => 'failed') === 'ok';
         onlineUpdates = applied ? input.onlineUpdates : 'failed';
         if (applied) await logUpdateAction(app, { uid: result.userId, username: input.adminUsername }, 'update.policy_changed', { policy });
       }
-      return reply.code(201).send({ success: true, mfaEnrollCode, onlineUpdates });
+      // Ebenso der Virenscanner: ein Fehler haelt die Einrichtung nicht auf, steht aber im Ergebnis.
+      const possible = await deps.server.antivirusPossible();
+      const antivirus = input.antivirus === 'off' ? 'off' : possible !== 'yes' ? possible
+        : await deps.server.setAntivirus(true).then(() => 'on' as const).catch(() => 'failed' as const);
+      return reply.code(201).send({ success: true, mfaEnrollCode, onlineUpdates, antivirus });
     } catch (err) {
       app.log.error({ err }, 'Einrichtung fehlgeschlagen');
       return reply.code(500).send({

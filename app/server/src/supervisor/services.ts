@@ -13,6 +13,9 @@ export const SERVICE_USERS = { app: 10001, web: 10002, office: 10003, scanner: 1
 // Sockets (fluechtig) bzw. Daten des Servers (Volume "app-data").
 export const RUN = '/run/ticket';
 export const DATA = '/data';
+// Arbeitsverzeichnis der Office-Vorschau (eigenes, begrenztes tmpfs) und ihr Netzwerkfilter (sandbox.ts).
+export const OFFICE_WORK = '/run/office-work';
+export const NETWORK_FILTER = `${RUN}/no-network.bpf`;
 
 const { app, web, office, scanner } = SERVICE_USERS;
 // 2750: Eigentuemer schreibt, die Gruppe (genau EIN anderer Dienst) darf hinein, neue Dateien erben die Gruppe.
@@ -20,6 +23,7 @@ export const DIRECTORIES: readonly { path: string; uid: number; gid: number; mod
   { path: `${RUN}/app`, uid: app, gid: web, mode: 0o2750 },
   { path: `${RUN}/web`, uid: web, gid: app, mode: 0o2750 },
   { path: `${RUN}/office`, uid: office, gid: app, mode: 0o2750 },
+  { path: OFFICE_WORK, uid: office, gid: office, mode: 0o700 },
   { path: `${RUN}/scanner`, uid: scanner, gid: app, mode: 0o2750 },
   { path: `${DATA}/server`, uid: app, gid: web, mode: 0o2750 },
   { path: `${DATA}/caddy`, uid: web, gid: web, mode: 0o700 },

@@ -29,17 +29,22 @@ cp "$ROOT/.gitignore" "$REPO/.gitignore"
 git -C "$REPO" init -q -b main
 git -C "$REPO" config user.email release@example.org
 git -C "$REPO" config user.name 'Release Maintainer'
-git -C "$REPO" config commit.gpgsign false
+# Fremde Voreinstellung (Signaturen mit SSH-Schluesseln) darf den Release-Tag nicht beeinflussen (Security-Audit I-1).
+git -C "$REPO" config gpg.format ssh
 
 bash "$REPO/app/scripts/create-release.sh" init release@example.org >/dev/null
+[[ "$(git -C "$REPO" config gpg.format)/$(git -C "$REPO" config commit.gpgsign)/$(git -C "$REPO" config user.signingkey)" == "openpgp/true/$GOOD" ]] || fail "init stellt das Signieren der Commits nicht ein"
 [[ "$(gpg --batch --with-colons --import-options show-only --import "$REPO/install/release-signing-key.asc" | awk -F: '$1 == "pub"' | wc -l)" == 1 ]] || fail "init exportiert genau einen Schluessel"
 (cd "$REPO" && node app/scripts/create-install-manifest.mjs >/dev/null)
 git -C "$REPO" add -A && git -C "$REPO" commit -qm 'Release vorbereiten'
-git -C "$REPO" config user.signingkey "$GOOD"
+git -C "$REPO" verify-commit HEAD 2>/dev/null || fail "Commit nach init ist nicht signiert"
+git -C "$REPO" config gpg.format ssh
 
 expect_error() { local message="$1"; shift; local out; if out="$("$@" 2>&1)"; then fail "erwarteter Fehlschlag: $*"; fi; grep -q "$message" <<<"$out" || fail "erwartet '$message', erhalten: $out"; }
 expect_error 'Format vJJJJ.MM.N' bash "$REPO/app/scripts/create-release.sh" tag 2026.11.1
+expect_error 'gibt es schon' bash "$REPO/app/scripts/create-release.sh" init
 bash "$REPO/app/scripts/create-release.sh" tag v2026.11.1 >/dev/null
+git -C "$REPO" config gpg.format openpgp
 gpg --batch --verify "$REPO/release-assets/v2026.11.1/install.sh.asc" "$REPO/release-assets/v2026.11.1/install.sh" 2>/dev/null || fail "install.sh.asc ungueltig"
 cmp -s "$REPO/release-assets/v2026.11.1/install.sh" "$REPO/install/install.sh" || fail "Asset entspricht nicht install.sh aus dem Tag"
 [[ "$(cat "$REPO/release-assets/v2026.11.1/install-manifest.sha256.txt")" =~ ^[0-9a-f]{64}$ ]] || fail "Manifest-Hash fehlt"
@@ -48,6 +53,7 @@ expect_error 'existiert bereits' bash "$REPO/app/scripts/create-release.sh" tag 
 echo dirty >>"$REPO/README.md"; expect_error 'nicht sauber' bash "$REPO/app/scripts/create-release.sh" tag v2026.11.2; git -C "$REPO" checkout -q README.md
 git -C "$REPO" config user.signingkey "$EVIL"; expect_error 'nicht der Schluessel' bash "$REPO/app/scripts/create-release.sh" tag v2026.11.2
 git -C "$REPO" config user.signingkey "$GOOD"
+git -C "$REPO" config commit.gpgsign false
 
 # Funktionen des Installers laden (ohne ihn auszufuehren).
 eval "$(awk '/^release_key_matches\(\) \{/,/^\}/' "$ROOT/install/install.sh")"

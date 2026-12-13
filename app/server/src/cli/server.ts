@@ -12,11 +12,13 @@ Contributors: see CONTRIBUTORS.md and CHANGES.md.
 //   node dist/cli/server.js url      eingestellte Adresse der Oberflaeche
 //   node dist/cli/server.js reset    Adresse, Zertifikat und Proxy auf den Auslieferungszustand setzen
 //                                    (wirksam nach einem Neustart des Containers)
-import { request as httpRequest, type IncomingMessage, type ClientRequest } from 'node:http';
+import type { IncomingMessage, ClientRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import { readFile, writeFile } from 'node:fs/promises';
 import { DEFAULT_WEB_CONFIG, isIpv4, publicUrl, webConfigSchema } from '../domain/serverConfig.js';
-import { DATA, RUN } from '../supervisor/services.js';
+import { parseLocalCa } from '../domain/localCertificates.js';
+import { LOCAL_CA_FILE } from '../domain/serverRuntime.js';
+import { DATA } from '../supervisor/services.js';
 
 const get = (open: (done: (res: IncomingMessage) => void) => ClientRequest) => new Promise<{ status: number; text: string }>((resolve, reject) => {
   const req = open(res => {
@@ -38,10 +40,9 @@ async function main(): Promise<void> {
     const result = await get(done => httpsRequest({ host: '127.0.0.1', port: 8443, path: '/health', rejectUnauthorized: false, headers: { host: '127.0.0.1' } }, done));
     if (result.status !== 200) throw new Error(`health ${result.status}`);
   } else if (command === 'ca') {
-    const result = await get(done => httpRequest({ socketPath: `${RUN}/web/admin.sock`, path: '/pki/ca/local' }, done));
-    const pem = String((JSON.parse(result.text) as { root_certificate?: unknown }).root_certificate ?? '');
-    if (!pem.startsWith('-----BEGIN CERTIFICATE-----')) throw new Error('Kein Stammzertifikat vorhanden');
-    process.stdout.write(pem.endsWith('\n') ? pem : `${pem}\n`);
+    const ca = parseLocalCa(await readFile(`${DATA}/server/${LOCAL_CA_FILE}`, 'utf8').catch(() => ''));
+    if (!ca) throw new Error('Kein Stammzertifikat vorhanden');
+    process.stdout.write(ca.root);
   } else if (command === 'reset') {
     const state = await readFile(file, 'utf8').then(text => JSON.parse(text) as Record<string, unknown>).catch(() => ({}));
     await writeFile(file, JSON.stringify({ ...state, web: DEFAULT_WEB_CONFIG }, null, 2) + '\n', { mode: 0o600 });

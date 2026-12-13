@@ -13,7 +13,7 @@ Zertifizierung und keine Zusicherung einer weltweit oder branchenübergreifend z
 | Eigene Todo-Tätigkeitsnotizen | Verschlüsselte Zeiteinträge; Schlüsselrotation und persönlicher Datenexport umfassen die neue Tabelle | Zugeordnete Teilaufgaben buchen weiterhin in das Ticket |
 | Kennwörter | Argon2id-Hash statt wiederherstellbarer Speicherung | Für selbst gewählte Kennwörter gelten die konfigurierten Anforderungen |
 | Browser, Datenbank, SMTP, LDAP | HTTPS; Datenbank-TLS mit Zertifikatsprüfung; SMTP-TLS verpflichtend; LDAP nur über LDAPS | Interne CA muss auf Endgeräten vertrauenswürdig eingerichtet werden; Anbieter/Netzkonfiguration bleiben Betreiberaufgabe |
-| Datensicherungen | OpenPGP-verschlüsselte Sicherungen; standardmäßig 14 lokale Sicherungen, über `BACKUP_KEEP_LOCAL` anpassbar | Externe Kopien, Herausgabe und Löschung sind getrennt zu verwalten |
+| Datensicherungen | OpenPGP-verschlüsselte Sicherungen; standardmäßig 14 lokale Sicherungen, über `BACKUP_KEEP_LOCAL` anpassbar. Sicherungen aus der Oberfläche mit zufälliger, einmal angezeigter Passphrase | Externe Kopien, Herausgabe und Löschung sind getrennt zu verwalten |
 | Diagnoseprotokolle | Keine Query-Strings, Cookies oder Auth-Header im Request-Serializer; Fehlertexte/SQL werden durch Fehlerklasse, Code und Aufrufstellen ersetzt; Kontoidentifikatoren redigiert | Kein Vollverschlüsselungsversprechen für sämtliche Host-, Docker- oder Fremddienstprotokolle |
 | Docker-Diagnosen | Lokaler Logging-Treiber mit Rotation: je Dienst maximal drei Dateien à 10 MB | Größenrotation ist keine zeitgesteuerte Löschfrist |
 
@@ -34,6 +34,22 @@ und E-Mails unterliegen der Schutzverantwortung ihrer Empfänger. Dies ist keine
 - Auswertungen zeigen Zahlen je Person nur, wenn ein Superadmin das für die Organisation einschaltet.
   Standard ist aus. Vorher die Beteiligung von Betriebs- oder Personalrat klären.
 
+- Kontaktdaten: Admins sehen von anderen Personen zunächst nur E-Mail, Telefon und Abteilung. Weitere Angaben
+  gibt ein Superadmin bei Bedarf frei, allgemein, je Gruppe oder je Person.
+
+### Verbindungen nach außen
+
+Das Ticketsystem sendet keine Nutzungsdaten. Verbindungen nach außen gibt es nur hier; übertragen
+wird dabei die IP-Adresse des Servers, Inhalte gehen nur an den eigenen Mailserver:
+
+| Empfänger | Wann | Was |
+| --- | --- | --- |
+| GitHub | Installation, Suche nach Updates, Update | Abruf des Programmcodes |
+| Docker Hub, Debian, npm, GitHub | Installation und Update | Abruf von Images und Paketen |
+| Let’s Encrypt | nur bei diesem Zertifikat | Adresse des Ticketsystems und die angegebene E-Mail-Adresse; der Name erscheint in öffentlichen Zertifikatsverzeichnissen |
+| ClamAV | nur bei eingeschaltetem Virenscanner | Abruf der Signaturen; Dateien werden lokal geprüft |
+| Eigener Mail- bzw. LDAP-Server | nur wenn eingerichtet | Benachrichtigungen bzw. Anmeldung und Profildaten |
+
 ### Löschregeln
 
 Unter **Systemeinstellungen › Aufbewahrung & Löschung** legen Superadmins fest, was wann gelöscht wird.
@@ -47,7 +63,8 @@ erhalten.** Nur Protokolle und Sitzungen haben von Anfang an Fristen.
 | Archivierte Konten | behalten | Archivieren des Kontos |
 | Erledigte Kontoanfragen, Benachrichtigungen | behalten | Entscheidung bzw. Erstellung |
 | Zugriffe im Systemprotokoll | 90 Tage (mindestens 7) | Eintrag |
-| Ereignisse im Systemprotokoll, Zugriffe im Ticketprotokoll | 365 Tage (mindestens 30) | Eintrag |
+| Ereignisse im Systemprotokoll | 365 Tage (mindestens 365) | Eintrag |
+| Zugriffe im Ticketprotokoll | 365 Tage (mindestens 30) | Eintrag |
 | IP-Adressen im Systemprotokoll | 30 Tage | Eintrag |
 | Abgelaufene Sitzungen | 30 Tage | Ablauf |
 
@@ -66,7 +83,8 @@ Das sind technische Standardwerte, keine für jeden Zweck rechtlich gerechtferti
   abläuft.
 - **Nachweis:** Jede Löschung steht im Systemprotokoll (`retention.*`), mit Ticketnummern und Regel, ohne
   Inhalte.
-- **Sicherungen** enthalten gelöschte Daten, bis sie selbst ablaufen
+- **Sicherungen** enthalten gelöschte Daten, bis sie selbst ablaufen. Ihre Aufbewahrung gehört deshalb ins
+  Löschkonzept und ins Verarbeitungsverzeichnis
   ([Löschkonzept für Sicherungen](OPERATIONS.md#löschkonzept-für-sicherungen)). Wird eine Sicherung über die
   Oberfläche eingespielt, gelten die darin enthaltenen Regeln nach 24 Stunden wieder.
 - Ein Löschverlangen einer einzelnen Person (Art. 17) ersetzt das nicht; es wird wie bisher einzeln

@@ -4,6 +4,10 @@ on:
   push:
     branches: [main]
   pull_request:
+  # Neue Schwachstellen werden auch ohne neuen Commit bekannt (Security-Audit I-4).
+  schedule:
+    - cron: '17 4 * * 1'
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -22,7 +26,7 @@ jobs:
       TZ: ${{ matrix.tz }}
     services:
       mariadb:
-        image: mariadb:12.3@sha256:99c125f103f5d081ebbc9ffe064e63daf7f688ac33a5f7f29af2d7260a96debf
+        image: mariadb:12.3@sha256:627879448e584e4483ca080e2278c504e222324a745185b4e313a4e9a5ae3bba
         env:
           TZ: ${{ matrix.tz }}
           MARIADB_ROOT_PASSWORD: ci-root-password
@@ -131,3 +135,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install and verify the two containers
         run: sudo --preserve-env=CI bash app/tests/container.sh
+      # npm audit und OSV-Scan sehen nur die npm-Pakete; LibreOffice, ClamAV, OpenSSL und Debian stecken im Image.
+      - name: Scan the images for known vulnerabilities (Debian, npm, Caddy, MariaDB)
+        run: sudo --preserve-env=CI bash app/tests/image-scan.sh

@@ -29,6 +29,8 @@ const FIELD_KEYS = {
 export const cleanAddress = value => value.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '');
 
 let timer;
+// Nach einem Adresswechsel: das bisherige Stammzertifikat gilt fuer die neue Adresse nicht.
+let caReplaced = false;
 let confirmStepUp = async () => null;
 const t = (key, values) => Utils.esc(values ? Lang.format(key, values) : Lang.t(key));
 const active = () => q('#sys-domain.active');
@@ -95,8 +97,9 @@ function renderForm(web) {
 }
 
 function renderCa(web) {
-    q('#sys-domain-ca').innerHTML = web.caFingerprint ? `<details class="srv-ca"><summary>${t('serverCaTitle')}</summary>
+    q('#sys-domain-ca').innerHTML = web.caFingerprint ? `${caReplaced ? `<div class="callout callout-warning" role="status">${t('serverCaReplaced')}</div>` : ''}<details class="srv-ca"${caReplaced ? ' open' : ''}><summary>${t('serverCaTitle')}</summary>
         <p>${t('serverCaText')}</p>
+        <p class="hint">${t('serverCaScope')}</p>
         <p><a class="btn-secondary btn-sm" href="/ticket-system-ca.crt" download>${Icon('download', 15)}${t('serverCaDownload')}</a></p>
         <p class="hint">${t('serverCaFingerprint')} <code>${Utils.esc(web.caFingerprint)}</code></p></details>` : '';
 }
@@ -163,6 +166,7 @@ async function save() {
     const result = await Store.saveServerWeb(body, stepUp);
     button.disabled = false;
     if (result.httpStatus !== 200) return showError(errorMessage(result));
+    caReplaced ||= result.newCa === true;
     UI.toast(Lang.t('serverSaved'));
     await refresh(true);
 }

@@ -2,11 +2,12 @@
 The contents of this file are subject to the Common Public Attribution License Version 1.0 (the “License”); you may not use this file except in compliance with the License. You may obtain a copy of the License at https://opensource.org/license/CPAL-1.0.
 */
 import { randomUUID } from 'node:crypto';
+import { Readable } from 'node:stream';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { requireSession, requireSuperadmin } from './session.js';
 import { routeError } from './routeError.js';
 import { requireStepUp } from './stepUp.js';
-import { buildPersonalDataExport } from '../../domain/personalDataExport.js';
+import { personalDataExport } from '../../domain/personalDataExport.js';
 import type { Env } from '../../config/env.js';
 import type { KeyProvider } from '../../crypto/keyProvider.js';
 
@@ -18,15 +19,14 @@ export function registerPrivacyRoutes(app: FastifyInstance, deps: PrivacyRouteDe
   const rateLimit = { max: 5, timeWindow: '1 hour', keyGenerator: (req: { ticketSession?: { uid: string } | null; ip: string }) => req.ticketSession?.uid ?? req.ip };
 
   async function send(reply: FastifyReply, actor: { uid: string; username: string }, subject: string, action: string) {
-    const data = await buildPersonalDataExport({ db: app.db, keyProvider: deps.keyProvider, installationId: deps.env.INSTALLATION_ID }, subject);
     await app.db.insertInto('global_audit_log').values({
       id: randomUUID(), actor_user_id: actor.uid, actor_username: actor.username, action, target_type: 'user', target_id: subject,
-      detail_json: JSON.stringify({ truncated: data.truncated })
+      detail_json: '{}'
     }).execute();
     const stamp = new Date().toISOString().slice(0, 10);
     return reply.header('cache-control', 'no-store')
       .header('content-disposition', `attachment; filename="personenbezogene-daten-${stamp}.json"`)
-      .type('application/json; charset=utf-8').send(JSON.stringify(data, null, 2));
+      .type('application/json; charset=utf-8').send(Readable.from(personalDataExport({ db: app.db, keyProvider: deps.keyProvider, installationId: deps.env.INSTALLATION_ID }, subject)));
   }
 
   // Eigene Daten.

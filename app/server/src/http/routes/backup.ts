@@ -2,8 +2,9 @@
 // Schutzschichten, alle serverseitig erzwungen:
 // 1. Nur Superadmin; der Upload wird schon vor dem Einlesen des Bodys abgewiesen.
 // 2. Step-up mit aktuellem Passwort UND eingerichteter Zwei-Faktor-Authentifizierung (TOTP).
-// 3. Sicherungs-Passphrase (mind. 16 Zeichen, nicht trivial): die Datei ist mit AES-256-GCM
-//    verschluesselt, der Schluessel entsteht per scrypt und wird nirgends gespeichert.
+// 3. Sicherungs-Passphrase: die Datei ist mit AES-256-GCM verschluesselt, der Schluessel entsteht per scrypt
+//    aus einer Passphrase, die der Server zufaellig erzeugt, genau einmal anzeigt und nirgends speichert.
+//    Auf der Platte liegt nur diese verschluesselte Datei, und nur bis Download oder Einspielen vorbei sind.
 // 4. SHA-256-Hash der Datei: beim Erstellen angezeigt, beim Einspielen exakt wieder anzugeben.
 // 5. Andere Installation oder andere Version: nur mit ausdruecklicher Bestaetigung der angezeigten
 //    Unterschiede; eine Sicherung aus einer NEUEREN Version wird abgelehnt (domain/backupRestore.ts).
@@ -13,7 +14,12 @@
 // 8. Danach werden alle Sitzungen, gemerkten MFA-Geraete und offenen Auftraege verworfen.
 // 9. Jede Aktion (auch abgelehnte Versuche) landet im globalen Audit-Log.
 import { randomUUID } from 'node:crypto';
-import { Readable } from 'node:stream';
+import { createReadStream, createWriteStream } from 'node:fs';
+import { chmod, mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { Transform, type Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 import { sql, type Kysely } from 'kysely';
 import { z } from 'zod';
 import type { FastifyInstance } from 'fastify';
@@ -22,7 +28,7 @@ import { routeError } from './routeError.js';
 import { requireStepUp } from './stepUp.js';
 import {
   BACKUP_MAX_BYTES, BACKUP_PASSPHRASE_MIN, BackupError, type BackupHeader, type BackupKey, type BackupMetaLine, type BackupTableMeta,
-  backupPassphraseProblem, createBackupWriter, decodeValue, encodeValue, hashMatches, openBackup, readBackupHeader, sha256Hex
+  createBackupWriter, decodeValue, encodeValue, fileSha256, generateBackupPassphrase, hashMatches, openBackup, readBackupHeader
 } from '../../domain/backup.js';
 import { createRowRekeyer, keyringFromBackup, type LiveTable, planRestore } from '../../domain/backupRestore.js';
 import { DEK_WRAP_FORMAT, dekWrapAad, unwrapDekRow } from '../../crypto/dekService.js';
@@ -54,7 +60,6 @@ const INSERT_BATCH_ROWS = 200;
 const INSERT_BATCH_BYTES = 2 * 1024 * 1024;
 
 const passphraseSchema = z.string().min(BACKUP_PASSPHRASE_MIN).max(1024);
-const createSchema = z.object({ passphrase: passphraseSchema }).passthrough();
 const restoreSchema = z.object({
   passphrase: passphraseSchema,
   sha256: z.string().trim().min(64).max(200),
@@ -130,17 +135,39 @@ interface DekRowLike { purpose: string; key_version: number; wrapped_dek: Buffer
 
 export function registerBackupRoutes(app: FastifyInstance, deps: BackupRouteDeps): void {
   let busy = false;
-  let staged: { uid: string; file: Buffer; expiresAt: number } | null = null;
-  // Eine nicht eingespielte Datei bleibt nicht im Arbeitsspeicher liegen.
-  const stage = (uid: string, file: Buffer) => {
-    const entry = { uid, file, expiresAt: Date.now() + STAGE_TTL_MS };
+  // Arbeitsverzeichnis im Datenverzeichnis der App, nicht in /tmp (dort begrenzt und im Arbeitsspeicher).
+  // Reste eines abgebrochenen Laufs verschwinden beim Start.
+  let workDir: Promise<string> | null = null;
+  const prepareDir = async () => {
+    if (!deps.env.DATA_DIR) return mkdtemp(join(tmpdir(), 'ticket-backup-'));
+    const dir = join(deps.env.DATA_DIR, 'backup-tmp');
+    await rm(dir, { recursive: true, force: true });
+    await mkdir(dir, { recursive: true });
+    await chmod(dir, 0o700);
+    return dir;
+  };
+  const newFile = async () => join(await (workDir ??= prepareDir()), `${randomUUID()}.tsbackup`);
+  const removeFile = (path: string) => rm(path, { force: true }).catch(err => app.log.error({ err }, 'Sicherungsdatei konnte nicht geloescht werden'));
+  if (deps.env.DATA_DIR) app.addHook('onReady', async () => { await (workDir ??= prepareDir()); });
+  app.addHook('onClose', async () => { if (workDir) await rm(await workDir, { recursive: true, force: true }); });
+
+  interface StagedFile { uid: string; path: string; expiresAt: number }
+  let staged: StagedFile | null = null;
+  let restoring: StagedFile | null = null;
+  // Eine nicht eingespielte Datei bleibt nicht liegen. Waehrend des Einspielens wird sie noch gelesen.
+  const unstage = async (entry: StagedFile): Promise<void> => {
+    if (restoring === entry) return;
+    if (staged === entry) staged = null;
+    await removeFile(entry.path);
+  };
+  const stage = async (uid: string, path: string) => {
+    const previous = staged;
+    const entry = { uid, path, expiresAt: Date.now() + STAGE_TTL_MS };
     staged = entry;
-    setTimeout(() => { if (staged === entry) staged = null; }, STAGE_TTL_MS).unref();
+    if (previous) await unstage(previous);
+    setTimeout(() => void unstage(entry), STAGE_TTL_MS).unref();
   };
-  const stagedFor = (uid: string) => {
-    if (staged && staged.expiresAt < Date.now()) staged = null;
-    return staged && staged.uid === uid ? staged : null;
-  };
+  const stagedFor = (uid: string) => (staged && staged.expiresAt >= Date.now() && staged.uid === uid ? staged : null);
   const exclusive = async <T>(work: () => Promise<T>): Promise<T> => {
     if (busy) throw { statusCode: 409, message: 'backup_busy' };
     busy = true;
@@ -156,49 +183,54 @@ export function registerBackupRoutes(app: FastifyInstance, deps: BackupRouteDeps
     }
   };
 
-  // Sicherung erstellen: verschluesselte Datei als Download, Hash im Kopf X-Backup-Sha256.
+  // Sicherung erstellen: verschluesselte Datei als Download. Hash und Passphrase stehen im Kopf der Antwort
+  // (X-Backup-Sha256, X-Backup-Passphrase) und werden nur dieses eine Mal angezeigt.
   app.post('/api/v2/system/backup', { config: { rateLimit: { max: 5, timeWindow: '1 hour', keyGenerator: req => req.ticketSession?.uid ?? req.ip } } }, async (req, reply) => {
     try {
       const session = requireSuperadmin(req);
       await requireStepUp(app, deps, req, session.uid, { requireTotp: true });
-      const parsed = createSchema.safeParse(req.body);
-      if (!parsed.success) return reply.code(400).send({ error: 'passphrase_too_short' });
-      const weak = backupPassphraseProblem(parsed.data.passphrase);
-      if (weak) return reply.code(400).send({ error: weak });
+      const passphrase = generateBackupPassphrase();
+      const path = await newFile();
       const result = await exclusive(async () => {
-        const writer = await createBackupWriter(parsed.data.passphrase, {
+        const writer = await createBackupWriter(path, passphrase, {
           installationId: deps.env.INSTALLATION_ID, schemaFingerprint: await appliedSchemaFingerprint(app.db), appRelease: APP_RELEASE
         });
         let rowCount = 0;
-        const tables = await loadTableSchemas(app.db);
-        await app.db.transaction().setIsolationLevel('repeatable read').execute(async trx => {
-          // Schluessel und Daten aus demselben Stand der Datenbank.
-          const keyRows = await trx.selectFrom(KEY_TABLE)
-            .select(['purpose', 'key_version', 'wrapped_dek', 'active', 'kek_version', 'wrap_format']).execute() as DekRowLike[];
-          const keys: BackupKey[] = [];
-          for (const row of keyRows) {
-            const raw = await unwrapDekRow(deps.keyProvider, row.purpose, row);
-            keys.push({ purpose: row.purpose, version: Number(row.key_version), active: !!Number(row.active), dek: raw.toString('base64') });
-          }
-          const meta: BackupMetaLine = {
-            kind: 'meta', tables: tables.map(({ name, columns }) => ({ name, columns })), keys,
-            createdBy: session.username, webauthnOrigin: deps.env.WEBAUTHN_ORIGIN ?? null
-          };
-          await writer.write(meta);
-          for (const table of tables) {
-            const pageSize = 500;
-            for (let offset = 0; ; offset += pageSize) {
-              let query = (trx as Kysely<any>).selectFrom(table.name).select(table.columns.map(column => sql.ref(column).as(column)));
-              // Ohne Primaerschluessel in einem Rutsch, sonst stabil sortiert seitenweise.
-              if (table.primaryKey.length) query = table.primaryKey.reduce((q, column) => q.orderBy(sql.ref(column)), query).limit(pageSize).offset(offset);
-              const rows = await query.execute() as Record<string, unknown>[];
-              for (const row of rows) await writer.write({ t: table.name, r: table.columns.map(column => encodeValue(row[column])) });
-              rowCount += rows.length;
-              if (!table.primaryKey.length || rows.length < pageSize) break;
+        try {
+          const tables = await loadTableSchemas(app.db);
+          await app.db.transaction().setIsolationLevel('repeatable read').execute(async trx => {
+            // Schluessel und Daten aus demselben Stand der Datenbank.
+            const keyRows = await trx.selectFrom(KEY_TABLE)
+              .select(['purpose', 'key_version', 'wrapped_dek', 'active', 'kek_version', 'wrap_format']).execute() as DekRowLike[];
+            const keys: BackupKey[] = [];
+            for (const row of keyRows) {
+              const raw = await unwrapDekRow(deps.keyProvider, row.purpose, row);
+              keys.push({ purpose: row.purpose, version: Number(row.key_version), active: !!Number(row.active), dek: raw.toString('base64') });
             }
-          }
-        });
-        return { file: await writer.finish(), rowCount, tableCount: tables.length };
+            const meta: BackupMetaLine = {
+              kind: 'meta', tables: tables.map(({ name, columns }) => ({ name, columns })), keys,
+              createdBy: session.username, webauthnOrigin: deps.env.WEBAUTHN_ORIGIN ?? null
+            };
+            await writer.write(meta);
+            for (const table of tables) {
+              const pageSize = 500;
+              for (let offset = 0; ; offset += pageSize) {
+                let query = (trx as Kysely<any>).selectFrom(table.name).select(table.columns.map(column => sql.ref(column).as(column)));
+                // Ohne Primaerschluessel in einem Rutsch, sonst stabil sortiert seitenweise.
+                if (table.primaryKey.length) query = table.primaryKey.reduce((q, column) => q.orderBy(sql.ref(column)), query).limit(pageSize).offset(offset);
+                const rows = await query.execute() as Record<string, unknown>[];
+                for (const row of rows) await writer.write({ t: table.name, r: table.columns.map(column => encodeValue(row[column])) });
+                rowCount += rows.length;
+                if (!table.primaryKey.length || rows.length < pageSize) break;
+              }
+            }
+          });
+          return { file: await writer.finish(), rowCount, tableCount: tables.length };
+        } catch (error) {
+          await writer.abort();
+          await removeFile(path);
+          throw error;
+        }
       });
       const hash = result.file.sha256;
       await audit(app, session, 'system.backup_created', { sha256: hash, size: result.file.size, tables: result.tableCount, rows: result.rowCount, release: APP_RELEASE });
@@ -208,18 +240,35 @@ export function registerBackupRoutes(app: FastifyInstance, deps: BackupRouteDeps
         .header('content-disposition', `attachment; filename="ticketsystem-sicherung-${stamp}.tsbackup"`)
         .header('cache-control', 'no-store')
         .header('x-backup-sha256', hash)
+        .header('x-backup-passphrase', passphrase)
         .header('content-length', result.file.size)
-        .send(Readable.from(result.file.chunks));
+        // Fertig heruntergeladen oder abgebrochen: die Datei wird nicht mehr gebraucht.
+        .send(createReadStream(path).on('close', () => void removeFile(path)));
     } catch (error) {
-      if (error instanceof BackupError) return reply.code(error.code === 'backup_too_large' ? 413 : 400).send({ error: error.code });
+      if (error instanceof BackupError) return reply.code(error.code === 'backup_too_large' ? 413 : error.code === 'backup_storage_full' ? 507 : 400).send({ error: error.code });
       return routeError(app, reply, error);
     }
   });
 
-  // Einspielen, Schritt 1: Datei hochladen (wird nur kurz im Speicher vorgehalten, nichts geaendert).
+  // Einspielen, Schritt 1: Datei hochladen (liegt hoechstens 15 Minuten bereit, nichts geaendert).
   // Die Antwort nennt Version und Herkunft aus dem Kopf, damit die Oberflaeche vor dem Einspielen warnt.
   app.register(async scoped => {
-    scoped.addContentTypeParser('application/octet-stream', { parseAs: 'buffer', bodyLimit: BACKUP_MAX_BYTES }, (_req, body, done) => done(null, body));
+    // Direkt auf die Platte; die Berechtigung prueft onRequest, bevor das erste Byte gelesen wird.
+    scoped.addContentTypeParser('application/octet-stream', async (_req: unknown, body: Readable) => {
+      const path = await newFile();
+      let size = 0;
+      const limit = new Transform({ transform(chunk: Buffer, _encoding, done) {
+        size += chunk.length;
+        done(size > BACKUP_MAX_BYTES ? Object.assign(new Error('backup_too_large'), { statusCode: 413 }) : null, chunk);
+      } });
+      try {
+        await pipeline(body, limit, createWriteStream(path, { flags: 'wx', mode: 0o600 }));
+      } catch (error) {
+        await removeFile(path);
+        throw (error as NodeJS.ErrnoException).code === 'ENOSPC' ? Object.assign(new Error('backup_storage_full'), { statusCode: 507 }) : error;
+      }
+      return { path, size };
+    });
     scoped.put('/api/v2/system/backup/upload', {
       bodyLimit: BACKUP_MAX_BYTES,
       onRequest: async (req, reply) => {
@@ -227,16 +276,18 @@ export function registerBackupRoutes(app: FastifyInstance, deps: BackupRouteDeps
       },
       config: { rateLimit: { max: 10, timeWindow: '1 hour', keyGenerator: req => req.ticketSession?.uid ?? req.ip } }
     }, async (req, reply) => {
+      const file = req.body as { path?: unknown; size?: number } | undefined;
+      if (typeof file?.path !== 'string') return reply.code(400).send({ error: 'backup_invalid_file' });
+      const { path } = file;
       try {
         const session = requireSuperadmin(req);
-        const file = req.body;
-        if (!Buffer.isBuffer(file) || !file.length) return reply.code(400).send({ error: 'backup_invalid_file' });
-        const { header } = readBackupHeader(file);
-        if (staged && staged.uid !== session.uid && staged.expiresAt > Date.now()) return reply.code(409).send({ error: 'backup_busy' });
-        stage(session.uid, file);
+        const { header, size } = await readBackupHeader(path);
+        if (restoring || (staged && staged.uid !== session.uid && staged.expiresAt > Date.now())) throw { statusCode: 409, message: 'backup_busy' };
+        await stage(session.uid, path);
         // Bewusst KEIN Hash in der Antwort: er muss aus der Erstellung bekannt sein.
-        return reply.send({ size: file.length, ...backupPreview(header, deps.env.INSTALLATION_ID) });
+        return reply.send({ size, ...backupPreview(header, deps.env.INSTALLATION_ID) });
       } catch (error) {
+        await removeFile(path);
         if (error instanceof BackupError) return reply.code(400).send({ error: error.code });
         return routeError(app, reply, error);
       }
@@ -246,7 +297,8 @@ export function registerBackupRoutes(app: FastifyInstance, deps: BackupRouteDeps
   app.delete('/api/v2/system/backup/upload', async (req, reply) => {
     try {
       const session = requireSuperadmin(req);
-      if (stagedFor(session.uid)) staged = null;
+      const entry = stagedFor(session.uid);
+      if (entry) await unstage(entry);
       return reply.send({ success: true });
     } catch (error) {
       return routeError(app, reply, error);
@@ -256,6 +308,8 @@ export function registerBackupRoutes(app: FastifyInstance, deps: BackupRouteDeps
   // Einspielen, Schritt 2: alle Pruefungen, dann vollstaendiger Austausch in einer Transaktion.
   app.post('/api/v2/system/backup/restore', { config: { rateLimit: { max: 5, timeWindow: '1 hour', keyGenerator: req => req.ticketSession?.uid ?? req.ip } } }, async (req, reply) => {
     let session: { uid: string; username: string } | null = null;
+    let active: StagedFile | null = null;
+    let finished = false;
     const reject = async (code: string, status = 400) => {
       if (session) await audit(app, session, 'system.backup_restore_rejected', { reason: code });
       return reply.code(status).send({ error: code });
@@ -271,15 +325,18 @@ export function registerBackupRoutes(app: FastifyInstance, deps: BackupRouteDeps
       }
       const upload = stagedFor(session.uid);
       if (!upload) return reject('backup_upload_missing', 409);
-      if (!hashMatches(upload.file, parsed.data.sha256)) return reject('backup_hash_mismatch');
-      const { header } = readBackupHeader(upload.file);
+      if (restoring) return reject('backup_busy', 409);
+      restoring = active = upload;
+      const sha256 = await fileSha256(upload.path);
+      if (!hashMatches(sha256, parsed.data.sha256)) return reject('backup_hash_mismatch');
+      const { header } = await readBackupHeader(upload.path);
       const preview = backupPreview(header, deps.env.INSTALLATION_ID);
       if (preview.blocker) return reject(preview.blocker);
       if (preview.differences && parsed.data.accept_differences !== true) return reject('backup_differences_unconfirmed');
       const targetId = deps.env.INSTALLATION_ID;
 
       const stats = await exclusive(async () => {
-        const backup = await openBackup(upload.file, parsed.data.passphrase);
+        const backup = await openBackup(upload.path, parsed.data.passphrase);
         const current = new Map((await loadTableSchemas(app.db)).map(table => [table.name, table]));
         // Durchlauf 1: nur pruefen. Schluessel, Tabellen/Spalten (planRestore) und jede Zeile muessen
         // vollstaendig und dekodierbar sein.
@@ -391,10 +448,10 @@ export function registerBackupRoutes(app: FastifyInstance, deps: BackupRouteDeps
           }
         };
       });
-      staged = null;
+      finished = true;
       void alignDerivedData(app.db);
       await audit(app, session, 'system.backup_restored', {
-        sha256: sha256Hex(upload.file), backupCreatedAt: header.createdAt, backupRelease: preview.backupRelease,
+        sha256, backupCreatedAt: header.createdAt, backupRelease: preview.backupRelease,
         sourceInstallation: preview.sameInstallation ? null : header.installationId, rows: stats.rows, tables: stats.tables,
         reencrypted: stats.warnings.reencrypted, reencryptFailed: stats.warnings.reencryptFailed,
         skippedColumns: stats.warnings.skippedColumns.length, skippedTables: stats.warnings.skippedTables.length
@@ -407,6 +464,12 @@ export function registerBackupRoutes(app: FastifyInstance, deps: BackupRouteDeps
         await audit(app, session, 'system.backup_restore_rejected', { reason: message });
       }
       return routeError(app, reply, error);
+    } finally {
+      // Auch nach einem Fehler freigeben; die Datei bleibt fuer einen weiteren Versuch, bis ihre Frist ablaeuft.
+      if (active) {
+        restoring = null;
+        if (finished || active.expiresAt < Date.now()) await unstage(active);
+      }
     }
   });
 }

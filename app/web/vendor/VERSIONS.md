@@ -6,8 +6,8 @@ diese Tabelle mitpflegen (Security-Audit vom 10.10.2026, Befund B8).
 
 | Datei | Version | Quelle | SHA-256 |
 |---|---|---|---|
-| `lucide.min.js` | 1.53.0 | npm `lucide` (UMD-Build) | `b7e205738fa535ceda36f106852f29248e03b462d44656e74974622502caaa1d` |
-| `dompurify.min.js` | 3.4.17 | npm `dompurify` (UMD-Build) | `cd37898f9782adf54820c413191b5691803f0f137c799d6edcfd38523b4c2c31` |
+| `lucide.min.js` | 1.91.0 | npm `lucide` (UMD-Build) | `ffca8d032db95cd6411ba71524cc72193008d39bfc6bd4f870a1faeb60241e89` |
+| `dompurify.min.js` | 3.5.1 | npm `dompurify` (UMD-Build) | `e2b2eb392a362df483ef5e198d55357c566c9e201091e05d84bd60547edd2f35` |
 
 ## Integrität prüfen
 

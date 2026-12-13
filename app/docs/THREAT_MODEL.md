@@ -35,7 +35,7 @@ Arbeitsspeicher der App lesen und damit entschlüsselte Daten sehen.
 | 3 | Nur Superadmins vergeben Rollen und Zusatzrechte; Admins mit „Benutzerverwaltung“ verwalten nur Konten der Rolle „Benutzer“ (`users.ts`, `grantsPrivileges`); Step-up (Passwort + zweiter Faktor) vor Update, Rollback, Sicherung, Wiederherstellung, Änderung der Erreichbarkeit und der Löschregeln; Zahlen je Person in Auswertungen nur nach Freigabe durch einen Superadmin |
 | 4 | Widerrufbare, serverseitige Sitzungen mit Leerlauf- und Gesamtablauf, Zwei-Faktor-Pflicht für Admin-Konten (Standard neuer Installationen), Step-up für folgenreiche Aktionen; geänderte Löschregeln greifen erst nach 24 Stunden, Protokolle haben Mindestfristen |
 | 5 | Feldverschlüsselung (AES-256-GCM, siehe [Kryptografie](CRYPTOGRAPHY.md)), Dateiverschlüsselung von MariaDB (Tabellen, Logs, temporäre Dateien), asymmetrisch verschlüsselte Datensicherungen ohne Schlüsselmaterial, KEK nur im Wiederherstellungs-Kit |
-| 6 | Auf Digest gepinnte Images, auf Commit-SHA gepinnte Actions, Installationsmanifest mit Hash, signierte Release-Tags mit unabhängig veröffentlichtem Fingerabdruck (geprüft wird der Hauptschlüssel der Signatur, Schlüsseldatei mit genau einem Schlüssel), Online-Update in der Voreinstellung nur nach Freigabe durch root je Update (genau ein Commit, einmalig, höchstens 24 h), bei dauerhaft aktivierten Updates nach Bestätigung durch einen Superadmin mit Passwort und zweitem Faktor, immer mit SHA-256-Prüfung aller Dateien gegen das Manifest, bei hinterlegtem Schlüssel zusätzlich signierte Commits oder Tags, Build-Kontext als Positivliste (`.dockerignore`), Laufzeit-Image ohne Dev-Abhängigkeiten, `npm audit` und OSV-Scan in der CI |
+| 6 | Signaturprüfung jeder neuen Version gegen den hinterlegten Schlüssel des Herausgebers; dauerhaft aktivierte Updates gibt es nur damit. Auf Digest gepinnte Images, auf Commit-SHA gepinnte Actions, Installationsmanifest mit Hash, signierte Release-Tags mit unabhängig veröffentlichtem Fingerabdruck (geprüft wird der Hauptschlüssel der Signatur, Schlüsseldatei mit genau einem Schlüssel), Online-Update in der Voreinstellung nur nach Freigabe durch root je Update (genau ein Commit, einmalig, höchstens 24 h), bei dauerhaft aktivierten Updates nach Bestätigung durch einen Superadmin mit Passwort und zweitem Faktor, immer mit SHA-256-Prüfung aller Dateien gegen das Manifest, Build-Kontext als Positivliste (`.dockerignore`), Laufzeit-Image ohne Dev-Abhängigkeiten, `npm audit`, OSV-Scan und Scan des fertigen Images in der CI |
 
 ## 4. Annahmen
 
@@ -44,8 +44,8 @@ Arbeitsspeicher der App lesen und damit entschlüsselte Daten sehen.
 - Genau eine App-Instanz läuft (In-Prozess-Wartungsjobs, globales Grob-Rate-Limit im Speicher).
 - Betreiber bewahren Wiederherstellungs-Kit und Passphrase getrennt und außerhalb des Servers auf.
 - Sicherungen aus der Oberfläche sind in jede Installation einspielbar: Wer Sicherungsdatei UND
-  Sicherungs-Passphrase hat, kann alle Daten lesen. Die Passphrase muss stark sein (geprüft beim
-  Erstellen) und wird getrennt von der Datei aufbewahrt.
+  Sicherungs-Passphrase hat, kann alle Daten lesen. Die Passphrase erzeugt der Server zufällig; sie wird
+  getrennt von der Datei aufbewahrt.
 
 ## 5. Bekannte Grenzen
 
@@ -53,26 +53,30 @@ Arbeitsspeicher der App lesen und damit entschlüsselte Daten sehen.
   Neustart neu. Alle engen, sicherheitsrelevanten Limits liegen in der Datenbank.
 - Sind Online-Updates dauerhaft aktiviert, entfällt die Freigabe durch root. Wer ein Superadmin-Konto samt
   zweitem Faktor übernimmt, kann dann ein Update auf einen neueren Stand von `origin/main` auslösen, aber
-  keinen anderen Code angeben. Wer das nicht möchte, lässt Updates deaktiviert oder hinterlegt zusätzlich
-  einen GPG-Schlüssel.
-- Online-Updates ohne hinterlegten GPG-Schlüssel stützen die Echtheit auf die Freigabe bzw.
-  Bestätigung (Version und Commit werden vorher angezeigt) sowie auf GitHub und HTTPS; die Manifestprüfung erkennt
+  keinen anderen Code angeben; auch dieser Stand muss vom Herausgeber signiert sein. Wer das nicht möchte,
+  lässt Updates deaktiviert.
+- Liegt einer Version kein Signaturschlüssel bei, stützt sich die Echtheit eines Updates auf die Freigabe durch
+  root (Version und Commit werden vorher angezeigt) sowie auf GitHub und HTTPS; die Manifestprüfung erkennt
   Übertragungsfehler und am Manifest vorbei geänderte Dateien, nicht ein übernommenes GitHub-Konto.
-  Mit hinterlegtem Schlüssel ist die Signatur zusätzlich Pflicht. Die Installation über Release-Tags
-  setzt signierte Releases voraus (`app/scripts/create-release.sh`).
+  Die Oberfläche weist darauf hin. Mit Schlüssel ist die Signatur Pflicht (`app/scripts/create-release.sh`).
+- Der Schlüssel des Herausgebers kommt bei einer Installation über den README-Befehl aus demselben Repository
+  wie der Code. Davor, dass schon die erste Installation verfälscht ist, schützt nur der Vergleich des
+  Fingerabdrucks mit einer unabhängigen Stelle.
 - Ein Host-Dienst (systemd), der Updater, nimmt Aufträge der App über ein Austauschverzeichnis an.
   Er prüft jeden Wert erneut und akzeptiert keine Pfade, Befehle oder freien Text. Ob Updates aktiviert
   sind, steht in `/etc/ticket-system-updater/policy` (nur root schreibt). Die App darf diese Einstellung
   nur einmal während der Ersteinrichtung treffen und danach nur noch verschärfen.
 - Webserver, Anwendung, Office-Vorschau und Virenscanner teilen sich einen Container. Getrennt sind sie
-  durch eigene Benutzer, einzeln zugeordnete Sockets und eine Umgebung ohne Geheimnisse, nicht durch eigene
-  Netze: Eine Schwachstelle in LibreOffice oder ClamAV könnte daher Verbindungen nach außen und zur
-  Datenbank-Adresse aufbauen, hat aber weder Zugangsdaten noch Schlüssel. Dafür gibt es nur zwei Container
-  zu betreiben und zu aktualisieren.
+  durch eigene Benutzer, einzeln zugeordnete Sockets und eine Umgebung ohne Geheimnisse. Die Office-Vorschau
+  hat zusätzlich kein Netzwerk und darf nur in ihr Arbeitsverzeichnis schreiben (Seccomp, Landlock); eine
+  Lücke im Linux-Kernel könnte diese Grenze überwinden. ClamAV braucht Internet für seine Signaturen: Eine
+  Schwachstelle dort könnte Verbindungen aufbauen, hätte aber weder Zugangsdaten noch Schlüssel.
+- Landlock braucht einen Kernel ab 5.13 (Debian 12, Ubuntu 22.04 oder neuer). Fehlt es, bleiben Netzsperre,
+  eigener Benutzer und schreibgeschütztes Dateisystem; das Protokoll von `app` nennt das beim Start.
 - Das Startprogramm im Container läuft als root mit genau vier Rechten (Verzeichnisse zuweisen, Benutzer
   wechseln, Dienste beenden). Es nimmt nur feste Befehle der App entgegen.
 - Wer die App vollständig übernimmt, kann Adresse, Zertifikat und Virenscanner ändern, aber keinen Code als
-  root auf dem Server ausführen.
+  root auf dem Server ausführen und mit dem Stammzertifikat keine Zertifikate für fremde Webseiten ausstellen.
 - Mehrmandantenfähigkeit mit strikter Trennung ist nicht vorgesehen.
 
 ## 6. Prüfungen
@@ -82,5 +86,7 @@ MariaDB-Integration (UTC und Europe/Berlin), Nachweis der Dateiverschlüsselung,
 
 ## 7. Abhängigkeiten
 
-`npm audit --audit-level=high` und der OSV-Scan müssen ohne Befund durchlaufen. Dependabot prüft
-npm, Docker-Images und GitHub Actions regelmäßig.
+`npm audit --audit-level=high` und der OSV-Scan müssen ohne Befund durchlaufen. Das fertige App-Image wird bei
+jeder Änderung und wöchentlich gescannt (`app/tests/image-scan.sh`): Behebbare Lücken ab „hoch“ lassen die CI
+fehlschlagen; Befunde in Caddy und MariaDB werden gemeldet, weil nur deren Hersteller sie beheben können.
+Dependabot prüft npm, Docker-Images und GitHub Actions regelmäßig.

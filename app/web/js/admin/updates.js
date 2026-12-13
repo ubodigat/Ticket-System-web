@@ -223,7 +223,9 @@ Object.assign(AdminBoard, {
         // jedes Update einzeln auf dem Server frei (genau ein Commit, ein Lauf, hoechstens 24 Stunden).
         const always = status.policy === 'always';
         const armedCommit = status.armed ? status.armedCommit : null;
-        const canRun = !!armedCommit && armedCommit !== status.localCommit && !job?.running;
+        // Mit hinterlegtem Schluessel spielt der Server nur signierte Versionen ein -- das vorher sagen, nicht erst im Fehler.
+        const unsigned = updateAvailable && status.signatureRequired && !status.remoteSigned;
+        const canRun = !!armedCommit && !(unsigned && armedCommit === status.remoteCommit) && armedCommit !== status.localCommit && !job?.running;
         const policyButton = (id, label, icon) => `<button class="btn-secondary btn-sm" id="${id}" type="button">${Icon(icon, 15)}${Utils.esc(Lang.t(label))}</button>`;
         const approval = always
             ? `<div class="callout callout-success upd-approval">${Icon('shield-check', 18)}<div>
@@ -231,8 +233,8 @@ Object.assign(AdminBoard, {
                     <div class="upd-actions">${policyButton('sys-update-restrict', 'updRestrict', 'lock')}</div></div></div>`
             : status.policy === 'setup'
             ? `<div class="callout callout-info upd-approval">${Icon('shield', 18)}<div>
-                    <strong>${Utils.esc(Lang.t('updChooseTitle'))}</strong><p>${Utils.esc(Lang.t('updChooseText'))}</p>
-                    <div class="upd-actions">${policyButton('sys-update-allow', 'updAllow', 'check')}${policyButton('sys-update-restrict', 'updRestrict', 'lock')}</div></div></div>`
+                    <strong>${Utils.esc(Lang.t('updChooseTitle'))}</strong><p>${Utils.esc(Lang.t(status.signatureRequired ? 'updChooseText' : 'updNoSigningKey'))}</p>
+                    <div class="upd-actions">${status.signatureRequired ? policyButton('sys-update-allow', 'updAllow', 'check') : ''}${policyButton('sys-update-restrict', 'updRestrict', 'lock')}</div></div></div>`
             : armedCommit
             ? `<div class="callout callout-success upd-approval">${Icon('shield-check', 18)}<div>
                     <strong>${Utils.esc(Lang.t('updApprovedTitle'))}</strong>
@@ -243,10 +245,11 @@ Object.assign(AdminBoard, {
                 ? `<div class="callout callout-info upd-approval">${Icon('lock', 18)}<div>
                     <strong>${Utils.esc(Lang.t('updLockedTitle'))}</strong><p>${Utils.esc(Lang.t('updLockedText'))}</p>
                     ${approveCommand}<p class="hint">${Utils.esc(Lang.t('updApprovalOnceHint'))}</p>
-                    <p>${Utils.esc(Lang.t('updAlwaysCommandText'))}</p>${alwaysCommand}</div></div>`
+                    ${status.signatureRequired ? `<p>${Utils.esc(Lang.t('updAlwaysCommandText'))}</p>${alwaysCommand}` : `<p class="hint">${Utils.esc(Lang.t('updNoSigningKey'))}</p>`}</div></div>`
                 : '';
         const checks = `<p class="hint upd-checks">${Icon('shield', 14)} ${Utils.esc(Lang.t(status.signatureRequired ? 'updChecksWithSignature' : 'updChecksHashes'))}</p>`;
-        area.innerHTML = `${kitWarning}${hero}${approval}${updateAvailable || armedCommit ? checks : ''}${AdminBoard.renderBackupState(status)}${jobBox}`;
+        const unsignedNote = unsigned ? `<div class="callout callout-warning">${Icon('shield-alert', 18)}<div><strong>${Utils.esc(Lang.t('updUnsignedTitle'))}</strong><p>${Utils.esc(Lang.t('updUnsignedText'))}</p></div></div>` : '';
+        area.innerHTML = `${kitWarning}${hero}${unsignedNote}${approval}${updateAvailable || armedCommit ? checks : ''}${AdminBoard.renderBackupState(status)}${jobBox}`;
 
         if (runBtn) {
             runBtn.hidden = !canRun;
@@ -258,7 +261,7 @@ Object.assign(AdminBoard, {
             const result = await Store.setUpdatePolicy(policy, stepUp);
             UI.toast(result.httpStatus === 200 ? Lang.t(policy === 'always' ? 'updAlwaysTitle' : 'updRestrictedToast')
                 : result.error === 'wrong_password' ? Lang.t('wrongPassword') : result.error === 'invalid_totp_code' ? Lang.t('invalidMfaCode')
-                : Lang.t('updPolicyFailed'));
+                : Lang.t(result.error === 'signing_key_missing' ? 'updNoSigningKey' : 'updPolicyFailed'));
             await AdminBoard.renderUpdateStatus();
         };
         if (q('#sys-update-allow')) q('#sys-update-allow').onclick = choosePolicy('always');

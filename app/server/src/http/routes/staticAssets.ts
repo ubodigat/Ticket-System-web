@@ -16,7 +16,7 @@ import { extname, join } from 'node:path';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 
 const CONTENT_TYPES: Record<string, string> = {
-  '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png',
+  '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.webp': 'image/webp',
   '.js': 'application/javascript; charset=utf-8', '.mjs': 'application/javascript; charset=utf-8',
   '.bcmap': 'application/octet-stream', '.pfb': 'application/octet-stream', '.ttf': 'application/octet-stream'
 };
@@ -49,7 +49,7 @@ export function loadWebAssets(root = webRoot()): Map<string, Asset> {
   };
   addDirectory(root, '/', ['.html', '.js'], false);
   addDirectory(join(root, 'js'), '/js/', ['.js', '.css']);
-  addDirectory(join(root, 'picture'), '/picture/', ['.png']);
+  addDirectory(join(root, 'picture'), '/picture/', ['.png', '.webp']);
   // Feste Versionen im Repository statt CDN (siehe web/vendor/VERSIONS.md).
   addDirectory(join(root, 'vendor'), '/vendor/', ['.js'], false);
 

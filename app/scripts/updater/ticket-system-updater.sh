@@ -9,14 +9,17 @@
 #                     changes.log, backup.env
 #   $BRIDGE/work      (nur root): Anfragen werden vor dem Lesen hierher verschoben (kein Symlink-/TOCTOU-Trick)
 # Die Anfragen koennen nichts Beliebiges ausloesen. Was sie duerfen, steht in $POLICY_FILE (nur root):
-#   always    Updates sind dauerhaft erlaubt; eingespielt wird immer nur ein Commit von origin/<branch>
+#   always    Updates sind dauerhaft erlaubt; eingespielt wird immer nur ein Commit von origin/<branch>, den
+#             der hinterlegte Schluessel des Herausgebers signiert hat. Ohne Schluessel gilt approve.
 #   approve   jede Aenderung braucht eine FREIGABE von root (app/scripts/online-updates.sh enable) fuer genau
 #             einen Commit, genau einen Lauf und hoechstens 24 Stunden, auch wenn der Lauf scheitert
 #   setup     frisch installiert: die Ersteinrichtung im Browser entscheidet EINMAL (allow oder restrict)
 # Verschaerfen (restrict) geht jederzeit, lockern nur bei der Ersteinrichtung oder durch root.
 # Vor jedem Lauf werden alle Dateien des Ziel-Commits gegen install-manifest.sha256
 # (SHA-256) geprueft. Ist ein GPG-Schluessel hinterlegt, muss der Commit oder ein darauf zeigender
-# Release-Tag zusaetzlich damit signiert sein.
+# Release-Tag zusaetzlich damit signiert sein. Ohne Signatur geht es nur mit einer Einzelfreigabe durch
+# root, und dieser Dienst selbst wird dann nicht ersetzt (Security-Audit R-32): Pruefsummen allein beweisen
+# nur, dass nichts beschaedigt ist -- nicht, wer die Version veroeffentlicht hat.
 #
 # Ablauf eines Updates (ein Klick in der Oberflaeche):
 #   check     Vorabpruefung: Pruefsummen, ggf. Signatur, keine lokalen Aenderungen, genug Speicherplatz
@@ -73,11 +76,14 @@ read_arm() {
   fi
 }
 
-# Fehlt die Datei oder steht etwas Unbekanntes darin, gilt die strengere Einstellung.
+# Fehlt die Datei oder steht etwas Unbekanntes darin, gilt die strengere Einstellung. Dasselbe gilt fuer
+# "always" ohne Signaturschluessel.
 read_policy() {
   local value=""
   if [[ -f "$POLICY_FILE" && ! -L "$POLICY_FILE" ]]; then value="$(head -n 1 "$POLICY_FILE")"; fi
-  if [[ "$value" == always || "$value" == setup ]]; then printf '%s' "$value"; else printf approve; fi
+  if [[ "$value" == always ]] && has_signing_keys; then printf always
+  elif [[ "$value" == setup ]]; then printf setup
+  else printf approve; fi
 }
 write_policy() {
   local tmp
@@ -119,15 +125,18 @@ with_keyring() {
 }
 has_signing_keys() { with_keyring sh -c 'gpg --batch --list-keys --with-colons 2>/dev/null | grep -q "^pub:"'; }
 # Ist ein Schluessel hinterlegt, ist eine Signatur Pflicht: auf dem Commit selbst ODER auf einem
-# Release-Tag, der genau darauf zeigt. Ohne Schluessel entscheidet die Freigabe durch root.
+# Release-Tag, der genau darauf zeigt. Ohne Schluessel zaehlt nur die Einzelfreigabe durch root fuer genau
+# diesen Commit; SIGNATURE_VERIFIED bleibt dann 0.
+SIGNATURE_VERIFIED=0
 verify_signature() { # commit
   local commit="$1" tag
-  if ! has_signing_keys; then log_line "Keine Signaturpruefung (kein GPG-Schluessel hinterlegt) -- Grundlage ist die Erlaubnis durch root bzw. die Ersteinrichtung."; return 0; fi
-  if with_keyring git -C "$REPO_DIR" -c safe.directory="$REPO_DIR" verify-commit "$commit" >>"$JOB_LOG" 2>&1; then log_line "Signatur OK."; return 0; fi
+  SIGNATURE_VERIFIED=0
+  if ! has_signing_keys; then log_line "NICHT SIGNIERT GEPRUEFT: Kein Schluessel des Herausgebers hinterlegt -- Grundlage ist allein die Einzelfreigabe durch root fuer diesen Commit."; return 0; fi
+  if with_keyring git -C "$REPO_DIR" -c safe.directory="$REPO_DIR" verify-commit "$commit" >>"$JOB_LOG" 2>&1; then log_line "Signatur OK."; SIGNATURE_VERIFIED=1; return 0; fi
   while read -r tag; do
     [[ "$tag" =~ ^(v|release-)[0-9A-Za-z._-]+$ ]] || continue
     if with_keyring git -C "$REPO_DIR" -c safe.directory="$REPO_DIR" verify-tag "$tag" >>"$JOB_LOG" 2>&1; then
-      log_line "Signierter Release-Tag: $tag"; return 0
+      log_line "Signierter Release-Tag: $tag"; SIGNATURE_VERIFIED=1; return 0
     fi
   done < <(git_repo tag --points-at "$commit")
   log_line "Keine gueltige Signatur eines hinterlegten Schluessels."
@@ -137,12 +146,14 @@ verify_target() { verify_manifest "$1" && verify_signature "$1"; }
 backup_ready() { [[ -f "$REPO_DIR/app/config/secrets/backup-recipient.asc" ]]; }
 
 do_status() {
-  local nonce="$1" error="" local_commit remote_commit behind rollback signed=0 armed=0 armed_until=""
+  local nonce="$1" error="" local_commit remote_commit behind rollback signed=0 armed=0 armed_until="" remote_signed=0
   has_signing_keys && signed=1
   if read_arm; then armed=1; armed_until="$(date -u -d "@$ARM_EXPIRES" +%Y-%m-%dT%H:%M:%SZ)"; fi
   if ! timeout 20 git -C "$REPO_DIR" -c safe.directory="$REPO_DIR" fetch --quiet --tags origin "$UPDATE_BRANCH" 2>/dev/null; then error="${error:-github_unreachable}"; fi
   local_commit="$(git_repo rev-parse HEAD 2>/dev/null || true)"
   remote_commit="$(git_repo rev-parse "origin/$UPDATE_BRANCH" 2>/dev/null || true)"
+  # Nur ein Hinweis fuer die Oberflaeche; verbindlich geprueft wird beim Einspielen.
+  if [[ "$signed" == 1 && "$remote_commit" =~ ^[0-9a-f]{40}$ ]] && JOB_LOG=/dev/null verify_signature "$remote_commit"; then remote_signed=1; fi
   behind="$(git_repo rev-list --count "HEAD..origin/$UPDATE_BRANCH" 2>/dev/null || echo 0)"
   rollback="$(head -c 40 "$HISTORY_FILE" 2>/dev/null || true)"
   [[ "$rollback" =~ ^[0-9a-f]{40}$ ]] || rollback=""
@@ -152,7 +163,7 @@ do_status() {
   git_repo log --no-merges --max-count=30 --date=short --pretty='%ad %h %s' "HEAD..origin/$UPDATE_BRANCH" 2>/dev/null \
     | while IFS= read -r line; do clean "$line"; printf '\n'; done >"$tmp" || true
   chmod 0644 "$tmp"; mv -f "$tmp" "$STATE_DIR/changes.log"
-  write_state status.env "nonce=$nonce" "policy=$(read_policy)" "armed=$armed" "armedCommit=$ARM_COMMIT" "armedUntil=$armed_until" "signingKeys=$signed" \
+  write_state status.env "nonce=$nonce" "policy=$(read_policy)" "armed=$armed" "armedCommit=$ARM_COMMIT" "armedUntil=$armed_until" "signingKeys=$signed" "remoteSigned=$remote_signed" \
     "backupReady=$(backup_ready && echo 1 || echo 0)" "freeMb=$(df -Pm "$REPO_DIR" | awk 'NR==2 {print $4}')" \
     "recoveryKits=$(find "$REPO_DIR/app" -maxdepth 1 -type f -name 'recovery-kit-*' 2>/dev/null | wc -l | tr -d ' ')" \
     "branch=$UPDATE_BRANCH" "localCommit=$local_commit" "remoteCommit=$remote_commit" \
@@ -263,8 +274,14 @@ run_update() {
     auto_rollback "$previous" "$JOB_STEP"
     return 1
   fi
-  if grep -q '^app/scripts/updater/' <<<"$changed" && ! refresh_updater; then
-    needs_installer=1; log_line "Der Update-Dienst konnte nicht erneuert werden."
+  # Der Update-Dienst laeuft als root und entscheidet, was eingespielt wird: er ersetzt sich nur durch eine
+  # signierte Version. Sonst uebernimmt ihn root selbst mit dem Installer.
+  if grep -q '^app/scripts/updater/' <<<"$changed"; then
+    if [[ "$SIGNATURE_VERIFIED" != 1 ]]; then
+      needs_installer=1; log_line "Der Update-Dienst bleibt unveraendert, weil diese Version nicht signiert geprueft wurde."
+    elif ! refresh_updater; then
+      needs_installer=1; log_line "Der Update-Dienst konnte nicht erneuert werden."
+    fi
   fi
   if grep -q '^install/install\.sh$' <<<"$changed"; then needs_installer=1; fi
   if [[ "$needs_installer" == 1 ]]; then
@@ -340,8 +357,9 @@ dispatch() {
     policy="$(read_policy)"
     case "$action" in
       allow)
-        if [[ "$policy" == setup ]]; then write_policy always; policy=always; fi
-        if [[ "$policy" != always ]]; then policy=policy_locked; fi
+        if [[ "$policy" == setup ]]; then
+          if has_signing_keys; then write_policy always; policy=always; else policy=signing_key_missing; fi
+        elif [[ "$policy" != always ]]; then policy=policy_locked; fi
         write_state accepted.env "nonce=$nonce" "result=$policy"; continue ;;
       restrict)
         write_policy approve; rm -f -- "$ARM_FILE"

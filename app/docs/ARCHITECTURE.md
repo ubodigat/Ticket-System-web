@@ -12,7 +12,7 @@ Browser ─HTTPS──▶│ Caddy ─Socket─▶ App (Fastify, Node 26) ──
 Es gibt genau zwei Container. Im Container `app` startet `supervisor/main.ts` die vier Dienste unter je
 einem eigenen Benutzer; Einzelheiten unter [Container-Härtung](OPERATIONS.md#container-härtung). Adresse und
 Zertifikat prüft die App und übergibt sie Caddy zur Laufzeit (`domain/serverConfig.ts`,
-`domain/serverRuntime.ts`).
+`domain/serverRuntime.ts`). Selbst signierte Zertifikate stellt die App aus (`domain/localCertificates.ts`).
 
 ## Bausteine
 
@@ -24,7 +24,7 @@ Zertifikat prüft die App und übergibt sie Caddy zur Laufzeit (`domain/serverCo
 | Kryptografie | `app/server/src/crypto/` | Feldverschlüsselung, DEKs, KEK, Rotation, abgeleitete Schlüssel |
 | Datenbank | `app/server/src/db/` | Schema (`schema.ts`), Abgleich (`schemaSync.ts`), Kysely-Typen |
 | Wartung | `app/server/src/jobs/` | In-Prozess-Timer: Abwesenheiten, Archiv, Wiederholungen, Löschfristen, Neuverschlüsselung |
-| Startprogramm | `app/server/src/supervisor/` | Dienste im Container starten, überwachen, Office-Umwandlung |
+| Startprogramm | `app/server/src/supervisor/` | Dienste im Container starten, überwachen und abschotten, Office-Umwandlung |
 | Betrieb | `install/`, `app/docker/`, `app/scripts/` | Installer, Compose-Stack, Sicherung, Updater |
 
 ## Aufbau von Oberfläche und API

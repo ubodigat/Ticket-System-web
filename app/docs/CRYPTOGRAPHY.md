@@ -61,12 +61,13 @@ verschlüsselt; der private Schlüssel liegt nur im Wiederherstellungs-Kit. Sie 
 noch `.env`.
 
 Sicherungen aus der Oberfläche (`domain/backup.ts`, Format 2) sind mit AES-256-GCM verschlüsselt;
-der Schlüssel entsteht per scrypt (N = 2^17, r = 8, p = 1) aus der Sicherungs-Passphrase. Der
+der Schlüssel entsteht per scrypt (N = 2^18, r = 8, p = 1) aus der Sicherungs-Passphrase. Der
 unverschlüsselte Kopf ist als AAD authentifiziert. Damit die Sicherung in jede Installation passt,
 enthält der verschlüsselte Inhalt die Datenschlüssel (DEKs) ohne KEK-Umhüllung; beim Einspielen
 werden sie mit der KEK der Zielinstallation umhüllt und die an die Installation gebundenen Felder
 (AAD mit Installationskennung) umgeschlüsselt (`domain/backupRestore.ts`). Die Passphrase ist damit
-der einzige Schutz der Datei: mindestens 16 Zeichen, nicht trivial. Format 1 (bis 2026.11.29)
+der einzige Schutz der Datei. Deshalb erzeugt sie der Server zufällig und zeigt sie einmal an; eine selbst
+gewählte gibt es nicht. Format 1 (bis 2026.11.29)
 enthielt die DEKs KEK-umhüllt und ist nur in derselben Installation einspielbar.
 
 2FA-Wiederherstellungscodes (128 Bit Zufall) werden ab 2026.11.30 als SHA-256 ohne geheimen
@@ -78,3 +79,12 @@ mit `COOKIE_SECRET` verknüpfte Codes werden weiterhin angenommen.
 Nur HTTPS über Caddy (HSTS ohne `preload`, kein Port 80, keine Weiterleitung von HTTP, ACME nur
 per TLS-ALPN-01); hinter Reverse Proxy oder Tunnel ebenfalls HTTPS bis Caddy. Zwischen Caddy und App
 liegt ein Unix-Socket im selben Container, auf den nur diese beiden Dienste Zugriff haben. TLS zwischen App und MariaDB mit Zertifikatsprüfung.
+
+Die Zertifikate für „Selbst signiert“ stellt die App selbst aus (`domain/localCertificates.ts`, ECDSA P-256):
+
+- Das Stammzertifikat gilt laut kritischer Name Constraints nur für die Adressen dieses Ticketsystems. Sein
+  Schlüssel unterschreibt einmal die Ausstellerstelle und wird nie gespeichert.
+- Die Ausstellerstelle ist ebenso beschränkt. Ihr Schlüssel liegt nur für die App lesbar im Datenvolume.
+- Das Serverzertifikat gilt 397 Tage und wird rechtzeitig ersetzt.
+- Eine nicht abgedeckte Adresse führt zu einem neuen Stammzertifikat; nachträglich erweitern lässt es sich
+  absichtlich nicht.

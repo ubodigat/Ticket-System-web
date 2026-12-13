@@ -1,9 +1,10 @@
 # Image des Ticketsystems: Anwendung, HTTPS (Caddy), Office-Vorschau (LibreOffice) und Virenscanner
-# (ClamAV). Basis ist fuer alle Stufen dieselbe, auf einen Digest festgelegte Node-Version -- dieselbe
+# (ClamAV). Basis ist Debian 13: nur dort bekommt LibreOffice noch Sicherheitskorrekturen (Security-Audit
+# R-33). Sie ist fuer alle Stufen dieselbe, auf einen Digest festgelegte Node-Version -- dieselbe
 # Hauptversion testet die CI (.github/workflows/ci.yml, Security-Audit R-22).
 # Build-Kontext ist das Verzeichnis app/; .dockerignore laesst nur die hier kopierten Dateien zu
 # (Security-Audit R-31: keine Schluessel, Sicherungen oder .env-Dateien im Build-Kontext).
-FROM node:26-bookworm-slim@sha256:5df79989ed685e09f0a98019db4cebfb22fb9df1a53c0161664a011f7ff6b0f1 AS build
+FROM node:26-trixie-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818 AS build
 WORKDIR /build
 COPY package.json package-lock.json ./
 COPY server/package.json server/package.json
@@ -15,7 +16,7 @@ RUN npm run build
 
 # Nur Laufzeit-Abhaengigkeiten (Security-Audit R-31): typescript, tsx, vitest und @types gehoeren
 # nicht ins Produktiv-Image.
-FROM node:26-bookworm-slim@sha256:5df79989ed685e09f0a98019db4cebfb22fb9df1a53c0161664a011f7ff6b0f1 AS deps
+FROM node:26-trixie-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818 AS deps
 WORKDIR /build
 COPY package.json package-lock.json ./
 COPY server/package.json server/package.json
@@ -24,21 +25,25 @@ RUN npm ci --omit=dev && rm -rf node_modules/@types && npm cache clean --force
 
 # "cp" statt COPY --from direkt: die Datei im Original traegt eine Dateiberechtigung zum Binden von
 # Port 443. Sie wird hier nicht gebraucht (Port 8443) und wuerde ohne Sonderrechte den Start verhindern.
-FROM caddy:2-alpine@sha256:d8542f48d34a9cf4e4c11a478865229840e87e4c96ea3f439101f31a5d35f75f AS caddy
+FROM caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0 AS caddy
 RUN cp /usr/bin/caddy /caddy
 
-FROM node:26-bookworm-slim@sha256:5df79989ed685e09f0a98019db4cebfb22fb9df1a53c0161664a011f7ff6b0f1 AS runtime
+FROM node:26-trixie-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818 AS runtime
 # Aendert sich monatlich (install.sh, Online-Update), damit Sicherheitsupdates der Debian-Pakete ins
 # Image kommen, ohne sie bei jedem Build neu zu laden.
 ARG PACKAGES_MONTH=
 # openssl: S/MIME-Signatur ausgehender Mails (domain/smime.ts). LibreOffice ohne grafische Oberflaeche
-# und ohne Java; die Schriften sind massgleich mit den ueblichen Office-Schriften.
+# und ohne Java; die Schriften sind massgleich mit den ueblichen Office-Schriften. util-linux bringt
+# setpriv, prlimit und choom fuer das Einsperren der Vorschau mit (supervisor/sandbox.ts).
 RUN echo "Paketstand: ${PACKAGES_MONTH:-unbekannt}" && apt-get update && apt-get upgrade -y \
     && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-      ca-certificates openssl clamav-daemon clamav-freshclam \
+      ca-certificates openssl util-linux clamav-daemon clamav-freshclam \
       libreoffice-writer-nogui libreoffice-calc-nogui libreoffice-impress-nogui \
       fonts-liberation fonts-crosextra-carlito fonts-crosextra-caladea fonts-dejavu-core \
     && rm -rf /var/lib/apt/lists/*
+# Paketverwaltung von Node wird zur Laufzeit nicht gebraucht: weniger Programme, weniger Angriffsflaeche.
+RUN rm -rf /usr/local/lib/node_modules /opt/yarn-* /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack \
+      /usr/local/bin/yarn /usr/local/bin/yarnpkg
 # Je Dienst ein eigener Benutzer ohne Anmeldung (Nummern: server/src/supervisor/services.ts).
 RUN set -eu; for entry in app:10001 web:10002 office:10003 scanner:10004; do \
       groupadd --gid "${entry#*:}" "ticket-${entry%:*}"; \
@@ -52,7 +57,7 @@ COPY --from=deps /build/node_modules ./node_modules
 COPY web ./public
 COPY docker/clamav ./clamav
 # Programm und Oberflaeche gehoeren root: kein Dienst kann sie veraendern.
-RUN mkdir -p /data /run/secrets /run/ticket && chmod -R a+rX /app
+RUN mkdir -p /data /run/secrets /run/ticket /run/office-work && chmod -R a+rX /app
 # Fuer Systemeinstellungen > Info & Updates (Commit + Build-Zeitpunkt der laufenden Version).
 ARG APP_COMMIT=unknown
 ARG APP_BUILT_AT=unknown
