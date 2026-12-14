@@ -31,7 +31,7 @@ export interface UpdateRouteDeps {
 // ein Audit-Eintrag je Aktion.
 
 type Job = 'run' | 'repair' | 'rollback';
-type Action = Job | 'status' | 'allow' | 'restrict';
+type Action = Job | 'status' | 'allow' | 'restrict' | 'backup-target';
 export type UpdatePolicy = 'always' | 'approve';
 interface UpdateStatus { enabled: boolean; error?: string; remoteCommit?: string | null; [key: string]: unknown }
 const POLL_MS = 250;
@@ -50,13 +50,14 @@ export function createUpdateBridge(dir: string | undefined) {
     if (!dir) return null;
     try { return parseEnvFile(await readFile(join(dir, 'state', file), 'utf8')); } catch { return null; }
   };
-  const request = async (action: Action, commit?: string) => {
+  // lines: nur fuer "backup-target" (routes/backupTarget.ts), vorher auf Zeilenumbrueche geprueft.
+  const request = async (action: Action, commit?: string, lines: string[] = []) => {
     if (!dir) throw { statusCode: 503, message: 'update_service_not_configured' };
     const nonce = randomBytes(16).toString('hex');
     const name = `${Date.now()}-${nonce}`;
     const tmp = join(dir, 'requests', `.${name}.tmp`);
     try {
-      await writeFile(tmp, `${action} ${nonce} ${commit ?? '-'}\n`, { mode: 0o600, flag: 'wx' });
+      await writeFile(tmp, `${action} ${nonce} ${commit ?? '-'}\n${lines.map(line => `${line}\n`).join('')}`, { mode: 0o600, flag: 'wx' });
       await rename(tmp, join(dir, 'requests', `${name}.req`));
     } catch {
       throw { statusCode: 503, message: 'update_service_unreachable' };
@@ -114,7 +115,7 @@ function parseChanges(lines: string[]) {
 export function backupStateFrom(state: Record<string, string> | null) {
   if (!state) return null;
   const date = (value: string | undefined) => (value && /^\d{4}-\d{2}-\d{2}T[\d:]+Z$/.test(value) ? value : null);
-  const offsite = ['restic', 's3'].includes(state.offsite ?? '') ? state.offsite! : 'none';
+  const offsite = ['smb', 'external', 'restic', 's3'].includes(state.offsite ?? '') ? state.offsite! : 'none';
   return { lastBackupAt: date(state.lastBackupAt), offsite, lastOffsiteAt: date(state.lastOffsiteAt), error: state.error || null };
 }
 

@@ -62,6 +62,8 @@ const envSchema = z.object({
   TRUSTED_PROXY_CIDR: z.preprocess(value => value === '' ? undefined : value, z.string().min(1).optional()),
   // Im Container spricht nur der eingebaute Webserver die App an, ueber diesen Unix-Socket (kein TCP-Port).
   LISTEN_SOCKET: path(),
+  // Befehle vom Server an die laufende App (domain/serverControl.ts), nur fuer den App-Benutzer erreichbar.
+  CONTROL_SOCKET: path(),
   // Vom Startprogramm (supervisor/services.ts) gesetzt: Verwaltungs-Socket und Zertifikatsablage des
   // Webservers, Verzeichnis der Servereinstellungen, Office-Vorschau und Virenscanner. Fehlen sie (lokale
   // Entwicklung), sind die jeweiligen Funktionen aus.

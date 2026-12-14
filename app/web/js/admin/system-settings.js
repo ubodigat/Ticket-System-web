@@ -24,6 +24,7 @@ async function bindSystemSettings(modal, { isSuper, allowedTabs, can }) {
     modal.querySelector('#sys-save-head').onclick = () => q('#sys-save')?.click();
     modal.querySelector('#sys-update').addEventListener('click', AdminBoard.handleCopyClick);
     modal.querySelector('#sys-backup-create').onclick = () => AdminBoard.openBackupCreate();
+    modal.querySelector('#sys-backup-external').onclick = () => AdminBoard.openBackupTarget();
     modal.querySelector('#sys-backup-restore').onclick = () => AdminBoard.openBackupRestore();
     const company = modal.querySelector('#sys-company');
     const headings = [...company.querySelectorAll('.settings-section-title')];
@@ -295,6 +296,7 @@ Object.assign(AdminBoard, {
         try { error = JSON.parse(raw || '{}'); } catch { error = {}; }
         if (error.error === 'ticket_number_too_long') return Lang.format('ticketNumberTooLong', { example: error.example || '', max: error.max || 32 });
         if (error.error === 'padding_too_low') return Lang.format('ticketPaddingTooLow', { min: error.minRequired || '' });
+        if (error.error === 'passkey_policy_requires_configured_https_domain') return Lang.t('passkeyPolicyNeedsAddress');
         if (error.error === 'invalid_company_logo') return Lang.t('companyLogoInvalid');
         const fields = error.details?.fieldErrors || {};
         const ticketField = ['ticketNumberFormat', 'ticketNumberCategoryFormats', 'ticketNumberCategoryCodes'].find(key => fields[key]);

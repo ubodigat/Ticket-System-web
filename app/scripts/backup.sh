@@ -21,10 +21,13 @@
 # Datensicherungen enthalten weder KEK noch .env. Fuer eine Wiederherstellung braucht man die
 # Datensicherung UND das Wiederherstellungs-Kit samt Passphrase (restore.sh).
 #
-# Externe Kopie (dringend empfohlen, sonst warnt die Oberflaeche):
+# Externe Kopie (dringend empfohlen, sonst warnt die Oberflaeche): NAS/Windows-Freigabe oder eigenes
+# Backup-Programm, einzurichten unter Systemeinstellungen > Info & Updates oder mit backup-target.sh. Sonst:
 #   BACKUP_RESTIC_REPOSITORY + BACKUP_RESTIC_PASSWORD_FILE   restic, z.B. rest-server --append-only
 #   BACKUP_S3_URI (s3://bucket/pfad)                          aws CLI; Bucket mit Object Lock
 # Beides in app/config/.env eintragen.
+#
+# Rueckgabewert 3: lokal gesichert, aber die externe Kopie ist fehlgeschlagen. Updates laufen dann weiter.
 set -euo pipefail
 umask 077
 
@@ -146,9 +149,16 @@ data_backup() {
 
   local offsite="none" offsite_at error=""
   offsite_at="$(previous_state lastOffsiteAt)"
-  local restic_repo s3_uri
+  local restic_repo s3_uri target
+  target="$(bash "$SCRIPT_DIR/backup-target.sh" type)"
   restic_repo="$(env_value BACKUP_RESTIC_REPOSITORY)"; s3_uri="$(env_value BACKUP_S3_URI)"
-  if [[ -n "$restic_repo" ]]; then
+  if [[ "$target" == smb ]]; then
+    offsite="smb"
+    if error="$(bash "$SCRIPT_DIR/backup-target.sh" push "$archive")"; then error=""; offsite_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    else error="${error:-copy_failed}"; fi
+  elif [[ "$target" == external ]]; then
+    offsite="external"
+  elif [[ -n "$restic_repo" ]]; then
     offsite="restic"
     if RESTIC_REPOSITORY="$restic_repo" RESTIC_PASSWORD_FILE="$(env_value BACKUP_RESTIC_PASSWORD_FILE)" \
       restic backup --quiet --tag ticket-system "$archive"; then offsite_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
@@ -161,11 +171,11 @@ data_backup() {
   write_state "lastBackupAt=$(date -u +%Y-%m-%dT%H:%M:%SZ)" "lastBackupFile=$(basename "$archive")" \
     "offsite=$offsite" "lastOffsiteAt=$offsite_at" "error=$error"
   if [[ "$offsite" == none ]]; then
-    echo "HINWEIS: Keine externe Kopie eingerichtet (BACKUP_RESTIC_REPOSITORY oder BACKUP_S3_URI)."
+    echo "HINWEIS: Keine externe Kopie eingerichtet (Systemeinstellungen > Info & Updates oder app/scripts/backup-target.sh)."
     echo "         Eine Sicherung nur auf diesem Server schützt nicht vor Ausfall oder Kompromittierung."
   elif [[ -n "$error" ]]; then
-    echo "WARNUNG: Externe Kopie fehlgeschlagen -- die lokale Sicherung ist vorhanden." >&2
-    return 1
+    echo "WARNUNG: Externe Kopie fehlgeschlagen ($error) -- die lokale Sicherung ist vorhanden." >&2
+    return 3
   fi
 }
 

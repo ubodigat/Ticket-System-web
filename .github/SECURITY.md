@@ -2,10 +2,8 @@
 
 ## Eine Schwachstelle melden
 
-Bitte melde Sicherheitslücken **nicht** über öffentliche Issues, sondern vertraulich:
-
-- über [GitHub Security Advisories](https://github.com/ubodigat/Ticket-System-web/security/advisories/new) („Report a vulnerability“) oder
-- per E-Mail an **kontakt@ubodigat.com** (Betreff „Security“).
+Bitte melde Sicherheitslücken **nicht** über öffentliche Issues, sondern vertraulich
+über [GitHub Security Advisories](https://github.com/ubodigat/Ticket-System-web/security/advisories/new) („Report a vulnerability“).
 
 Hilfreich sind: betroffene Version (Commit oder Release-Tag), Schritte zum Nachstellen, erwartete
 und tatsächliche Wirkung und, falls vorhanden, ein Vorschlag zur Behebung.

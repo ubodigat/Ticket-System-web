@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Env } from '../src/config/env.js';
+import { createLocalCa, issueLocalCertificate } from '../src/domain/localCertificates.js';
 import { createServerRuntime, type ServerRuntime } from '../src/domain/serverRuntime.js';
 import { registerServerRoutes } from '../src/http/routes/server.js';
 import { appendKekVersion, createFileKeyProvider, generateNewKekMaterial, retireKekVersions } from '../src/crypto/keyProvider.js';
@@ -18,7 +19,7 @@ vi.mock('argon2', () => ({ verify: async (_hash: string, password: string) => pa
 const cleanups: Array<() => unknown> = [];
 afterEach(async () => { memory.free = 8000; while (cleanups.length) await cleanups.pop()!(); });
 
-async function setup(options: { stored?: unknown; reject?: (caddyfile: string) => unknown; env?: Partial<Env> } = {}) {
+async function setup(options: { stored?: unknown; reject?: (caddyfile: string) => unknown; env?: Partial<Env>; serves?: (pem: string, name: string) => boolean } = {}) {
   const dir = await mkdtemp(join(tmpdir(), 'server-data-'));
   if (options.stored !== undefined) await writeFile(join(dir, 'server.json'), typeof options.stored === 'string' ? options.stored : JSON.stringify(options.stored));
   const env = { DATA_DIR: dir, LISTEN_SOCKET: '/run/app.sock', HTTPS_PORT: 443, SERVER_ADDRESSES: '192.0.2.10,bad', EDGE_SUBNET: '172.30.250.0/24', INSTALLATION_ID: 'test', ...options.env } as Env;
@@ -26,7 +27,7 @@ async function setup(options: { stored?: unknown; reject?: (caddyfile: string) =
   const sent: unknown[] = [];
   let listener: (message: unknown) => void = () => undefined;
   const runtime = createServerRuntime({
-    env, pollMs: 10, link: { send: message => sent.push(message), onMessage: fn => { listener = fn; } },
+    env, pollMs: 10, ...(options.serves ? { servesCertificate: async (pem: string, name: string) => options.serves!(pem, name) } : {}), link: { send: message => sent.push(message), onMessage: fn => { listener = fn; } },
     loadConfig: async text => { const error = options.reject?.(text); if (error) throw error; loaded.push(text); }
   });
   cleanups.push(async () => { runtime.stop(); await rm(dir, { recursive: true, force: true }); });
@@ -118,6 +119,31 @@ describe('Servereinstellungen: selbst signiertes Zertifikat (Security-Audit R-35
     const before = await Promise.all(files.map(name => file(f.dir, name)));
     await expect(f.runtime.setWeb({ config: { certificate: 'internal', address: 'broken.example.test' } })).rejects.toMatchObject(rejected);
     expect(await Promise.all(files.map(name => file(f.dir, name)))).toEqual(before);
+  });
+  // Der gemeldete Fall: erst selbst signiert unter diesem Namen, dann ein eigenes Zertifikat dafuer hochgeladen.
+  const own = () => { const cert = issueLocalCertificate(createLocalCa(['a.example.test']), ['a.example.test']); return { certificatePem: cert.certificate, privateKeyPem: cert.privateKey }; };
+  it('gibt einen Namen frei, sobald er ein anderes Zertifikat hat', async () => {
+    const served: string[] = [];
+    const f = await setup({ serves: (pem, name) => { served.push(name); return pem.includes('BEGIN'); } });
+    await f.runtime.start();
+    await f.runtime.setWeb({ config: { certificate: 'internal', address: 'a.example.test' } });
+    expect(await names(f.dir)).toContain('a.example.test');
+    const ca = (await f.runtime.ca())!.fingerprint;
+    await expect(f.runtime.setWeb({ config: { certificate: 'custom', address: 'a.example.test' }, ...own() })).resolves.toMatchObject({ newCa: false });
+    expect(await names(f.dir)).toBe('IP Address:192.0.2.10, DNS:localhost, IP Address:127.0.0.1');
+    expect((await f.runtime.ca())!.fingerprint).toBe(ca);
+    expect(served).toEqual(['a.example.test']);
+    expect((await f.runtime.status()).web.delivery).toMatchObject({ active: true });
+  });
+  it('nimmt ein Zertifikat zurueck, das der Webserver nicht ausliefert', async () => {
+    const f = await setup({ serves: () => false });
+    await f.runtime.start();
+    await f.runtime.setWeb({ config: { certificate: 'internal', address: 'a.example.test' } });
+    await expect(f.runtime.setWeb({ config: { certificate: 'custom', address: 'a.example.test' }, ...own() })).rejects.toMatchObject({ statusCode: 422, message: 'certificate_not_served' });
+    expect((await f.stored()).web.certificate).toBe('internal');
+    expect(await names(f.dir)).toContain('a.example.test');
+    expect(f.loaded.at(-1)).not.toMatch(/[\\/]cert\.pem/);
+    await expect(stat(join(f.dir, 'key.pem'))).rejects.toThrow();
   });
   it('ersetzt ein beschaedigtes oder fehlendes Zertifikat und laedt es sofort', async () => {
     const f = await setup();

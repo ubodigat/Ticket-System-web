@@ -197,8 +197,12 @@ export function buildCaddyfile(config: WebConfig, facts: ServerFacts, paths: Web
     '}',
     ''
   ];
-  if (ownSite) lines.push(`${config.address} {`, ...tls, '\timport app', '}', '');
+  // Reihenfolge wichtig: Caddy nummeriert Zertifikate in der Reihenfolge, in der sie hier stehen, und merkt sich
+  // die Nummer ueber ein Neuladen hinweg. Das selbst signierte steht in jeder Variante und deshalb immer zuerst.
+  // Sonst bekaeme ein neu hochgeladenes Zertifikat dessen bisherige Nummer, und fuer den eigenen Namen wuerde
+  // bis zum naechsten Neustart weiter das selbst signierte ausgeliefert.
   lines.push(`${addresses.join(', ')} {`, local, '\timport app', '}', '');
+  if (ownSite) lines.push(`${config.address} {`, ...tls, '\timport app', '}', '');
   // Alles andere: der Server kennt diesen Namen nicht. Nur reine IP-Adressen (z. B. nach einem
   // Adresswechsel des Servers) kommen noch durch, fremde Namen nie (Schutz vor DNS-Rebinding).
   lines.push(':' + paths.port + ' {', local, '\t@ip header_regexp Host ^[0-9.]+(:[0-9]+)?$', '\thandle @ip {', '\t\timport app', '\t}',

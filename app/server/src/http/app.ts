@@ -28,6 +28,7 @@ import { registerKnowledgeRoutes } from './routes/knowledge.js';
 import { registerRecurringRoutes } from './routes/recurring.js';
 import { registerMfaRoutes } from './routes/mfa.js';
 import { registerUpdateRoutes } from './routes/update.js';
+import { registerBackupTargetRoutes } from './routes/backupTarget.js';
 import { registerServerRoutes } from './routes/server.js';
 import { createServerRuntime, type ServerRuntime } from '../domain/serverRuntime.js';
 import { registerTodoRoutes } from './routes/todos.js';
@@ -145,13 +146,15 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   // Muss NACH app.register(cookie, ...) eingehaengt werden -- sonst existieren req.cookies/
   // req.unsignCookie (vom cookie-Plugin bereitgestellt) bei Ausfuehrung noch nicht und jede
   // einzelne Anfrage (auch /health) wirft sofort einen ungefangenen Fehler.
-  app.addHook('onRequest', async (req) => {
+  app.addHook('onRequest', async (req, reply) => {
     const raw = req.cookies?.['__Host-ticket_session'] || req.cookies?.ticket_session;
     if (!raw) { req.ticketSession = null; return; }
     const unsigned = req.unsignCookie(raw);
     if (!unsigned.valid || !unsigned.value) { req.ticketSession = null; return; }
+    let parsed: { sid?: unknown; uid?: unknown; iat?: unknown };
+    try { parsed = JSON.parse(Buffer.from(unsigned.value, 'base64url').toString('utf8')) as typeof parsed; }
+    catch { req.ticketSession = null; return; }
     try {
-      const parsed = JSON.parse(Buffer.from(unsigned.value, 'base64url').toString('utf8')) as { sid?: unknown; uid?: unknown; iat?: unknown };
       if (typeof parsed.sid !== 'string' || typeof parsed.uid !== 'string' || typeof parsed.iat !== 'number') {
         req.ticketSession = null;
         return;
@@ -196,8 +199,12 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
         return;
       }
       req.ticketSession = { uid: parsed.uid, username: row.username, role: row.role };
-    } catch {
+    } catch (err) {
+      // Datenbank nicht erreichbar (z.B. Neustart waehrend eines Updates): niemand gilt als angemeldet. Das ist
+      // aber keine abgelaufene Sitzung -- 503 statt 401, sonst meldet die Oberflaeche die Person faelschlich ab.
       req.ticketSession = null;
+      req.log.error({ err }, 'Sitzung konnte nicht geprueft werden');
+      if (req.url.startsWith('/api/')) return reply.code(503).header('retry-after', '5').send({ error: 'temporarily_unavailable' });
     }
   });
 
@@ -269,6 +276,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   registerWorkTimerRoutes(app, { env: deps.env, keyProvider: deps.keyProvider });
   registerMfaRoutes(app, { env: deps.env, keyProvider: deps.keyProvider });
   registerUpdateRoutes(app, { env: deps.env, keyProvider: deps.keyProvider });
+  registerBackupTargetRoutes(app, { env: deps.env, keyProvider: deps.keyProvider });
   registerServerRoutes(app, { env: deps.env, keyProvider: deps.keyProvider, server });
   registerSystemInfoRoutes(app, { env: deps.env, keyProvider: deps.keyProvider, server });
   registerBackupRoutes(app, { env: deps.env, keyProvider: deps.keyProvider });

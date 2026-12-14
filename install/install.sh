@@ -652,7 +652,10 @@ elif [[ ! -f "$BACKUP_RECIPIENT" ]]; then
   unset BACKUP_KIT_PASSPHRASE
 elif compose ps mariadb --format json 2>/dev/null | grep -q '"Health":"healthy"'; then
   log "Datensicherung vor der Aenderung"
-  run_root bash "$APP_DIR/scripts/backup.sh" || { echo "Datensicherung fehlgeschlagen -- nichts wurde geaendert." >&2; exit 1; }
+  backup_result=0
+  run_root bash "$APP_DIR/scripts/backup.sh" || backup_result=$?
+  # 3: lokal gesichert, nur die externe Kopie ist fehlgeschlagen.
+  [[ "$backup_result" == 0 || "$backup_result" == 3 ]] || { echo "Datensicherung fehlgeschlagen -- nichts wurde geaendert." >&2; exit 1; }
 fi
 
 log "Datenbank starten"

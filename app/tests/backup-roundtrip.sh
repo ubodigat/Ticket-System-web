@@ -9,7 +9,7 @@ work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT
 # "! cmd" bricht unter set -e nicht ab -- deshalb ausdruecklich pruefen.
 refute() { if "$@" >/dev/null 2>&1; then echo "Unerwartet erfolgreich: $*" >&2; exit 1; fi; }
 fake="$work/repo"; mkdir -p "$fake/app/docker" "$fake/app/scripts" "$fake/app/config/secrets" "$work/bin" "$work/state"
-cp "$root/app/scripts/backup.sh" "$root/app/scripts/restore.sh" "$fake/app/scripts/"
+cp "$root/app/scripts/backup.sh" "$root/app/scripts/backup-target.sh" "$root/app/scripts/restore.sh" "$fake/app/scripts/"
 printf 'DB_NAME=ticketsystem\nDB_USER=ticketapp\nDB_PASSWORD=Secret-DB-Password==\nCOOKIE_SECRET=cookie-secret-value-cookie-secret-value\n' > "$fake/app/config/.env"
 touch "$fake/app/docker/docker-compose.yml"
 printf '1:%s\n' "$(head -c 32 /dev/urandom | base64)" > "$fake/app/config/secrets/app.kek"
@@ -55,6 +55,18 @@ grep -q 'Keine externe Kopie' "$work/backup.log"
 BACKUP_KIT_PASSPHRASE='kit-passphrase-1234567890' bash "$fake/app/scripts/restore.sh" --verify "$kit" "$data" > "$work/verify.log"
 grep -q 'Restore-Test erfolgreich' "$work/verify.log"
 refute env BACKUP_KIT_PASSPHRASE='falsche-passphrase-123456' bash "$fake/app/scripts/restore.sh" --verify "$kit" "$data"
+
+# Eigenes Backup-Programm eingetragen: keine Warnung mehr. Freigabe nicht erreichbar: Die lokale Sicherung bleibt
+# gueltig, Rueckgabewert 3 (Updates laufen weiter), der Fehler steht im Status.
+target="$fake/app/config/secrets/backup-target.env"
+printf 'type=external\n' > "$target"
+bash "$fake/app/scripts/backup.sh" > "$work/external.log"
+grep -q '^offsite=external$' "$work/state/backup.env"; refute grep -q 'Keine externe Kopie' "$work/external.log"
+printf 'type=smb\nhost=nas\nshare=backup\nfolder=\nusername=u\npassword=\nkeep=30\n' > "$target"
+rc=0; bash "$fake/app/scripts/backup.sh" > /dev/null 2>"$work/smb.log" || rc=$?
+[[ "$rc" == 3 ]] || { echo "Rueckgabewert $rc statt 3" >&2; exit 1; }
+grep -q '^offsite=smb$' "$work/state/backup.env"; grep -q '^error=password_required$' "$work/state/backup.env"
+rm "$target"
 
 # 4. Das Kit enthaelt KEK, .env und den privaten Sicherungsschluessel.
 mkdir "$work/kit"

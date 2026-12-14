@@ -27,7 +27,7 @@ import {
   type ServerFacts, type WebConfig, type WebServerPaths
 } from './serverConfig.js';
 import { caCovers, certificateUsable, createLocalCa, issueLocalCertificate, parseLocalCa } from './localCertificates.js';
-import { storedCertificate, trustedCertificate, type CertificateInfo } from './webProbe.js';
+import { servesCertificate, storedCertificate, trustedCertificate, type CertificateInfo } from './webProbe.js';
 
 // Der Scanner haelt seine Signaturen im Arbeitsspeicher. Reicht er nicht, wuerde das Betriebssystem
 // beliebige Prozesse beenden -- dann waere das ganze Ticketsystem weg. Deshalb vorher pruefen.
@@ -50,6 +50,7 @@ export interface RuntimeOptions {
   // Nur fuer Tests.
   loadConfig?: (caddyfile: string) => Promise<void>;
   fetcher?: typeof fetch;
+  servesCertificate?: typeof servesCertificate;
   pollMs?: number;
 }
 
@@ -139,6 +140,27 @@ export function createServerRuntime(options: RuntimeOptions) {
   async function currentCertificate(): Promise<CertificateInfo | null> {
     if (!isAcme(state.web.certificate)) return storedCertificate(await readText(state.web.certificate === 'custom' ? paths.certFile : paths.localCertFile));
     return options.loadConfig || !state.web.address ? null : trustedCertificate(state.web.address, paths.port);
+  }
+  // Was beim Browser wirklich ankommt, nicht was gespeichert ist. Ueber eine IP-Adresse laesst sich das im
+  // Container nicht pruefen (null): Dort antwortet der Webserver je nach Netzwerkadresse verschieden.
+  const delivers = options.servesCertificate ?? (options.loadConfig ? null : servesCertificate);
+  async function delivery(config: WebConfig): Promise<{ active: boolean; trusted: boolean } | null> {
+    if (!delivers || config.certificate !== 'custom' || !config.address || !isHostName(config.address)) return null;
+    const pem = await readText(paths.certFile);
+    const [active, trusted] = await Promise.all([pem !== null && delivers(pem, config.address, paths.port), options.loadConfig ? null : trustedCertificate(config.address, paths.port)]);
+    return { active, trusted: trusted !== null };
+  }
+  // Nach dem Hochladen: Der Webserver uebernimmt neue Einstellungen fuer neue Verbindungen sofort; ein paar
+  // Versuche fangen eine kurze Verzoegerung ab. Kommt das Zertifikat nicht an, gilt die Aenderung als gescheitert.
+  async function requireDelivery(config: WebConfig): Promise<void> {
+    if (!delivers || config.certificate !== 'custom' || !config.address || !isHostName(config.address)) return;
+    const pem = await readText(paths.certFile) ?? '';
+    for (let attempt = 1; attempt <= 10; attempt++) {
+      if (await delivers(pem, config.address, paths.port)) return;
+      await new Promise(resolve => setTimeout(resolve, options.pollMs ?? 300));
+    }
+    log?.error({ address: config.address }, 'Das hochgeladene Zertifikat wird nicht ausgeliefert');
+    throw failure(422, 'certificate_not_served');
   }
   async function internalCa(): Promise<{ pem: string; fingerprint: string } | null> {
     const ca = managed ? await readCa() : null;
@@ -255,13 +277,13 @@ export function createServerRuntime(options: RuntimeOptions) {
     async status() {
       const ca = await internalCa();
       const address = state.web.address ?? null;
-      const [served, dns] = await Promise.all([managed ? currentCertificate() : null, managed && !options.loadConfig && address && isHostName(address)
+      const [served, delivered, dns] = await Promise.all([managed ? currentCertificate() : null, managed ? delivery(state.web) : null, managed && !options.loadConfig && address && isHostName(address)
         ? Promise.race([resolve4(address).catch(() => [] as string[]), new Promise<string[]>(resolve => setTimeout(() => resolve([]), 3000).unref())]) : null]);
       return {
         available: managed,
         web: { address, certificate: state.web.certificate, email: state.web.email ?? null, proxy: state.web.proxy ?? null,
           url: managed ? publicUrl(state.web, facts) : env.PUBLIC_BASE_URL ?? null, httpsPort: facts.httpsPort, serverAddresses: facts.addresses,
-          served, dns: dns?.slice(0, 8) ?? null, error: served && isAcme(state.web.certificate) ? null : webError,
+          served, delivery: delivered, dns: dns?.slice(0, 8) ?? null, error: served && isAcme(state.web.certificate) ? null : webError,
           // Nur ob eins gespeichert ist -- das Token selbst verlaesst den Server nie wieder.
           dnsToken: state.web.certificate === 'letsencrypt_dns' && await readText(sealedTokenFile) !== null,
           caFingerprint: ca?.fingerprint ?? null },
@@ -306,6 +328,7 @@ export function createServerRuntime(options: RuntimeOptions) {
         let newCa = false;
         try {
           ({ newCa } = await apply(config));
+          await requireDelivery(config);
           state = { ...state, web: config };
           await persist();
         } catch (error) {
@@ -320,6 +343,21 @@ export function createServerRuntime(options: RuntimeOptions) {
         exposeUrl();
         return { url: publicUrl(state.web, facts), newCa };
       } finally { busy = false; }
+    },
+
+    // Zertifikat vom Server selbst uebernehmen (domain/serverControl.ts), mit denselben Pruefungen und demselben
+    // Zurueckstellen wie beim Hochladen. Ohne Adresse ist es eine Erneuerung: Sie tauscht nur das Zertifikat aus,
+    // das gerade benutzt wird, und macht nie eine in der Oberflaeche getroffene Auswahl rueckgaengig.
+    async importCertificate(input: { address?: string | undefined; certificatePem: string; privateKeyPem: string }): Promise<{ url: string; newCa: boolean } | { skipped: 'not_in_use' | 'other_certificate' }> {
+      if (!managed) throw failure(503, 'server_settings_unavailable');
+      const renewal = input.address === undefined;
+      if (renewal && state.web.certificate !== 'custom') return { skipped: 'not_in_use' };
+      const config = webConfigSchema.safeParse({ certificate: 'custom', address: input.address ?? state.web.address, proxy: state.web.proxy });
+      if (!config.success) throw failure(400, 'invalid_address');
+      try { return await this.setWeb({ config: config.data, certificatePem: input.certificatePem || '-', privateKeyPem: input.privateKeyPem || '-' }); } catch (error) {
+        if (renewal && (error as { message?: string }).message === 'certificate_host_mismatch') return { skipped: 'other_certificate' };
+        throw error;
+      }
     },
 
     // Fuer die Ersteinrichtung: laesst sich der Virenscanner hier einschalten?

@@ -13,7 +13,8 @@ import { q, Icon, Utils } from './utils.js';
 import { Lang } from './lang.js';
 import { Store } from './store.js';
 import { UI } from './ui.js';
-import { CertificateGuide } from './certificate-guide.js';
+import { AdminBoard } from './admin-board.js';
+import { CertificateGuide, cleanAddress } from './certificate-guide.js';
 
 const ERROR_KEYS = {
     wrong_password: 'wrongPassword', invalid_totp_code: 'invalidMfaCode',
@@ -21,6 +22,7 @@ const ERROR_KEYS = {
     acme_needs_443: 'serverErrorAcmePort', server_settings_unavailable: 'serverUnavailable', antivirus_not_enough_memory: 'serverErrorMemory',
     certificate_invalid: 'serverErrorCertInvalid', certificate_expired: 'serverErrorCertExpired', certificate_host_mismatch: 'serverErrorCertHost',
     key_invalid: 'serverErrorKeyInvalid', key_encrypted: 'serverErrorKeyEncrypted', key_mismatch: 'serverErrorKeyMismatch',
+    certificate_not_served: 'serverErrorNotServed',
     dns_token_required: 'serverErrorDnsTokenRequired', dns_token_invalid: 'serverErrorDnsTokenInvalid', dns_token_rejected: 'serverErrorDnsTokenRejected',
     dns_token_no_access: 'serverErrorDnsTokenAccess', dns_zone_not_found: 'serverErrorDnsZone', dns_provider_unreachable: 'serverErrorDnsUnreachable'
 };
@@ -28,8 +30,6 @@ const FIELD_KEYS = {
     invalid_address: 'serverFieldAddress', domain_required: 'serverFieldDomainRequired', domain_not_public: 'serverFieldDomainNotPublic',
     address_required: 'serverFieldAddressRequired', email_required: 'serverFieldEmail', invalid_email: 'serverFieldEmail', invalid_proxy: 'serverFieldProxy'
 };
-// Alle Namen duerfen mit "https://" und Pfad hineinkopiert werden -- uebernommen wird nur der Name.
-export const cleanAddress = value => value.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '');
 
 let timer;
 // Nach einem Adresswechsel: das bisherige Stammzertifikat gilt fuer die neue Adresse nicht.
@@ -38,6 +38,7 @@ let confirmStepUp = async () => null;
 const t = (key, values) => Utils.esc(values ? Lang.format(key, values) : Lang.t(key));
 const active = () => q('#sys-domain.active');
 const schedule = ms => { clearTimeout(timer); timer = setTimeout(() => { if (active()) refresh(); }, ms); };
+const ipUrl = web => `https://${web.serverAddresses[0] || '–'}${web.httpsPort === 443 ? '' : `:${web.httpsPort}`}`;
 const isAcme = kind => kind === 'letsencrypt' || kind === 'letsencrypt_dns';
 const icons = () => { if (window.lucide) lucide.createIcons(); };
 
@@ -47,6 +48,18 @@ function renderStatus(web) {
     const trusted = served && web.certificate !== 'internal' && web.address;
     const waiting = isAcme(web.certificate) && !served;
     const notes = [];
+    // Eigenes Zertifikat: nicht nur anzeigen, was hochgeladen wurde, sondern was beim Browser ankommt.
+    const daysLeft = served ? (new Date(served.validTo) - Date.now()) / 86400000 : null;
+    const own = web.certificate === 'custom' && served;
+    const expired = own && daysLeft <= 0;
+    const delivery = waiting ? t('serverCertPending') : isAcme(web.certificate) ? t('serverDeliveryActive')
+        : !own ? '' : expired ? t('serverCertExpiredShort') : web.delivery ? t(web.delivery.active ? 'serverDeliveryActive' : 'serverDeliveryInactive') : '';
+    if (expired) notes.push(['danger', t('serverCertExpired', { address: ipUrl(web) })]);
+    else {
+        if (own && web.delivery && !web.delivery.active) notes.push(['danger', t('serverDeliveryInactiveText', { name: web.address })]);
+        if (own && web.delivery?.active && !web.delivery.trusted) notes.push(['warning', t('serverCertUntrusted')]);
+        if (own && daysLeft < 21) notes.push(['warning', t('serverCertExpires', { date: Utils.fmtDate(served.validTo) })]);
+    }
     if (web.error && isAcme(web.certificate) && web.error !== 'web_config_rejected') notes.push(['danger', `${t(web.certificate === 'letsencrypt' ? 'serverCertFailed' : 'serverCertFailedDns')}<br><code>${Utils.esc(web.error)}</code>`]);
     else if (web.error) notes.push(['danger', t('serverStartedWithDefaults')]);
     else if (waiting) notes.push(['info', t(web.certificate === 'letsencrypt' ? 'serverCertWaiting' : 'serverCertWaitingDns')]);
@@ -61,6 +74,8 @@ function renderStatus(web) {
     area.innerHTML = `<dl class="sys-info-list">
             <div class="sys-info-row"><dt>${t('serverReachable')}</dt><dd><a href="${Utils.esc(web.url)}" target="_blank" rel="noopener">${Utils.esc(web.url)}</a></dd></div>
             <div class="sys-info-row"><dt>${t('serverCertificate')}</dt><dd>${certificate}</dd></div>
+            ${delivery ? `<div class="sys-info-row"><dt>${t('serverDelivery')}</dt><dd>${delivery}</dd></div>` : ''}
+            <div class="sys-info-row"><dt>${t('serverRenewal')}</dt><dd>${own ? t('serverRenewalManual', { date: Utils.fmtDate(served.validTo) }) : t('serverRenewalAuto')}</dd></div>
         </dl>
         ${notes.map(([kind, html]) => `<div class="callout callout-${kind}">${html}</div>`).join('')}`;
     if (waiting) schedule(5000);
@@ -77,8 +92,8 @@ function renderForm(web) {
         <div class="field"><label for="srv-certificate">${t('serverCertificate')}</label>
             <select id="srv-certificate">${options.map(([value, key]) => `<option value="${value}"${web.certificate === value ? ' selected' : ''}>${t(key)}</option>`).join('')}</select>
             <p class="hint" id="srv-certificate-hint"></p></div>
-        <div data-for="custom letsencrypt_dns" class="srv-guides">
-            <button class="btn-secondary btn-sm" id="srv-guide-cloudflare" type="button" data-for="letsencrypt_dns">${Icon('book-open', 15)}${t('cloudflareGuideButton')}</button>
+        <div class="srv-guides">
+            <button class="btn-secondary btn-sm" id="srv-guide-cloudflare" type="button">${Icon('book-open', 15)}${t('cloudflareGuideButton')}</button>
             <button class="btn-secondary btn-sm" id="srv-guide-certbot" type="button">${Icon('book-open', 15)}${t('certbotGuideButton')}</button></div>
         <div data-for="letsencrypt_dns" class="field"><label for="srv-dns-token">${t('serverDnsToken')}</label>
             <input id="srv-dns-token" type="password" maxlength="300" autocomplete="off" spellcheck="false"${web.dnsToken ? ` placeholder="${t('serverDnsTokenStored')}"` : ''}>
@@ -103,8 +118,8 @@ function renderForm(web) {
     };
     q('#srv-certificate').onchange = update;
     q('#srv-behind-proxy').onchange = update;
-    q('#srv-guide-certbot').onclick = () => CertificateGuide.certbot(cleanAddress(q('#srv-address').value), serverAddress);
-    q('#srv-guide-cloudflare').onclick = () => CertificateGuide.cloudflare(cleanAddress(q('#srv-address').value), serverAddress);
+    q('#srv-guide-certbot').onclick = () => CertificateGuide.certbot(serverAddress, web.httpsPort);
+    q('#srv-guide-cloudflare').onclick = () => CertificateGuide.cloudflare(serverAddress, web.httpsPort);
     update();
 }
 
@@ -142,6 +157,8 @@ async function refresh(withForm = false) {
         area.innerHTML = `<div class="callout callout-${status.httpStatus === 200 ? 'warning' : 'danger'}">${t(status.httpStatus === 200 ? 'serverUnavailable' : 'sysInfoLoadFailed')}</div>`;
         return;
     }
+    // Fuer die Befehle in der Anleitung: das tatsaechliche Installationsverzeichnis.
+    AdminBoard.setHostDir(status.installDir);
     renderStatus(status.web);
     if (withForm) renderForm(status.web);
     renderCa(status.web);

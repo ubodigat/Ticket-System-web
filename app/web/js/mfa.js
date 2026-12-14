@@ -10,8 +10,43 @@ const ERRORS = {
     invalid_enroll_code: ['Der Bestätigungs- bzw. Einrichtungscode ist falsch oder abgelaufen.', 'The confirmation or enrollment code is wrong or has expired.'],
     enroll_mail_unavailable: ['Es ist kein E-Mail-Versand eingerichtet. Bitte lass dir von deiner Admin-Person einen Einrichtungscode geben.', 'Email delivery is not configured. Please ask your administrator for an enrollment code.'],
     enroll_code_recently_sent: ['Ein Code wurde gerade erst verschickt. Bitte prüfe dein Postfach.', 'A code was sent just now. Please check your inbox.'],
+    passkey_verification_failed: ['Der Passkey wurde nicht anerkannt. Bitte versuche es erneut.', 'The passkey was not accepted. Please try again.'],
     enrollment_verification_required: ['Bitte bestätige die Einrichtung zuerst mit einem Code.', 'Please confirm the setup with a code first.']
 };
+// Der Browser (oder ein Passwortmanager) meldet Passkey-Fehler auf Englisch und in Fachbegriffen.
+function passkeyError(error, register) {
+    const detail = String(error?.message || '');
+    const name = error?.cause?.name || error?.name;
+    if (/certificate|\bTLS\b/i.test(detail)) return text('Passkeys funktionieren erst, wenn der Browser dem Zertifikat dieser Seite vertraut. Solange er „Nicht sicher“ anzeigt, lehnt er sie ab.',
+        'Passkeys only work once the browser trusts this site’s certificate. It rejects them while it shows “Not secure”.');
+    if (name === 'SecurityError' || /rp\.?\s?id|relying party|invalid domain/i.test(detail)) return text('Passkeys sind unter dieser Adresse nicht möglich. Bitte öffne das Ticketsystem unter der eingestellten Adresse.',
+        'Passkeys are not possible at this address. Please open the ticket system at its configured address.');
+    if (name === 'InvalidStateError') return text('Für dieses Gerät ist bereits ein Passkey eingerichtet.', 'A passkey is already set up for this device.');
+    if (name === 'NotAllowedError' || name === 'AbortError') return register
+        ? text('Der Passkey wurde nicht eingerichtet: abgebrochen oder Zeit abgelaufen.', 'The passkey was not set up: cancelled or timed out.')
+        : text(`Keine Bestätigung mit Passkey: abgebrochen, Zeit abgelaufen oder für ${location.hostname} gibt es auf diesem Gerät keinen Passkey. Passkeys gelten nur für die Adresse, unter der sie eingerichtet wurden.`,
+            `Not verified with a passkey: cancelled, timed out, or this device has no passkey for ${location.hostname}. Passkeys only work at the address where they were set up.`);
+    return text(`Der Passkey konnte nicht verwendet werden (${detail || name}).`, `The passkey could not be used (${detail || name}).`);
+}
+// Passkeys gelten genau fuer die eingestellte Adresse. Ueber die IP-Adresse des Servers ist die Oberflaeche
+// auch erreichbar, der Browser laesst dort aber keine Passkeys zu. Liefert den passenden Hinweis oder null.
+function passkeyAddressHint(origin) {
+    if (origin === location.origin) return null;
+    const hint = document.createElement('div'); hint.className = 'mfa-address-hint';
+    const info = document.createElement('p'); hint.append(info);
+    if (!origin) {
+        info.textContent = text('Passkeys brauchen einen Namen mit vertrauenswürdigem HTTPS. Über eine IP-Adresse funktionieren sie nicht. Den Namen trägt die Administration unter Systemeinstellungen › Adresse & HTTPS ein.',
+            'Passkeys need a host name with trusted HTTPS. They do not work with an IP address. Administrators set the name under System settings › Address & HTTPS.');
+        return hint;
+    }
+    const target = new URL(origin);
+    info.textContent = text(`Passkeys funktionieren nur unter ${target.host}. Du hast das Ticketsystem unter ${location.host} geöffnet.`,
+        `Passkeys only work at ${target.host}. You opened the ticket system at ${location.host}.`);
+    const link = document.createElement('a'); link.className = 'btn-primary'; link.href = target.origin + location.pathname;
+    link.textContent = text(`${target.host} öffnen`, `Open ${target.host}`);
+    hint.append(link);
+    return hint;
+}
 async function api(path, body) {
     const response = await fetch('/api/v2/mfa/' + path, { method: 'POST', credentials: 'same-origin',
         headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
@@ -52,7 +87,9 @@ export const MFA = {
     async passkey(token, register = false) {
         const library = await browserLibrary();
         const { options } = await api('passkeys/options', { token, register });
-        const credential = register ? await library.startRegistration({ optionsJSON: options }) : await library.startAuthentication({ optionsJSON: options });
+        let credential;
+        try { credential = register ? await library.startRegistration({ optionsJSON: options }) : await library.startAuthentication({ optionsJSON: options }); }
+        catch (error) { throw Object.assign(new Error(passkeyError(error, register)), { code: 'passkey_unusable' }); }
         const label = register ? await UI.promptText({ title: text('Passkey benennen', 'Name passkey'), label: text('Name des Geräts / Schlüssels', 'Device / key name'), placeholder: 'Passkey' }) : undefined;
         return api('passkeys/verify', { token, credential, ...(register ? { label: label?.trim() || 'Passkey' } : {}) });
     },
@@ -62,6 +99,7 @@ export const MFA = {
             overlay.innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-labelledby="mfa-login-title"><div class="modal-header"><h3 id="mfa-login-title">${text('Mehrstufige Anmeldung', 'Multi-factor authentication')}</h3></div><div class="modal-body"><p data-status></p><div data-methods class="mfa-methods"></div><p role="alert"></p><button class="btn-secondary" data-cancel>${text('Abbrechen', 'Cancel')}</button></div></div>`;
             document.body.appendChild(overlay);
             overlay.querySelector('[data-cancel]').onclick = () => { overlay.remove(); resolve(null); };
+            let passkeyFailed = false;
             const render = async () => {
                 const status = await api('login/status', { token });
                 if (status.satisfied) {
@@ -72,7 +110,7 @@ export const MFA = {
                 const methods = overlay.querySelector('[data-methods]'); methods.replaceChildren();
                 const add = (label, callback) => {
                     const button = document.createElement('button'); button.type = 'button'; button.className = 'btn-primary'; button.textContent = label;
-                    button.onclick = async () => { button.disabled = true; try { await callback(); await render(); } catch (error) { overlay.querySelector('[role="alert"]').textContent = error.message; } finally { button.disabled = false; } };
+                    button.onclick = async () => { button.disabled = true; overlay.querySelector('[role="alert"]').textContent = ''; try { await callback(); await render(); } catch (error) { overlay.querySelector('[role="alert"]').textContent = error.message; } finally { button.disabled = false; } };
                     methods.appendChild(button);
                 };
                 add(text('Mit Wiederherstellungscode neu einrichten', 'Recover with a recovery code'), async () => {
@@ -80,7 +118,7 @@ export const MFA = {
                     if (!code) throw new Error(text('Abgebrochen.', 'Cancelled.'));
                     const recovery = await api('login/recovery', { token, code }); token = recovery.token;
                 });
-                if (!status.proof.totp && (status.mode !== 'passkey' || status.forceTotp || !status.hasPasskey)) add(
+                if (!status.proof.totp && (status.mode !== 'passkey' || status.forceTotp || !status.hasPasskey || passkeyFailed)) add(
                     status.hasTotp ? text('Authenticator-Code eingeben', 'Enter authenticator code') : text('Authenticator einrichten', 'Set up authenticator'), async () => {
                         let setup;
                         if (!status.hasTotp) {
@@ -97,9 +135,17 @@ export const MFA = {
                         await api('login/totp', { token, code: code.trim() });
                     });
                 if (!status.proof.passkey && status.mode !== 'totp') {
-                    if (!status.passkeysAvailable) {
-                        const info = document.createElement('p'); info.textContent = text('Passkeys benötigen einen vertrauenswürdigen HTTPS-Domainnamen. IP-Adressen werden nicht unterstützt.', 'Passkeys require a trusted HTTPS domain name. IP addresses are not supported.'); methods.append(info);
-                    } else add(status.hasPasskey ? text('Mit Passkey bestätigen', 'Verify with passkey') : text('Passkey einrichten', 'Set up passkey'), () => MFA.passkey(token, !status.hasPasskey));
+                    const addressHint = passkeyAddressHint(status.passkeyOrigin);
+                    if (addressHint) methods.append(addressHint);
+                    else {
+                        add(status.hasPasskey ? text('Mit Passkey bestätigen', 'Verify with passkey') : text('Passkey einrichten', 'Set up passkey'), async () => {
+                            try { await MFA.passkey(token, !status.hasPasskey); }
+                            catch (error) { if (status.hasPasskey && error.code === 'passkey_unusable') { passkeyFailed = true; await render(); } throw error; }
+                        });
+                        // Nach einem Adresswechsel passt kein vorhandener Passkey mehr. Mit bestaetigtem Authenticator
+                        // laesst der Server einen neuen zu -- sonst kaeme bei Passkey-Pflicht niemand mehr hinein.
+                        if (passkeyFailed && status.proof.totp) add(text('Neuen Passkey für diese Adresse einrichten', 'Set up a new passkey for this address'), () => MFA.passkey(token, true));
+                    }
                 }
             };
             render().catch(error => { overlay.remove(); reject(error); });
@@ -115,7 +161,7 @@ export const MFA = {
         const { token } = await api('manage', { password, code: code.trim() });
         const response = await fetch('/api/v2/mfa/passkeys', { credentials: 'same-origin' });
         if (!response.ok) throw new Error(text('Passkeys konnten nicht geladen werden.', 'Could not load passkeys.'));
-        const { keys } = await response.json();
+        const { keys, origin } = await response.json();
         const overlay = document.createElement('div'); overlay.className = 'modal-overlay open';
         const closeLabel = Lang.t('close');
         overlay.innerHTML = `<div class="modal modal-sm" role="dialog" aria-modal="true" aria-labelledby="mfa-manage-title">
@@ -142,7 +188,9 @@ export const MFA = {
             } catch (error) { overlay.querySelector('[role="alert"]').textContent = error.message; }
         };
         overlay.querySelector('.mfa-methods').appendChild(recoveryButton);
-        overlay.querySelector('[data-add]').onclick = async event => {
+        const addressHint = passkeyAddressHint(origin);
+        if (addressHint) { overlay.querySelector('[data-add]').remove(); overlay.querySelector('[data-list]').after(addressHint); }
+        else overlay.querySelector('[data-add]').onclick = async event => {
             event.currentTarget.disabled = true;
             try { await MFA.passkey(token, true); close(); UI.toast(text('Passkey gespeichert.', 'Passkey saved.')); }
             catch (error) { overlay.querySelector('[role="alert"]').textContent = error.message; event.target.disabled = false; }

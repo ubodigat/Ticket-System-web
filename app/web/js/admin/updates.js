@@ -46,6 +46,7 @@ Object.assign(AdminBoard, {
 
     // pollTimer: laeuft ein Update, wird der Status alle 4 s neu abgefragt (ein Build dauert Minuten).
     updatePollTimer: null,
+    updateWaitSince: 0,
     // Anleitung im Update-Tab. Jede settings-section-title-Ueberschrift wird beim Aufbau des Dialogs
     // zu einem eigenen, einklappbaren Abschnitt (siehe Aufbau der .tab-content-Bereiche).
     // Systemeinstellungen > Info & Updates: Versionen und Zustand der Installation (nur Superadmin).
@@ -166,10 +167,23 @@ Object.assign(AdminBoard, {
         const runBtn = q('#sys-update-run');
         if (runBtn) runBtn.hidden = true;
         const actor = await Store.currentUser();
-        if (actor?.role !== 'superadmin') { area.textContent = Lang.t('onlySuperadminsCanUpdate'); return; }
-        area.innerHTML = `<div class="empty-state compact">${Icon('loader-circle', 16)} ${Lang.t('updateStatusChecking')}</div>`;
+        if (actor && actor.role !== 'superadmin') { area.textContent = Lang.t('onlySuperadminsCanUpdate'); return; }
+        // Waehrend eines Updates bleibt der letzte Fortschritt stehen, bis der neue da ist.
+        const following = !!AdminBoard._lastUpdateStatus?.job?.running && !!area.querySelector('.update-log');
+        if (!following) area.innerHTML = `<div class="empty-state compact">${Icon('loader-circle', 16)} ${Lang.t('updateStatusChecking')}</div>`;
         const status = await Store.getUpdateStatus();
         if (!q('#sys-update-status')) return;
+        // Datenbank und App starten beim Update neu und sind kurz nicht erreichbar: weiter abfragen (hoechstens
+        // 10 Minuten), statt mit einer Fehlermeldung stehen zu bleiben.
+        if (following && (status.httpStatus === 0 || status.httpStatus >= 500)) {
+            AdminBoard.updateWaitSince ||= Date.now();
+            if (Date.now() - AdminBoard.updateWaitSince < 600000) {
+                if (!q('#sys-update-wait')) area.insertAdjacentHTML('afterbegin', `<div class="callout callout-info" id="sys-update-wait" role="status">${Utils.esc(Lang.t('updRestarting'))}</div>`);
+                AdminBoard.updatePollTimer = setTimeout(() => AdminBoard.renderUpdateStatus(), 4000);
+                return;
+            }
+        }
+        AdminBoard.updateWaitSince = 0;
         // Befehle mit dem tatsaechlichen Installationsverzeichnis anzeigen (auch in der Anleitung darunter).
         if (AdminBoard.setHostDir(status.installDir) && q('#sys-update-guide')) q('#sys-update-guide').innerHTML = AdminBoard.updateGuideMarkup();
         // Solange ein Wiederherstellungs-Kit auf dem Server liegt, deutlich warnen (Security-Audit 11/2026).
@@ -181,6 +195,8 @@ Object.assign(AdminBoard, {
             q('#sys-update-retry')?.addEventListener('click', () => AdminBoard.renderUpdateStatus());
             if (window.lucide) lucide.createIcons();
         };
+        if (status.httpStatus === 401) return notice('warning', `<p>${Utils.esc(Lang.t('updSessionEnded'))}</p><a class="btn-primary btn-sm" href="/login">${Utils.esc(Lang.t('backupGoToLogin'))}</a>`);
+        if (status.httpStatus === 403) return notice('info', Utils.esc(Lang.t('onlySuperadminsCanUpdate')));
         if (status.httpStatus === 0) return notice('danger', Lang.t('serverUnreachableRetry'), true);
         const command = text => `<div class="code-copy"><pre class="update-guide-code"><code>${Utils.esc(text)}</code></pre>${AdminBoard.copyButton()}</div>`;
         const approveCommand = command(AdminBoard.serverCommand('app/scripts/online-updates.sh', 'enable'));
@@ -264,6 +280,7 @@ Object.assign(AdminBoard, {
                 : Lang.t(result.error === 'signing_key_missing' ? 'updNoSigningKey' : 'updPolicyFailed'));
             await AdminBoard.renderUpdateStatus();
         };
+        if (q('#sys-backup-target')) q('#sys-backup-target').onclick = AdminBoard.openBackupTarget;
         if (q('#sys-update-allow')) q('#sys-update-allow').onclick = choosePolicy('always');
         if (q('#sys-update-restrict')) q('#sys-update-restrict').onclick = choosePolicy('approve');
         // Abgebrochener Lauf ohne neue Version: den aktuellen Stand erneut ausrollen.

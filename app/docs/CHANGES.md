@@ -1,5 +1,83 @@
 # Änderungen
 
+## 14.12.2026 – Zertifikat direkt auf dem Server übernehmen, ohne Download und SSH
+
+- **Neuer Befehl** `app/scripts/import-certificate.sh NAME`: übernimmt ein Zertifikat von certbot direkt aus
+  `/etc/letsencrypt/live/NAME` und stellt die Adresse mit ein. Geprüft wird wie beim Hochladen; kommt das Zertifikat
+  nicht an, gelten wieder die bisherigen Einstellungen. Der private Schlüssel verlässt den Server nicht.
+- **Automatische Erneuerung:** Derselbe Befehl eignet sich als `--deploy-hook` für certbot. Er tauscht dann nur das
+  gerade benutzte Zertifikat aus. Voraussetzung ist ein certbot-Plugin für den eigenen DNS-Anbieter.
+- **Anleitung zu certbot** entsprechend gekürzt: Ein Befehl ersetzt das Herunterladen und Hochladen.
+- Die App nimmt den Befehl über einen eigenen Socket im Container entgegen, den nur ihr Benutzer erreicht. Die
+  Übernahme steht im Protokoll.
+- Tests: `server-control`, `app/tests/import-certificate.sh`, `app/tests/container.sh`.
+
+## 14.12.2026 – Hochgeladenes Zertifikat wird sofort und nachweislich ausgeliefert
+
+- **Wechsel von „Selbst signiert“ auf ein anderes Zertifikat unter derselben Adresse:** Der Webserver konnte für
+  diese Adresse weiter das selbst signierte ausliefern. Zwei Ursachen sind beseitigt: Das selbst signierte
+  Zertifikat behielt den Namen, und beide Zertifikate konnten im Webserver bis zum Neustart dieselbe Kennung haben.
+  Das Stammzertifikat auf den Arbeitsplätzen bleibt gültig.
+- **Prüfung nach dem Hochladen:** Das Ticketsystem ruft die Adresse selbst ab und vergleicht das ausgelieferte
+  Zertifikat mit dem hochgeladenen. Kommt es nicht an, gelten wieder die bisherigen Einstellungen.
+- **Neue Anzeige unter Adresse & HTTPS:** „Auslieferung“ und „Erneuerung“. Hinweise erscheinen bei fehlendem
+  Zwischenzertifikat, ab drei Wochen vor dem Ablauf und nach dem Ablauf.
+- **Anleitungen immer sichtbar:** Die Knöpfe für certbot und Cloudflare stehen unter Adresse & HTTPS dauerhaft da,
+  unabhängig vom gewählten Zertifikat.
+- **Anleitungen überarbeitet:** Befehle für root ohne `sudo`, TXT-Eintrag erst nach der Ausstellung löschen, keine
+  unnötigen Kopien des privaten Schlüssels, DNS auf allen Geräten (auch IPv6, DNS über HTTPS, Rebind-Schutz), neuer
+  Schritt „Ergebnis prüfen“, künftige Laufzeiten von Let’s Encrypt.
+- Tests: `server-runtime`, `server-config`, `web-probe`; `app/tests/container.sh` prüft den Wechsel im laufenden
+  Betrieb mit dem echten Webserver.
+
+## 14.12.2026 – Anleitungen ohne vorausgefüllte Domain
+
+- Die Anleitungen zu certbot und Cloudflare übernehmen keine Adresse mehr aus den Einstellungen. Oben steht ein leeres
+  Feld „Deine Domain“; die Befehle passen sich beim Tippen an. Ohne Eingabe steht dort `DEINE-DOMAIN`.
+- **Externe Kopie auf ein NAS:** Dialog und Anleitung erklären, dass SMB keinen 2FA-Code abfragt und deshalb ein eigenes
+  Konto nur für diesen Ordner nötig ist.
+- Sicherheitslücken werden nur noch über GitHub Security Advisories gemeldet.
+
+## 14.12.2026 – Update-Anzeige bleibt während des Neustarts stehen: behoben
+
+- Während eines Updates startet auch die Datenbank neu. Die App meldete dabei kurz „nicht angemeldet“ (401), obwohl
+  die Sitzung gültig war, und die Update-Anzeige blieb stehen. Jetzt antwortet der Server mit „vorübergehend nicht
+  verfügbar“ (503). Ohne erreichbare Datenbank gilt weiterhin niemand als angemeldet.
+- Die Anzeige behält den letzten Fortschritt, weist auf den Neustart hin und läuft danach von selbst weiter.
+- Ist die Sitzung wirklich beendet, steht das dort mit einem Link zur Anmeldung. Bisher erschien „Nur Superadmins
+  können Updates prüfen und starten“.
+
+## 14.12.2026 – Sicherungen automatisch auf ein NAS kopieren oder vom eigenen Backup-Programm abholen lassen
+
+- **Neuer Knopf „Externe Kopie einrichten“** unter Systemeinstellungen › Info & Updates und bei der Datensicherung.
+  Ist eine Kopie eingerichtet, verschwindet die Warnung „Keine externe Kopie eingerichtet“. Schlägt eine Kopie fehl,
+  steht dort der Grund.
+  - **NAS oder Windows-Freigabe (SMB):** Jede Sicherung wird nach dem Erstellen kopiert (täglich und vor jedem
+    Update). Vor dem Speichern wird die Verbindung geprüft, danach gleich die neueste Sicherung kopiert. Alte Kopien
+    werden nach der eingestellten Anzahl gelöscht (Vorgabe 30, mindestens 7).
+  - **Eigenes Backup-Programm** (Veeam, Synology Active Backup und andere): Das Programm sichert `app/backups/`. Es
+    kann nach jedem Lauf Erfolg melden.
+  - Anleitungen für beide Wege lassen sich im Dialog öffnen.
+- **Sicherheit:** Übertragen wird nur mit SMB 3 und Verschlüsselung, die Dateien sind schon vorher verschlüsselt. Das
+  Passwort liegt nur für root lesbar auf dem Server und wird nie wieder angezeigt; für ein anderes NAS oder einen
+  anderen Benutzer muss es neu eingegeben werden. Einrichten dürfen nur Superadmins nach erneuter Bestätigung.
+- **Auf der Kommandozeile:** `app/scripts/backup-target.sh`. restic und S3 funktionieren wie bisher.
+- Ist nur die externe Kopie fehlgeschlagen, läuft ein Update weiter. `backup.sh` endet dann mit Rückgabewert 3.
+- **Bestehende Installationen:** nach dem Update einmal `bash install/install.sh` als root ausführen. Erst dann
+  kennt der Dienst auf dem Server die neue Funktion; der Dialog weist darauf hin.
+- Tests: `test/backup-target.test.ts`, `app/tests/backup-target.sh`, `app/tests/backup-target-samba.sh` (echter
+  Samba-Server in der CI).
+
+## 14.12.2026 – Passkeys: verständlicher Hinweis bei falscher Adresse
+
+- Passkeys gelten nur für die eingestellte Adresse. Wer das Ticketsystem über die IP-Adresse des Servers öffnet,
+  sieht jetzt einen Hinweis mit Knopf zur richtigen Adresse. Bisher brach „Mit Passkey bestätigen“ mit der Meldung
+  `'rp.id' cannot be used with the current origin` ab. Das gilt auch beim Hinzufügen eines Passkeys.
+- **Nach einem Adresswechsel:** Passt kein vorhandener Passkey, lässt sich bei der Anmeldung nach dem
+  Authenticator-Code ein neuer einrichten. Bei Passkey-Pflicht half bisher nur ein Wiederherstellungscode.
+- Meldungen des Browsers zu Passkeys erscheinen verständlich und in der eingestellten Sprache. Lehnt der Server
+  die Passkey-Pflicht ab, nennt die Oberfläche den Grund.
+
 ## 14.12.2026 – Gültiges Zertifikat für rein interne Server, Bedienfehler behoben, Vorschau vor dem Speichern
 
 - **Let’s Encrypt ohne Zugriff aus dem Internet:** Neue Auswahl unter Systemeinstellungen › Adresse & HTTPS.

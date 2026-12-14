@@ -14,6 +14,8 @@ import { buildApp } from './http/app.js';
 import { startMaintenanceScheduler } from './jobs/maintenance.js';
 import { startMailQueue } from './mail/queue.js';
 import { createServerRuntime } from './domain/serverRuntime.js';
+import { createServerControl } from './domain/serverControl.js';
+import { randomUUID } from 'node:crypto';
 import { chmodSync, rmSync } from 'node:fs';
 
 async function main(): Promise<void> {
@@ -43,10 +45,16 @@ async function main(): Promise<void> {
   const maintenanceTimer = startMaintenanceScheduler({ db, env, keyProvider });
   const stopMailQueue = startMailQueue({ db, env, keyProvider });
 
+  const control = createServerControl({ server, onImported: detail => db.insertInto('global_audit_log').values({
+    id: randomUUID(), actor_user_id: null, actor_username: 'cli:server', action: 'server.web', target_type: 'server', target_id: null,
+    detail_json: JSON.stringify({ address: detail.address, certificate: 'custom', proxy: server.webProxy(), source: 'import' })
+  }).execute().catch(err => app.log.error({ err }, 'Server-Aktion konnte nicht geloggt werden')) });
+
   const closeGracefully = async (signal: string): Promise<void> => {
     app.log.info(`${signal} empfangen, fahre herunter...`);
     clearInterval(maintenanceTimer);
     server.stop();
+    control.close();
     await app.close();
     await stopMailQueue();
     await db.destroy();
@@ -62,6 +70,11 @@ async function main(): Promise<void> {
   } else await app.listen({ host: env.HOST, port: env.PORT });
   // Erst jetzt nimmt der Webserver Anfragen an: die App ist bereit.
   await server.start();
+  if (env.CONTROL_SOCKET) {
+    rmSync(env.CONTROL_SOCKET, { force: true });
+    control.on('error', err => app.log.error({ err }, 'Steueranschluss fuer Serverbefehle nicht verfuegbar'));
+    control.listen(env.CONTROL_SOCKET);
+  }
 }
 
 main().catch(err => {

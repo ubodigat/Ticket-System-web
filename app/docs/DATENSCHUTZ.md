@@ -13,7 +13,7 @@ Zertifizierung und keine Zusicherung einer weltweit oder branchenübergreifend z
 | Eigene Todo-Tätigkeitsnotizen | Verschlüsselte Zeiteinträge; Schlüsselrotation und persönlicher Datenexport umfassen die neue Tabelle | Zugeordnete Teilaufgaben buchen weiterhin in das Ticket |
 | Kennwörter | Argon2id-Hash statt wiederherstellbarer Speicherung | Für selbst gewählte Kennwörter gelten die konfigurierten Anforderungen |
 | Browser, Datenbank, SMTP, LDAP | HTTPS; Datenbank-TLS mit Zertifikatsprüfung; SMTP-TLS verpflichtend; LDAP nur über LDAPS | Interne CA muss auf Endgeräten vertrauenswürdig eingerichtet werden; Anbieter/Netzkonfiguration bleiben Betreiberaufgabe |
-| Datensicherungen | OpenPGP-verschlüsselte Sicherungen; standardmäßig 14 lokale Sicherungen, über `BACKUP_KEEP_LOCAL` anpassbar. Sicherungen aus der Oberfläche mit zufälliger, einmal angezeigter Passphrase | Externe Kopien, Herausgabe und Löschung sind getrennt zu verwalten |
+| Datensicherungen | OpenPGP-verschlüsselte Sicherungen; standardmäßig 14 lokale Sicherungen, über `BACKUP_KEEP_LOCAL` anpassbar. Sicherungen aus der Oberfläche mit zufälliger, einmal angezeigter Passphrase | Kopien auf einem NAS löscht das Ticketsystem nach der eingestellten Anzahl; Papierkorb, Schnappschüsse, andere externe Kopien und Herausgabe sind getrennt zu verwalten |
 | Diagnoseprotokolle | Keine Query-Strings, Cookies oder Auth-Header im Request-Serializer; Fehlertexte/SQL werden durch Fehlerklasse, Code und Aufrufstellen ersetzt; Kontoidentifikatoren redigiert | Kein Vollverschlüsselungsversprechen für sämtliche Host-, Docker- oder Fremddienstprotokolle |
 | Docker-Diagnosen | Lokaler Logging-Treiber mit Rotation: je Dienst maximal drei Dateien à 10 MB | Größenrotation ist keine zeitgesteuerte Löschfrist |
 
@@ -40,7 +40,7 @@ und E-Mails unterliegen der Schutzverantwortung ihrer Empfänger. Dies ist keine
 ### Verbindungen nach außen
 
 Das Ticketsystem sendet keine Nutzungsdaten. Verbindungen nach außen gibt es nur hier; übertragen
-wird dabei die IP-Adresse des Servers, Inhalte gehen nur an den eigenen Mailserver:
+wird dabei die IP-Adresse des Servers, Inhalte gehen nur an eigene, selbst eingerichtete Dienste:
 
 | Empfänger | Wann | Was |
 | --- | --- | --- |
@@ -49,6 +49,7 @@ wird dabei die IP-Adresse des Servers, Inhalte gehen nur an den eigenen Mailserv
 | Let’s Encrypt | nur bei diesem Zertifikat | Adresse des Ticketsystems und die angegebene E-Mail-Adresse; der Name erscheint in öffentlichen Zertifikatsverzeichnissen |
 | Cloudflare | nur bei Let’s Encrypt mit DNS-Bestätigung | Adresse des Ticketsystems, ein kurzlebiger DNS-Eintrag und das dafür hinterlegte Token |
 | ClamAV | nur bei eingeschaltetem Virenscanner | Abruf der Signaturen; Dateien werden lokal geprüft |
+| Eigenes NAS, Windows-Freigabe, restic- oder S3-Speicher | nur wenn für Sicherungen eingerichtet | Verschlüsselte Datensicherungen |
 | Eigener Mail- bzw. LDAP-Server | nur wenn eingerichtet | Benachrichtigungen bzw. Anmeldung und Profildaten |
 
 ### Löschregeln

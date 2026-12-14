@@ -208,6 +208,11 @@ export const settingsMarkup = () => `
                                     <div><strong>${Lang.t('backupCreateTitle')}</strong><p class="hint">${Lang.t('backupCreateCardHint')}</p></div>
                                     <button class="btn-secondary btn-sm" id="sys-backup-create" type="button">${Icon('download', 15)}${Lang.t('backupCreateButton')}</button>
                                 </div>
+                                <div class="backup-card">
+                                    <span class="module-icon">${Icon('hard-drive-upload', 20)}</span>
+                                    <div><strong>${Lang.t('btTitle')}</strong><p class="hint">${Lang.t('btCardHint')}</p></div>
+                                    <button class="btn-secondary btn-sm" id="sys-backup-external" type="button">${Icon('settings', 15)}${Lang.t('btSetUp')}</button>
+                                </div>
                                 <div class="backup-card is-danger">
                                     <span class="module-icon">${Icon('database-zap', 20)}</span>
                                     <div><strong>${Lang.t('backupRestoreTitle')}</strong><p class="hint">${Lang.t('backupRestoreCardHint')}</p></div>

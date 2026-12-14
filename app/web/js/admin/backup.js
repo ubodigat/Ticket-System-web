@@ -22,13 +22,17 @@ Object.assign(AdminBoard, {
         }
         const last = backup?.lastBackupAt ? Utils.fmtDate(backup.lastBackupAt) : Lang.t('updBackupNever');
         const offsite = backup?.offsite && backup.offsite !== 'none';
-        const offsiteText = offsite
-            ? Lang.format('updBackupOffsite', { target: backup.offsite === 's3' ? 'S3' : 'restic', date: backup.lastOffsiteAt ? Utils.fmtDate(backup.lastOffsiteAt) : Lang.t('updBackupNever') })
+        const offsiteText = backup?.offsite === 'external'
+            ? [Lang.t('updBackupExternal'), backup.lastOffsiteAt ? Lang.format('updBackupExternalDone', { date: Utils.fmtDate(backup.lastOffsiteAt) }) : ''].join(' ').trim()
+            : offsite
+            ? Lang.format('updBackupOffsite', { target: { smb: Lang.t('updBackupTargetSmb'), s3: 'S3' }[backup.offsite] || 'restic', date: backup.lastOffsiteAt ? Utils.fmtDate(backup.lastOffsiteAt) : Lang.t('updBackupNever') })
             : Lang.t('updBackupNoOffsite');
         const warn = !offsite || !!backup?.error;
+        const failure = backup?.error ? [Lang.t('updBackupOffsiteFailed'), backup.offsite === 'smb' ? AdminBoard.backupTargetError(backup.error) : ''].join(' ') : '';
         return `<div class="callout ${warn ? 'callout-warning' : 'callout-info'} upd-backup">${Icon(warn ? 'shield-alert' : 'shield-check', 16)}<div>
             <strong>${Lang.format('updBackupLast', { date: Utils.esc(last) })}</strong>
-            <p>${Utils.esc(offsiteText)}${backup?.error ? ` ${Utils.esc(Lang.t('updBackupOffsiteFailed'))}` : ''}</p></div></div>`;
+            <p>${Utils.esc(`${offsiteText} ${failure}`.trim())}</p>
+            <button class="btn-secondary btn-sm" id="sys-backup-target" type="button">${Icon('hard-drive-upload', 15)}${Utils.esc(Lang.t(offsite ? 'btEdit' : 'btSetUp'))}</button></div></div>`;
     },
 
     // --- 9. Datenbank-Sicherung (nur Superadmin; alle Pruefungen erzwingt der Server) ---

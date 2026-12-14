@@ -78,6 +78,12 @@ describe('Adresse & HTTPS: Webserver-Konfiguration', () => {
     expect(text).toMatch(/^192\.0\.2\.10, 10\.0\.0\.5, 127\.0\.0\.1, localhost \{\n\ttls "\/data\/server\/local-cert\.pem" "\/data\/server\/local-key\.pem"/m);
     expect(text).toContain('default_sni 192.0.2.10');
   });
+  it('nennt das selbst signierte Zertifikat immer zuerst, damit seine Nummer im Webserver gleich bleibt', () => {
+    for (const config of [{ certificate: 'internal', address: 'a.example.test' }, { certificate: 'custom', address: 'a.example.test' }, { certificate: 'custom', address: '192.0.2.10' },
+      { certificate: 'letsencrypt', address: 'a.example.com', email: 'it@example.com' }] as WebConfig[]) {
+      expect(build(config).match(/^\ttls .*$/m)?.[0]).toBe('\ttls "/data/server/local-cert.pem" "/data/server/local-key.pem"');
+    }
+  });
   it('bestaetigt per DNS, ohne dass das Token in der Konfiguration steht', () => {
     const text = build({ certificate: 'letsencrypt_dns', address: 'support.example.com', email: 'it@example.com' });
     expect(text).toContain('\t\t\tdns cloudflare "{file./run/ticket/app/dns-token}"\n');

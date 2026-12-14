@@ -129,12 +129,71 @@ store_settings() { # JSON fuer server.json, danach Neustart
   wait_for_app
 }
 
+step "Wechsel im laufenden Betrieb: erst selbst signiert, dann eigenes Zertifikat fuer denselben Namen"
+# Ohne Neustart und mit dem echten Caddy -- genau so laeuft es beim Hochladen in der Oberflaeche. Ausgeliefert werden
+# muss das neue Zertifikat, auch beim Austausch gegen ein weiteres und auf dem Rueckweg.
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 30 -subj /CN=helpdesk.example.test \
+  -addext subjectAltName=DNS:helpdesk.example.test -keyout "$WORK/key2.pem" -out "$WORK/cert2.pem" 2>/dev/null
+js_text() { awk 'BEGIN { printf "\"" } { printf "%s\\n", $0 } END { printf "\"" }' "$1"; }
+in_app <<JS
+import { X509Certificate } from 'node:crypto';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { createServerRuntime } from './dist/domain/serverRuntime.js';
+import { servesCertificate } from './dist/domain/webProbe.js';
+const log = { warn: (data, message) => console.log(message), error: (data, message) => console.log(message, data) };
+const runtime = createServerRuntime({ log, env: { ...process.env, DATA_DIR: '/data/server', CADDY_ADMIN_SOCKET: '/run/ticket/web/admin.sock', LISTEN_SOCKET: '/run/ticket/app/app.sock', CADDY_STORAGE_DIR: '/data/caddy', HTTPS_PORT: $PORT } });
+const address = 'helpdesk.example.test';
+const first = { certificatePem: $(js_text "$WORK/cert.pem"), privateKeyPem: $(js_text "$WORK/key.pem") };
+const second = { certificatePem: $(js_text "$WORK/cert2.pem"), privateKeyPem: $(js_text "$WORK/key2.pem") };
+const own = { certificate: 'custom', address };
+const local = () => readFileSync('/data/server/local-cert.pem', 'utf8');
+const expectServed = async (pem, text) => { if (!await servesCertificate(pem, address, 8443)) throw new Error(text); console.log('OK', text); };
+await runtime.start();
+// Der neue Name braucht ein neues Stammzertifikat. Die weiteren Schritte pruefen gegen das bisherige: danach zuruecklegen.
+const files = ['local-ca.json', 'local-cert.pem', 'local-key.pem'].map(name => '/data/server/' + name);
+const before = files.map(file => readFileSync(file));
+await runtime.setWeb({ config: { certificate: 'internal', address } });
+await expectServed(local(), 'selbst signiert unter dem eigenen Namen');
+await runtime.setWeb({ config: own, ...first });
+await expectServed(first.certificatePem, 'eigenes Zertifikat sofort nach dem Hochladen');
+if (new X509Certificate(local()).checkHost(address)) throw new Error('Das selbst signierte Zertifikat nennt den Namen noch');
+await runtime.setWeb({ config: own, ...second });
+await expectServed(second.certificatePem, 'Austausch gegen ein neues Zertifikat');
+if ((await runtime.status()).web.delivery?.active !== true) throw new Error('Die Oberflaeche meldet das Zertifikat nicht als aktiv');
+await runtime.setWeb({ config: { certificate: 'internal', address } });
+await expectServed(local(), 'zurueck zu selbst signiert');
+files.forEach((file, index) => writeFileSync(file, before[index]));
+process.exit(0);
+JS
+for file in cert key; do
+  compose exec -T --user 10001:10001 app sh -c "umask 027; cat > /data/server/$file.pem" < "$WORK/$file.pem"
+done
+
 step "Eigener Name mit eigenem Zertifikat; die IP-Adresse bleibt erreichbar"
 store_settings '{"web":{"certificate":"custom","address":"helpdesk.example.test"}}'
 [[ "$(curl --silent --output /dev/null --write-out '%{http_code}' --cacert "$WORK/cert.pem" --resolve "helpdesk.example.test:$PORT:127.0.0.1" "https://helpdesk.example.test:$PORT/index.html")" == 200 ]] \
   || fail "Eigenes Zertifikat wird nicht ausgeliefert"
 address="$(sed -n 's/^SERVER_ADDRESSES=\([0-9.]*\).*/\1/p' "$APP/config/.env")"
 [[ -n "$address" && "$(status "https://$address:$PORT/index.html")" == 200 ]] || fail "Ueber die IP-Adresse $address nicht erreichbar"
+
+step "Zertifikat direkt vom Server uebernehmen, ohne Hochladen und ohne Neustart"
+served_with() { curl --silent --output /dev/null --write-out '%{http_code}' --cacert "$1" --resolve "helpdesk.example.test:$PORT:127.0.0.1" "https://helpdesk.example.test:$PORT/index.html" || true; }
+mkdir -p "$WORK/live/first" "$WORK/live/second" "$WORK/live/foreign"
+cp "$WORK/cert.pem" "$WORK/live/first/fullchain.pem"; cp "$WORK/key.pem" "$WORK/live/first/privkey.pem"
+cp "$WORK/cert2.pem" "$WORK/live/second/fullchain.pem"; cp "$WORK/key2.pem" "$WORK/live/second/privkey.pem"
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 30 -subj /CN=mail.example.test \
+  -addext subjectAltName=DNS:mail.example.test -keyout "$WORK/live/foreign/privkey.pem" -out "$WORK/live/foreign/fullchain.pem" 2>/dev/null
+bash "$APP/scripts/import-certificate.sh" helpdesk.example.test "$WORK/live/second"
+[[ "$(served_with "$WORK/cert2.pem")" == 200 ]] || fail "Uebernommenes Zertifikat wird nicht ausgeliefert"
+# So ruft certbot den Hook nach einer Erneuerung auf.
+RENEWED_LINEAGE="$WORK/live/first" bash "$APP/scripts/import-certificate.sh"
+[[ "$(served_with "$WORK/cert.pem")" == 200 ]] || fail "Erneuertes Zertifikat wird nicht ausgeliefert"
+RENEWED_LINEAGE="$WORK/live/foreign" bash "$APP/scripts/import-certificate.sh" | grep -q Uebersprungen || fail "Fremdes Zertifikat wurde nicht uebersprungen"
+if bash "$APP/scripts/import-certificate.sh" helpdesk.example.test "$WORK/live/foreign"; then fail "Unpassendes Zertifikat wurde angenommen"; fi
+[[ "$(served_with "$WORK/cert.pem")" == 200 ]] || fail "Nach der Ablehnung gilt nicht mehr das bisherige Zertifikat"
+for uid in 10002 10003 10004; do
+  if compose exec -T --user "$uid:$uid" app ls /run/ticket/control >/dev/null 2>&1; then fail "Benutzer $uid erreicht den Steueranschluss"; fi
+done
 
 step "Unbrauchbare Einstellungen legen die Oberflaeche nicht lahm"
 compose exec -T --user 10001:10001 app rm -f /data/server/cert.pem /data/server/key.pem

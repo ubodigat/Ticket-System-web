@@ -5,6 +5,8 @@
 # Die App spricht den Updater nur ueber ein Austauschverzeichnis an:
 #   $BRIDGE/requests  (gehoert dem App-Benutzer, uid 10001): je Anfrage eine Datei mit einer Zeile
 #                     "<aktion> <nonce> <commit|->", aktion = status | run | repair | rollback | allow | restrict
+#                     oder "backup-target <nonce> -" und danach key=value-Zeilen fuer die externe Kopie der
+#                     Datensicherungen (prueft app/scripts/backup-target.sh vollstaendig)
 #   $BRIDGE/state     (gehoert root, fuer die App nur lesbar): status.env, accepted.env, job.env, job.log,
 #                     changes.log, backup.env
 #   $BRIDGE/work      (nur root): Anfragen werden vor dem Lesen hierher verschoben (kein Symlink-/TOCTOU-Trick)
@@ -164,7 +166,7 @@ do_status() {
     | while IFS= read -r line; do clean "$line"; printf '\n'; done >"$tmp" || true
   chmod 0644 "$tmp"; mv -f "$tmp" "$STATE_DIR/changes.log"
   write_state status.env "nonce=$nonce" "policy=$(read_policy)" "armed=$armed" "armedCommit=$ARM_COMMIT" "armedUntil=$armed_until" "signingKeys=$signed" "remoteSigned=$remote_signed" \
-    "backupReady=$(backup_ready && echo 1 || echo 0)" "freeMb=$(df -Pm "$REPO_DIR" | awk 'NR==2 {print $4}')" \
+    "backupReady=$(backup_ready && echo 1 || echo 0)" "backupTargets=1" "freeMb=$(df -Pm "$REPO_DIR" | awk 'NR==2 {print $4}')" \
     "recoveryKits=$(find "$REPO_DIR/app" -maxdepth 1 -type f -name 'recovery-kit-*' 2>/dev/null | wc -l | tr -d ' ')" \
     "branch=$UPDATE_BRANCH" "localCommit=$local_commit" "remoteCommit=$remote_commit" \
     "localSubject=$(git_repo log -1 --pretty=%s HEAD 2>/dev/null || true)" \
@@ -223,7 +225,11 @@ preflight() { # commit
 
 backup_before_change() {
   if backup_ready; then
-    step backup bash "$REPO_DIR/app/scripts/backup.sh" || { log_line "Datensicherung fehlgeschlagen -- Update abgebrochen; nichts wurde veraendert."; return 1; }
+    local rc=0
+    step backup bash "$REPO_DIR/app/scripts/backup.sh" || rc=$?
+    # 3: lokal gesichert, nur das NAS bzw. der externe Speicher war nicht erreichbar.
+    if [[ $rc -eq 3 ]]; then log_line "HINWEIS: Die Sicherung liegt auf diesem Server, die externe Kopie ist fehlgeschlagen."; return 0; fi
+    [[ $rc -eq 0 ]] || { log_line "Datensicherung fehlgeschlagen -- Update abgebrochen; nichts wurde veraendert."; return 1; }
   else
     JOB_STEP=backup; job_state 1 0 0 backup
     log_line "HINWEIS: Kein Sicherungsschluessel eingerichtet (bash app/scripts/backup.sh --init-keys) -- keine Sicherung vor dem Update."
@@ -338,6 +344,16 @@ run_job() {
   if [[ "$ok" == 1 ]]; then job_state 0 1 0 done "$NEEDS_INSTALLER"; else job_state 0 0 1 "$JOB_STEP" 0 "$ROLLED_BACK"; fi
 }
 
+# Ziel der externen Sicherungskopie. Die Anfrage wird erst in eine eigene Datei von root kopiert: den Inhalt der
+# verschobenen Datei koennte die App ueber einen noch offenen Deskriptor nachtraeglich aendern.
+dispatch_backup_target() { # datei nonce
+  local copy="$WORK_DIR/backup-target-$2"
+  ( umask 077; head -c 4096 "$1" | tail -n +2 >"$copy" )
+  if systemd-run --quiet --collect --unit ticket-system-backup-target --property=RuntimeMaxSec=8h \
+    bash "$REPO_DIR/app/scripts/backup-target.sh" request "$copy" "$2"; then write_state accepted.env "nonce=$2" "result=started"
+  else rm -f -- "$copy"; write_state accepted.env "nonce=$2" "result=busy"; fi
+}
+
 dispatch() {
   mkdir -p "$WORK_DIR"; chmod 0700 "$WORK_DIR"
   local file name entry="$WORK_DIR/entry" line action nonce commit policy count=0
@@ -351,6 +367,7 @@ dispatch() {
     mv -fT -- "$file" "$entry" 2>/dev/null || continue
     if [[ ! "$name" =~ ^[0-9A-Za-z._-]{1,80}\.req$ || -L "$entry" || ! -f "$entry" ]]; then rm -rf -- "$entry"; continue; fi
     line="$(head -c 200 "$entry" | head -n 1)"
+    if [[ "$line" =~ ^backup-target\ ([0-9a-f]{32})\ -$ ]]; then dispatch_backup_target "$entry" "${BASH_REMATCH[1]}"; rm -f -- "$entry"; continue; fi
     rm -f -- "$entry"
     [[ "$line" =~ ^(status|run|repair|rollback|allow|restrict)\ ([0-9a-f]{32})\ ([0-9a-f]{40}|-)$ ]] || continue
     action="${BASH_REMATCH[1]}"; nonce="${BASH_REMATCH[2]}"; commit="${BASH_REMATCH[3]}"

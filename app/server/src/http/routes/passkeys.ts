@@ -73,6 +73,11 @@ export function registerPasskeyRoutes(app: FastifyInstance, deps: MfaRouteDeps,
     if (isIP(url.hostname) || (url.protocol !== 'https:' && url.hostname !== 'localhost')) throw { statusCode: 409, message: 'Passkeys benötigen einen HTTPS-Domainnamen statt einer IP-Adresse.' };
     return { origin: url.origin, rpID: url.hostname };
   }
+  // Adresse, unter der Passkeys funktionieren. Die Oberflaeche ist zusaetzlich ueber die IP-Adresse des
+  // Servers erreichbar; dort lehnt jeder Browser Passkeys ab, deshalb weist sie auf diese Adresse hin.
+  function passkeyOrigin(): string | null {
+    try { return relyingParty().origin; } catch { return null; }
+  }
   async function flowFor(body: unknown) {
     const { token } = tokenSchema.parse(body);
     const flow = await app.db.selectFrom('mfa_flows').selectAll().where('token_hash', '=', hash(token)).where('expires_at', '>', new Date()).executeTakeFirst();
@@ -136,7 +141,7 @@ export function registerPasskeyRoutes(app: FastifyInstance, deps: MfaRouteDeps,
         satisfied: mfaSatisfied(policy.mode, state, freshDevice) && (!policy.forceTotp || state.totp) && (!state.recovering || state.totp),
         enrollmentRequired: !user.totp_enabled && !credentials.length && !state.recovering && !state.enrollVerified,
         enrollMailAvailable: await isSmtpConfigured(mailDeps()),
-        passkeysAvailable: !!deps.env.WEBAUTHN_ORIGIN && !isIP(new URL(deps.env.WEBAUTHN_ORIGIN).hostname) };
+        passkeyOrigin: passkeyOrigin() };
     } catch (error) { return fail(reply, error); }
   });
   app.post('/api/v2/mfa/login/totp-setup', limits, async (req, reply) => {
@@ -341,7 +346,7 @@ export function registerPasskeyRoutes(app: FastifyInstance, deps: MfaRouteDeps,
     } catch (error) { return fail(reply, error); }
   });
   app.get('/api/v2/mfa/passkeys', async (req, reply) => {
-    try { const { uid } = requireSession(req); return { keys: await app.db.selectFrom('user_passkeys').select(['id', 'label', 'created_at']).where('user_id', '=', uid).execute() }; }
+    try { const { uid } = requireSession(req); return { origin: passkeyOrigin(), keys: await app.db.selectFrom('user_passkeys').select(['id', 'label', 'created_at']).where('user_id', '=', uid).execute() }; }
     catch (error) { return fail(reply, error); }
   });
   // Wiederherstellungscodes haben 128 Bit Zufall -- ein ungeschluesselter SHA-256 genuegt und bleibt nach

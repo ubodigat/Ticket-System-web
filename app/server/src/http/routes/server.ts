@@ -36,7 +36,7 @@ export function registerServerRoutes(app: FastifyInstance, deps: ServerRouteDeps
   app.get('/api/v2/server', async (req, reply) => {
     try {
       requireSuperadmin(req);
-      return reply.header('cache-control', 'no-store').send(await server.status());
+      return reply.header('cache-control', 'no-store').send({ ...await server.status(), installDir: deps.env.HOST_INSTALL_DIR ?? null });
     } catch (error) { return routeError(app, reply, error); }
   });
 

@@ -116,7 +116,9 @@ Eingestellt wird alles unter **Systemeinstellungen › Adresse & HTTPS** (nur Su
   muss im öffentlichen DNS auf den Anschluss zeigen; Status und Fehlermeldung stehen in der Oberfläche.
 - **Let’s Encrypt nur intern:** siehe [Gültiges Zertifikat ohne Zugriff aus dem Internet](#gültiges-zertifikat-ohne-zugriff-aus-dem-internet).
 - **Eigenes Zertifikat:** Zertifikat mit Zwischenzertifikaten und unverschlüsselter Schlüssel. Geprüft
-  werden Format, Ablauf, Name und ob der Schlüssel passt. Vor dem Ablauf ein neues hochladen.
+  werden Format, Ablauf, Name und ob der Schlüssel passt. Danach ruft das Ticketsystem die Adresse selbst ab: Kommt
+  das Zertifikat nicht an, gelten wieder die bisherigen Einstellungen. „Auslieferung“ zeigt den aktuellen Stand. Vor
+  dem Ablauf ein neues hochladen; drei Wochen vorher erscheint dort ein Hinweis.
 - **Stammzertifikat** für die Arbeitsplätze: `https://<Adresse>/ticket-system-ca.crt`. Der Fingerabdruck
   steht in der Oberfläche und in der Ausgabe des Installers. Es ist auf die Adressen dieses Ticketsystems
   beschränkt (Name Constraints) und sein Schlüssel wird nach dem Ausstellen verworfen: Selbst wer den Server
@@ -125,13 +127,16 @@ Eingestellt wird alles unter **Systemeinstellungen › Adresse & HTTPS** (nur Su
 - **Neue Adresse = neues Stammzertifikat:** Kommt ein Name oder eine IP-Adresse dazu, die das bisherige nicht
   abdeckt, entsteht ein neues. Die Oberfläche sagt das nach dem Speichern an; das neue verteilen und das alte
   von den Arbeitsplätzen entfernen.
-- **Nach einem Wechsel der Adresse** Passkeys neu registrieren und in Microsoft Entra die Redirect-URI
+- **Passkeys** funktionieren nur unter der eingestellten Adresse, nicht über die IP-Adresse des Servers.
+- **Nach einem Wechsel der Adresse** Passkeys neu registrieren (auch bei der Anmeldung mit Authenticator-Code
+  möglich) und in Microsoft Entra die Redirect-URI
   anpassen.
 
 ### Gültiges Zertifikat ohne Zugriff aus dem Internet
 
 Let’s Encrypt kann die Domain über einen DNS-Eintrag prüfen (DNS-01). Der Server muss dann nicht aus dem
 Internet erreichbar sein, und auf den Geräten ist nichts einzurichten. Nötig ist eine öffentliche Domain.
+Die Knöpfe zu beiden Anleitungen stehen unter **Systemeinstellungen › Adresse & HTTPS** immer da.
 
 **Automatisch, wenn Cloudflare das DNS der Domain verwaltet:**
 
@@ -139,7 +144,8 @@ Internet erreichbar sein, und auf den Geräten ist nichts einzurichten. Nötig i
    die eigene Domain und ohne Ablaufdatum. Der Knopf „Anleitung: Cloudflare-Token“ zeigt die Schritte.
 2. Unter **Systemeinstellungen › Adresse & HTTPS** die Adresse eintragen, „Automatisch von Let’s Encrypt, nur
    intern erreichbar“ wählen, Token und E-Mail-Adresse eintragen und übernehmen.
-3. Im internen DNS einen A-Eintrag für den Namen auf den Server anlegen.
+3. Im internen DNS einen A-Eintrag für den Namen auf den Server anlegen. Alle Geräte müssen diesen DNS-Server
+   benutzen, auch über IPv6 (DHCPv6, Router Advertisement) und im Browser (DNS über HTTPS).
 
 Der Server braucht ausgehend HTTPS zu `api.cloudflare.com` und Let’s Encrypt sowie DNS (Port 53, UDP und TCP) zu
 `1.1.1.1` und `1.0.0.1`. Den Eintrag `_acme-challenge` legt das Ticketsystem selbst an und löscht ihn wieder. Das
@@ -149,8 +155,24 @@ Das Token liegt mit der KEK verschlüsselt im Datenverzeichnis des Containers un
 Nach einer Wiederherstellung auf einem neuen Server neu eintragen. Bei Verdacht auf Missbrauch bei Cloudflare
 widerrufen und ein neues eintragen.
 
-**Bei jedem anderen DNS-Anbieter** das Zertifikat mit certbot holen und hochladen. Der Knopf „Anleitung: certbot“
-zeigt alle Befehle mit der eingetragenen Adresse. Das Hochladen ist vor jedem Ablauf zu wiederholen.
+**Bei jedem anderen DNS-Anbieter** das Zertifikat mit certbot holen, am besten direkt auf dem Server des Ticketsystems.
+Der Knopf „Anleitung: certbot“ zeigt alle Befehle; sie enthalten die Domain, die man dort eintippt. Danach als root:
+
+```bash
+bash /opt/ticket-system/app/scripts/import-certificate.sh helpdesk.example.com
+```
+
+- Der Befehl liest `/etc/letsencrypt/live/<Name>`, prüft das Zertifikat und stellt Adresse und Zertifikat ein, sofort und
+  ohne Neustart. SSH und ein Download sind nicht nötig. Liegen `fullchain.pem` und `privkey.pem` woanders, den Ordner
+  als zweite Angabe anhängen.
+- Lief certbot auf einem anderen Rechner, beide Dateien in der Oberfläche hochladen.
+- **Erneuerung von Hand:** Mit `--manual` erneuert certbot nicht von selbst. Anfordern und Übernehmen vor jedem Ablauf
+  wiederholen. Let’s Encrypt stellt derzeit für 90 Tage aus, ab dem 10.02.2027 für 64 und ab dem 16.02.2028 für 45 Tage.
+- **Erneuerung von selbst:** Das geht mit einem certbot-Plugin, das den TXT-Eintrag beim eigenen DNS-Anbieter setzt. Das
+  Zertifikat einmal wie oben übernehmen, dann mit dem Plugin anfordern und
+  `--deploy-hook "bash /opt/ticket-system/app/scripts/import-certificate.sh"` anhängen. Der Hook tauscht nur das gerade
+  benutzte Zertifikat aus; eine andere Auswahl in der Oberfläche bleibt bestehen. Laufen die Container in diesem Moment
+  nicht, den Befehl von Hand nachholen. Ab drei Wochen vor dem Ablauf warnt die Seite Adresse & HTTPS.
 
 ### Reverse Proxy und Tunnel
 
@@ -196,7 +218,14 @@ location / {
    docker compose -f app/docker/docker-compose.yml --env-file app/config/.env logs --tail=100 app
    ```
 3. Firewall von Server, Virtualisierung und Router prüfen: nur der HTTPS-Port ist nötig.
-4. Adresse, Zertifikat und Proxy zurücksetzen: `bash install/install.sh --reset-address`.
+4. Falsches Zertifikat: nachsehen, was der Server für den Namen ausliefert. Ohne `-servername` erscheint immer das
+   selbst signierte Zertifikat der IP-Adresse.
+
+   ```bash
+   openssl s_client -connect <IP-des-Servers>:443 -servername helpdesk.example.com </dev/null 2>/dev/null | openssl x509 -noout -subject -issuer -dates
+   ```
+5. Falsches Ziel: `nslookup helpdesk.example.com` am Arbeitsplatz muss die Adresse des Servers nennen.
+6. Adresse, Zertifikat und Proxy zurücksetzen: `bash install/install.sh --reset-address`.
 
 Ein Ping sagt nichts über HTTPS aus. `/health` ist von außen absichtlich gesperrt.
 
@@ -262,7 +291,58 @@ Unter **Systemeinstellungen › Info & Updates** erstellen und spielen Superadmi
 
 ### Externe Kopie
 
-In `app/config/.env` eintragen:
+Eine Sicherung nur auf dem Server schützt weder vor einem Ausfall noch vor einem Angriff. Deshalb warnt die
+Oberfläche, bis eine externe Kopie eingerichtet ist: **Systemeinstellungen › Info & Updates › Externe Kopie
+einrichten** (nur Superadmins). Die Anleitungen dazu öffnen sich im Dialog.
+
+#### NAS oder Windows-Freigabe
+
+Das Ticketsystem kopiert jede neue Sicherung selbst auf die Freigabe.
+
+1. Auf dem NAS einen gemeinsamen Ordner anlegen, zum Beispiel `ticket-backup`. Den Papierkorb ausschalten, sonst
+   bleiben gelöschte Sicherungen liegen.
+2. Ein eigenes Konto mit langem, zufälligem Passwort anlegen. Es darf nur diesen Ordner lesen und beschreiben
+   und sich nicht an der Weboberfläche des NAS anmelden. SMB kennt keine Zwei-Faktor-Anmeldung: Auch bei einem Konto
+   mit 2FA genügt dort das Passwort. Deshalb nie das eigene Konto oder ein Administratorkonto verwenden.
+3. SMB 3 mit Verschlüsselung erlauben. Port 445 muss vom Ticketserver zum NAS offen sein, nie aus dem Internet.
+4. Im Ticketsystem Adresse, Freigabe, Benutzer und Passwort eintragen und **Verbindung testen und speichern**.
+
+Oder auf dem Server als root (das Passwort wird abgefragt):
+
+```bash
+bash app/scripts/backup-target.sh smb //nas.example.com/ticket-backup --user=ticket-backup --keep=30
+bash app/scripts/backup-target.sh status   # Stand anzeigen
+bash app/scripts/backup-target.sh copy     # neueste Sicherung erneut kopieren
+bash app/scripts/backup-target.sh none     # abschalten
+```
+
+- Auf der Freigabe entsteht der Ordner `ticket-system-<Kennung>`. Aufgeräumt wird nur dort und nur bei eigenen
+  Sicherungen: die neuesten 30, einstellbar ab 7; `0` löscht nie.
+- Voraussetzung ist Debian 12 oder Ubuntu 22.04 oder neuer. `smbclient` wird beim Einrichten installiert.
+- Das Passwort liegt in `app/config/secrets/backup-target.env`, lesbar nur für root.
+- **Schutz vor Angriffen:** Wer den Server übernimmt, kann mit diesem Konto auch die Kopien löschen. Deshalb auf dem
+  NAS regelmäßige, möglichst unveränderliche Schnappschüsse des Ordners einrichten.
+
+#### Eigenes Backup-Programm
+
+Veeam, Synology Active Backup und ähnliche Programme holen die Sicherungen selbst ab. Dafür den Ordner
+`app/backups/` der Installation sichern und im Dialog **Eigenes Backup-Programm** wählen. Die Dateien darin sind fertig
+verschlüsselt und vollständig; den Job nach der nächtlichen Sicherung einplanen (Zeitpunkt:
+`systemctl list-timers ticket-system-backup.timer`).
+
+Das Ticketsystem kann nicht prüfen, ob das Programm läuft. Kann es nach einem erfolgreichen Lauf einen Befehl
+ausführen, erscheint damit das Datum in der Oberfläche:
+
+```bash
+bash app/scripts/backup-target.sh external-done
+```
+
+Wer den ganzen Server sichert, sichert auch die KEK und alle Schlüssel mit. Ein solches Backup deshalb immer mit
+eigener Verschlüsselung anlegen und den Zugriff darauf einschränken.
+
+#### restic oder S3
+
+In `app/config/.env` eintragen. Gilt nur, solange im Dialog nichts eingerichtet ist:
 
 ```
 # restic (z. B. rest-server mit --append-only)
@@ -272,9 +352,15 @@ BACKUP_RESTIC_PASSWORD_FILE=/root/.restic-ticket-system
 BACKUP_S3_URI=s3://firma-backups/ticket-system
 ```
 
-Solange keine externe Kopie besteht, warnt die Oberfläche. Ebenso, solange ein Wiederherstellungs-Kit
-unter `app/` liegt: Kit herunterladen, getrennt von der Passphrase aufbewahren, dann
-`shred -u app/recovery-kit-*`.
+#### Wenn die Kopie fehlschlägt
+
+Die lokale Sicherung bleibt erhalten, Updates laufen weiter, und die Oberfläche nennt den Grund. `backup.sh` endet mit
+Rückgabewert 3. Die nächste Sicherung versucht es erneut; dabei wird nur diese neue Datei kopiert.
+
+#### Wiederherstellungs-Kit
+
+Die Oberfläche warnt auch, solange ein Wiederherstellungs-Kit unter `app/` liegt: Kit herunterladen, getrennt von
+der Passphrase und nicht am Ort der externen Kopie aufbewahren, dann `shred -u app/recovery-kit-*`.
 
 ### Löschkonzept für Sicherungen
 
@@ -285,6 +371,8 @@ Verweildauer eines gelöschten Datensatzes ist deshalb die Aufbewahrungsdauer de
 | Ort | Aufbewahrung | Festgelegt durch |
 | --- | --- | --- |
 | `app/backups/` | die neuesten `BACKUP_KEEP_LOCAL` Sicherungen (Standard 14 = 14 Tage bei täglichem Timer) | `app/config/.env` |
+| NAS oder Windows-Freigabe | die neuesten 30 Kopien, einstellbar; Papierkorb und Schnappschüsse des NAS verlängern das | Dialog „Externe Kopie“ und Einstellungen des NAS |
+| Eigenes Backup-Programm | Aufbewahrung des Backup-Jobs | Einstellungen des Programms |
 | restic | `restic forget --keep-daily 14 --keep-monthly 6 --prune` | Betreiber des Repositories (der Server schreibt nur, `--append-only`) |
 | S3 | Object-Lock-Aufbewahrung plus Lifecycle-Regel (z. B. 180 Tage) | Bucket-Konfiguration |
 | Sicherung aus der Oberfläche | Datei der herunterladenden Person | eigenes Löschkonzept der Organisation |
@@ -395,6 +483,10 @@ bash install/install.sh
 bash app/scripts/restore.sh --with-secrets recovery-kit-*.tar.gz.gpg ticket-system-data-*.sql.gz.gpg
 bash install/install.sh
 ```
+
+Liegt die Sicherung auf einem NAS oder im Backup-Programm, die Datei `ticket-system-data-*.sql.gz.gpg` zuerst auf den
+Server kopieren, zum Beispiel nach `app/backups/`. Zusätzlich braucht man immer das Wiederherstellungs-Kit und
+dessen Passphrase.
 
 Eine ältere Sicherung lässt sich nach einem Update einspielen; der anschließende Installer-Lauf bringt
 das Schema auf den aktuellen Stand, ohne Daten zu verlieren. Restore-Test mindestens vierteljährlich

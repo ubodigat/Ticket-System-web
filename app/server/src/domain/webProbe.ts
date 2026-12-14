@@ -40,6 +40,22 @@ export function trustedCertificate(name: string, port: number, ca?: string): Pro
   });
 }
 
+// Liefert der Webserver fuer diesen Namen genau dieses Zertifikat aus (Kette als PEM, das eigene zuerst)?
+// Vertraut wird dabei nur diesem einen Zertifikat -- jedes andere laesst die Verbindung scheitern.
+export function servesCertificate(pem: string, name: string, port: number): Promise<boolean> {
+  return new Promise(resolve => {
+    let expected: X509Certificate;
+    try { expected = new X509Certificate(pem); } catch { resolve(false); return; }
+    const socket = connect({ host: '127.0.0.1', port, servername: name, timeout: 4000, ca: expected.toString(), allowPartialTrustChain: true }, () => {
+      const same = socket.getPeerCertificate().raw?.equals(expected.raw) === true;
+      socket.destroy();
+      resolve(same);
+    });
+    socket.on('error', () => { socket.destroy(); resolve(false); });
+    socket.on('timeout', () => { socket.destroy(); resolve(false); });
+  });
+}
+
 // Antworten Webserver, App und Datenbank? "localhost" deckt das selbst signierte Zertifikat immer ab, auch
 // wenn fuer die eingestellte Adresse ein anderes gilt.
 export function healthStatus(ca: string, port: number): Promise<number> {

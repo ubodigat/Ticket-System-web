@@ -6,16 +6,18 @@ The Original Developer is the Initial Developer: U:Bodigat.
 The Initial Developer of the Original Code is U:Bodigat. All portions of the code written by U:Bodigat are Copyright (c) 2026 U:Bodigat. All Rights Reserved.
 Contributors: see CONTRIBUTORS.md and CHANGES.md.
 */
-// Systemeinstellungen > Adresse & HTTPS (nur Superadmins): Adresse, Zertifikat, vorgeschalteter Proxy und
 // Anleitungen zu Systemeinstellungen > Adresse & HTTPS: Zertifikat mit certbot holen (jeder DNS-Anbieter) und
-// Cloudflare-Token fuer die automatische DNS-Bestaetigung anlegen.
+// Cloudflare-Token fuer die automatische DNS-Bestaetigung anlegen. Das Domain-Feld ist immer leer: Text und Befehle
+// enthalten nur, was hier eingetippt wird, nie eine Adresse aus den Einstellungen.
 import { Utils } from './utils.js';
 import { Lang } from './lang.js';
 import { AdminBoard } from './admin-board.js';
 
+// Alle Namen duerfen mit "https://" und Pfad hineinkopiert werden -- uebernommen wird nur der Name.
+export const cleanAddress = value => value.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '');
 const HOST = /^(?=.{1,253}$)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$/;
-// Der Name landet in Befehlen zum Kopieren: nur ein gueltiger Name, sonst das Beispiel.
-export const guideHost = value => (HOST.test(value) && /[a-z]/.test(value) ? value : 'helpdesk.example.com');
+// Der Name landet in Befehlen zum Kopieren: nur ein gueltiger Name, sonst der Platzhalter.
+export const guideHost = value => { const name = cleanAddress(value); return HOST.test(name) && /[a-z]/.test(name) ? name : Lang.t('certGuidePlaceholder'); };
 
 const code = text => `<div class="code-copy"><pre class="update-guide-code"><code>${Utils.esc(text)}</code></pre>${AdminBoard.copyButton()}</div>`;
 const step = (title, ...parts) => `<li><strong>${Utils.esc(title)}</strong>${parts.join('')}</li>`;
@@ -24,35 +26,56 @@ const text = (key, values) => `<p>${Utils.esc(values ? Lang.format(key, values) 
 function open(id, title, intro, steps, note) {
     const modal = AdminBoard.openDialog({
         id, title: Lang.t(title), icon: 'book-open', size: 'lg',
-        body: `<div class="cert-guide">${text(intro)}<ol>${steps.join('')}</ol><div class="callout callout-info">${Utils.esc(Lang.t(note))}</div></div>`
+        body: `<div class="cert-guide">${text(intro)}
+            <div class="field"><label for="${id}-domain">${Utils.esc(Lang.t('certGuideDomain'))}</label>
+                <input id="${id}-domain" type="text" maxlength="300" autocomplete="off" spellcheck="false" placeholder="helpdesk.example.com">
+                <p class="hint">${Utils.esc(Lang.t('certGuideDomainHint'))}</p></div>
+            <ol></ol><div class="callout callout-info">${Utils.esc(Lang.t(note))}</div></div>`
     });
+    const input = modal.querySelector(`#${id}-domain`);
+    const render = () => {
+        modal.querySelector('.cert-guide ol').innerHTML = steps(guideHost(input.value)).join('');
+        if (window.lucide) lucide.createIcons();
+    };
+    input.oninput = render;
+    render();
     modal.querySelector('.cert-guide').addEventListener('click', AdminBoard.handleCopyClick);
 }
 
+// Interner DNS-Eintrag und Endkontrolle gelten fuer beide Wege.
+const dnsStep = (name, server) => step(Lang.t('certGuideDns'), text('certGuideDnsText', { name, address: server }), text('certGuideDnsClients'));
+const checkStep = (name, server, port) => step(Lang.t('certGuideCheck'), text('certGuideCheckUi'),
+    text('certGuideCheckServer'), code(`openssl s_client -connect ${server}:${port} -servername ${name} </dev/null 2>/dev/null | openssl x509 -noout -subject -issuer -dates`), text('certGuideCheckSni'),
+    text('certGuideCheckClient'), code(`nslookup ${name}`), code(`curl.exe -I https://${name}${port === 443 ? '' : `:${port}`}/`), text('certGuideCheckResult', { address: server }));
+
 export const CertificateGuide = {
-    certbot: (address, serverAddress) => {
-        const name = guideHost(address);
+    certbot: (serverAddress, port = 443) => open('certbot-guide', 'certbotGuideTitle', 'certbotGuideIntro', name => {
         const record = `_acme-challenge.${name}`;
-        open('certbot-guide', 'certbotGuideTitle', 'certbotGuideIntro', [
-            step(Lang.t('certbotGuideInstall'), text('certbotGuideInstallText'), code('sudo apt-get update && sudo apt-get install -y certbot')),
-            step(Lang.t('certbotGuideRequest'), text('certbotGuideRequestText'), code(`sudo certbot certonly --manual --preferred-challenges dns --cert-name ${name} -d ${name}`)),
-            step(Lang.t('certbotGuideRecord'), text('certbotGuideRecordText'), code(record), text('certbotGuideRecordCheck'), code(`nslookup -type=TXT ${record} 1.1.1.1`), text('certbotGuideRecordDone')),
-            step(Lang.t('certbotGuideFiles'), text('certbotGuideFilesText'),
-                code(`sudo install -m 600 -o "$(id -un)" /etc/letsencrypt/live/${name}/fullchain.pem /etc/letsencrypt/live/${name}/privkey.pem "$HOME/"`)),
-            step(Lang.t('certbotGuideUpload'), text('certbotGuideUploadText', { name }), code('rm "$HOME/fullchain.pem" "$HOME/privkey.pem"')),
-            step(Lang.t('certGuideDns'), text('certGuideDnsText', { name, address: serverAddress || '–' })),
-            step(Lang.t('certbotGuideRenew'), text('certbotGuideRenewText'))
-        ], 'certbotGuideNote');
-    },
-    cloudflare: (address, serverAddress) => {
-        const name = guideHost(address);
-        open('cloudflare-guide', 'cloudflareGuideTitle', 'cloudflareGuideIntro', [
+        const server = serverAddress || Lang.t('certGuideServerPlaceholder');
+        const script = 'app/scripts/import-certificate.sh';
+        return [
+            step(Lang.t('certbotGuideInstall'), text('certbotGuideInstallText'), code('apt-get update && apt-get install -y certbot openssl bind9-dnsutils')),
+            step(Lang.t('certbotGuideRequest'), text('certbotGuideRequestText'), code(`certbot certonly --manual --preferred-challenges dns --cert-name ${name} -d ${name}`)),
+            step(Lang.t('certbotGuideRecord'), text('certbotGuideRecordText'), code(record), text('certbotGuideRecordCheck'), code(`nslookup -type=TXT ${record} 1.1.1.1`), text('certbotGuideRecordDone'), text('certbotGuideRecordOnce')),
+            step(Lang.t('certbotGuideImport'), text('certbotGuideImportText'), code(AdminBoard.serverCommand(script, name)), text('certbotGuideImportDone', { name }),
+                text('certbotGuideImportOther'), code(`/etc/letsencrypt/live/${name}/`)),
+            dnsStep(name, server),
+            checkStep(name, server, port),
+            step(Lang.t('certbotGuideRenew'), text('certbotGuideRenewText'),
+                text('certbotGuideRenewAuto'), code(`--deploy-hook "${AdminBoard.serverCommand(script)}"`),
+                text('certbotGuideRenewExpired', { address: `https://${server}${port === 443 ? '' : `:${port}`}` }))
+        ];
+    }, 'certbotGuideNote'),
+    cloudflare: (serverAddress, port = 443) => open('cloudflare-guide', 'cloudflareGuideTitle', 'cloudflareGuideIntro', name => {
+        const server = serverAddress || Lang.t('certGuideServerPlaceholder');
+        return [
             step(Lang.t('cloudflareGuideOpen'), text('cloudflareGuideOpenText')),
             step(Lang.t('cloudflareGuidePermissions'), text('cloudflareGuidePermissionsText')),
             step(Lang.t('cloudflareGuideZone'), text('cloudflareGuideZoneText')),
+            step(Lang.t('cloudflareGuideFirewall'), text('cloudflareGuideFirewallText')),
             step(Lang.t('cloudflareGuideCopy'), text('cloudflareGuideCopyText')),
-            step(Lang.t('certGuideDns'), text('certGuideDnsText', { name, address: serverAddress || '–' })),
-            step(Lang.t('cloudflareGuideFirewall'), text('cloudflareGuideFirewallText'))
-        ], 'cloudflareGuideNote');
-    }
+            dnsStep(name, server),
+            checkStep(name, server, port)
+        ];
+    }, 'cloudflareGuideNote')
 };

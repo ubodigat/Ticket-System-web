@@ -64,7 +64,7 @@ MariaDB verschlüsselt Tabellen, Redo-/Undo-Logs, temporäre Dateien, Aria-Tabel
 
 Datensicherungen auf dem Server (`app/scripts/backup.sh`) sind asymmetrisch (OpenPGP)
 verschlüsselt; der private Schlüssel liegt nur im Wiederherstellungs-Kit. Sie enthalten weder KEK
-noch `.env`.
+noch `.env`. Auf ein NAS werden genau diese Dateien kopiert, zusätzlich über SMB 3 mit erzwungener Verschlüsselung.
 
 Sicherungen aus der Oberfläche (`domain/backup.ts`, Format 2) sind mit AES-256-GCM verschlüsselt;
 der Schlüssel entsteht per scrypt (N = 2^18, r = 8, p = 1) aus der Sicherungs-Passphrase. Der

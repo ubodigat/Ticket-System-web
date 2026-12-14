@@ -51,6 +51,15 @@ Arbeitsspeicher der App lesen und damit entschlüsselte Daten sehen.
   KEK verschlüsselt gespeichert; im Klartext liegt es nur in einem tmpfs, lesbar für App und Webserver. Weder
   Webserver-Konfiguration noch Protokoll oder Schnittstelle enthalten es. Betreiber beschränken es auf eine Domain.
 
+- Das optionale NAS-Konto für die externe Kopie darf nur seinen Ordner lesen und beschreiben. Sein Passwort liegt in
+  einer nur für root lesbaren Datei auf dem Server; die App sieht es nur beim Einrichten und kann es danach nicht mehr
+  lesen. Es gilt nur für denselben Server und Benutzer, lässt sich also nicht an ein anderes Ziel umleiten.
+  SMB kennt keinen zweiten Faktor; das Passwort allein schützt den Zugriff.
+
+- Der Befehl `import-certificate.sh` ändert Adresse und Zertifikat ohne Passwort und 2FA-Code. Er braucht root auf dem
+  Server, und root kann Schlüssel und Einstellungen ohnehin lesen und ändern. Im Container nimmt ihn ein eigener Socket
+  entgegen, dessen Verzeichnis nur der App-Benutzer betreten darf; über das Netz ist er nicht erreichbar.
+
 ## 5. Bekannte Grenzen
 
 - Das globale Grob-Limit (1000 Anfragen/Minute je Adresse) liegt im Speicher und beginnt bei einem
@@ -79,6 +88,13 @@ Arbeitsspeicher der App lesen und damit entschlüsselte Daten sehen.
   eigener Benutzer und schreibgeschütztes Dateisystem; das Protokoll von `app` nennt das beim Start.
 - Das Startprogramm im Container läuft als root mit genau vier Rechten (Verzeichnisse zuweisen, Benutzer
   wechseln, Dienste beenden). Es nimmt nur feste Befehle der App entgegen.
+- Die externe Kopie auf ein NAS überträgt ein eigener Prozess ohne Rechte (`smbclient` in einer abgeschotteten
+  systemd-Unit, kurzlebiger Benutzer). Er erhält nur die schon verschlüsselte Sicherung und die Zugangsdaten des NAS.
+  SMB 3 mit Verschlüsselung ist Pflicht. Die Echtheit des NAS stützt sich auf die Anmeldung (NTLMv2), nicht auf ein
+  Zertifikat; NAS und Ticketserver gehören deshalb in ein vertrauenswürdiges Netz.
+- Wer die App übernimmt, kann die externe Kopie abschalten oder die Zahl der Kopien auf 7 senken, aber keine
+  bestimmten Kopien löschen. Wer root auf dem Server wird, kann alle Kopien löschen, die das NAS-Konto löschen darf.
+  Dagegen helfen nur unveränderliche Schnappschüsse auf dem NAS.
 - Wer die App vollständig übernimmt, kann Adresse, Zertifikat und Virenscanner ändern, aber keinen Code als
   root auf dem Server ausführen und mit dem Stammzertifikat keine Zertifikate für fremde Webseiten ausstellen.
 - Mehrmandantenfähigkeit mit strikter Trennung ist nicht vorgesehen.

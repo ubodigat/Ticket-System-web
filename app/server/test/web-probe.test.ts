@@ -9,7 +9,7 @@ Contributors: see CONTRIBUTORS.md and CHANGES.md.
 import { createServer } from 'node:https';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createLocalCa, issueLocalCertificate } from '../src/domain/localCertificates.js';
-import { healthStatus, storedCertificate, trustedCertificate } from '../src/domain/webProbe.js';
+import { healthStatus, servesCertificate, storedCertificate, trustedCertificate } from '../src/domain/webProbe.js';
 
 const NAMES = ['192.0.2.10', 'helpdesk.example.test'];
 const cleanups: Array<() => void> = [];
@@ -45,6 +45,16 @@ describe('Verbindungen zum eigenen Webserver', () => {
       .toEqual({ issuer: 'Ticketsystem (selbst signiert)', validTo: expect.stringMatching(/^\d{4}-.*Z$/) });
     expect(await trustedCertificate('other.example.test', web.port, web.ca.root)).toBeNull();
     expect(await trustedCertificate('helpdesk.example.test', web.port)).toBeNull();
+  });
+  it('erkennt, ob genau das hinterlegte Zertifikat ausgeliefert wird', async () => {
+    const web = await webServer();
+    const name = 'helpdesk.example.test';
+    // Auch ohne das Stammzertifikat zu kennen -- verglichen wird das Zertifikat selbst.
+    expect(await servesCertificate(web.served.certificate, name, web.port)).toBe(true);
+    expect(await servesCertificate(issueLocalCertificate(web.ca, NAMES).certificate, name, web.port)).toBe(false);
+    expect(await servesCertificate(issueLocalCertificate(createLocalCa(NAMES), NAMES).certificate, name, web.port)).toBe(false);
+    expect(await servesCertificate('kaputt', name, web.port)).toBe(false);
+    expect(await servesCertificate(web.served.certificate, name, 1)).toBe(false);
   });
   it('liest Aussteller und Ablauf aus einer Zertifikatsdatei', async () => {
     const { served } = await webServer();

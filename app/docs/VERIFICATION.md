@@ -1,6 +1,6 @@
 # Prüfstand und Grenzen
 
-Stand: 13.12.2026. Diese Seite nennt, was automatisch geprüft wird und was jede Installation selbst prüfen
+Stand: 14.12.2026. Diese Seite nennt, was automatisch geprüft wird und was jede Installation selbst prüfen
 muss. Erfolgreiche Tests und ein leerer Schwachstellenscan garantieren weder Fehlerfreiheit noch das Fehlen
 aller Sicherheitslücken.
 
@@ -34,8 +34,10 @@ beim nächsten Container-Build ausgeführt; er wurde auf dem lokalen Windows-PC 
 | Oberfläche | `app/server/test/web-structure.test.ts`: Syntax aller Module, Importe, unbekannte Namen, Sprachschlüssel und ob jeder API-Aufruf zu einer vorhandenen Server-Route passt | Keine echte Bedienung, Datenfelder werden nicht verglichen |
 | Datenbank | `app/tests/mariadb-*.mjs` gegen eine echte MariaDB: Schema-Abgleich, Sicherung und Wiederherstellung, gleichzeitige Ticketnummern, Blättern, Auswertung, Löschregeln (UTC und Europe/Berlin) | Kleine Datenmengen, kein Lasttest |
 | Dateiverschlüsselung | `app/tests/mariadb-encryption-at-rest.sh` sucht Klartext in den Datenbankdateien | Host-Datenträger nicht enthalten |
-| Container | `app/tests/container.sh` baut das Image, installiert beide Container und prüft Adresse, Zertifikate, Vorschau, Virenscanner und die Abschottung der Office-Vorschau | Kein echtes Let’s-Encrypt-Zertifikat |
+| Container | `app/tests/container.sh` baut das Image, installiert beide Container und prüft Adresse, Zertifikate (auch den Wechsel im laufenden Betrieb), Vorschau, Virenscanner und die Abschottung der Office-Vorschau | Kein echtes Let’s-Encrypt-Zertifikat |
 | Installer und Betrieb | Shell-Tests unter `app/tests/` für Installer, Sicherung, Updater und Signaturen | Docker ist teilweise simuliert |
+| Zertifikat vom Server | `app/tests/import-certificate.sh` mit nachgebildetem Docker; `app/tests/container.sh` mit echten Containern | certbot selbst wird nicht ausgeführt |
+| Externe Kopie | `app/tests/backup-target.sh` mit nachgebildeter Freigabe; `app/tests/backup-target-samba.sh` mit echtem Samba-Server, `smbclient` und systemd-Abschottung | Kein echtes NAS, kein Windows-Server |
 | Abhängigkeiten | `npm audit`, OSV-Scan, Scan der Container-Images (`app/tests/image-scan.sh`, zusätzlich wöchentlich) | Nur bekannte Schwachstellen; noch nicht behebbare werden nur gemeldet |
 
 ## Nicht automatisch geprüft
@@ -44,13 +46,15 @@ beim nächsten Container-Build ausgeführt; er wurde auf dem lokalen Windows-PC 
   Abläufe kurz durchgehen.
 - **Barrierefreiheit:** keine vollständige Prüfung nach WCAG 2.2 AA.
 - **Last:** kein Nachweis für bestimmte Benutzer- oder Ticketzahlen.
-- **Externe Dienste:** SMTP, LDAP, Passkey-Geräte, Let’s Encrypt (auch per DNS über Cloudflare), Reverse Proxy und Tunnel hängen von
-  der eigenen Umgebung ab und müssen dort getestet werden.
+- **Externe Dienste:** SMTP, LDAP, Passkey-Geräte, Let’s Encrypt (auch per DNS über Cloudflare), Reverse Proxy, Tunnel,
+  NAS-Geräte und Backup-Programme (Veeam, Synology Active Backup) hängen von der eigenen Umgebung ab und müssen dort getestet werden.
 
 ## Nach der Installation selbst prüfen
 
 1. Anmelden, Ticket anlegen, Anhang hochladen und die Vorschau öffnen.
 2. Test-E-Mail unter Systemeinstellungen › E-Mail senden, falls eingerichtet.
 3. Den Restore-Test der automatischen Sicherung ausführen ([Wiederherstellung](OPERATIONS.md#wiederherstellung)).
-4. Adresse und Zertifikat von einem Arbeitsplatz aus öffnen
+4. Die externe Kopie einrichten und nachsehen, ob die Datei am Ziel liegt
+   ([Externe Kopie](OPERATIONS.md#externe-kopie)).
+5. Adresse und Zertifikat von einem Arbeitsplatz aus öffnen
    ([Wenn die Seite nicht erreichbar ist](OPERATIONS.md#wenn-die-seite-nicht-erreichbar-ist)).

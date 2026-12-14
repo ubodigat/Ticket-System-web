@@ -10,7 +10,7 @@ oder Datenbank). Auf diesem Server **als root** ausführen; Docker und alle ben�
 installiert der Befehl selbst. Empfohlen: mindestens 4 GB RAM, mit Virenscanner 6 GB.
 
 ```bash
-bash -c 'set -euo pipefail; if ! command -v curl >/dev/null; then apt-get update && apt-get install -y curl ca-certificates; fi; f=$(mktemp); trap "rm -f \"$f\"" EXIT; curl -fsSL https://raw.githubusercontent.com/ubodigat/Ticket-System-web/main/install/install.sh -o "$f"; printf "%s  %s\n" "d15a029b5166dad8f1b68b2e2c43bf93202c90888096859d80756324833da484" "$f" | sha256sum -c -; INSTALL_MANIFEST_SHA256=59a28aed68aaa446d28b867118a4101f5f732d4af98648ac9ac3297ea68fc7d7 bash "$f"'
+bash -c 'set -euo pipefail; if ! command -v curl >/dev/null; then apt-get update && apt-get install -y curl ca-certificates; fi; f=$(mktemp); trap "rm -f \"$f\"" EXIT; curl -fsSL https://raw.githubusercontent.com/ubodigat/Ticket-System-web/main/install/install.sh -o "$f"; printf "%s  %s\n" "4b8e4eaca67bfe77c14b919440e0a700cf8957e0a034d430c960388964ce07fc" "$f" | sha256sum -c -; INSTALL_MANIFEST_SHA256=baf7b617646287648567327c9aa9d9a88e23fdf26bb1bb39a798c17824836b3b bash "$f"'
 ```
 
 Der Befehl prüft das Installationsskript **vor der Ausführung** und danach alle Dateien des
@@ -129,7 +129,9 @@ Passkey-Regel verlangt den Passkey weiterhin bei jeder Anmeldung.
 
 Passkeys benötigen einen **Namen mit vertrauenswürdigem HTTPS**, eine IP-Adresse reicht nicht. Sie sind
 an die Adresse gebunden, unter der sie eingerichtet wurden, und müssen nach einer Änderung der Adresse
-neu registriert werden. Die Pflicht zu Passkeys lässt sich nur aktivieren, wenn unter
+neu registriert werden. Das geht auch bei der Anmeldung: Schlägt der Passkey fehl, den Authenticator-Code
+eingeben und „Neuen Passkey für diese Adresse einrichten“ wählen. Wer das Ticketsystem über die IP-Adresse
+öffnet, bekommt statt des Passkeys einen Knopf zur richtigen Adresse. Die Pflicht zu Passkeys lässt sich nur aktivieren, wenn unter
 **Systemeinstellungen › Adresse & HTTPS** ein Name eingetragen ist. Bestehende Sitzungen behalten ihre
 normale Laufzeit; die neue Anmelderegel greift bei der nächsten Anmeldung.
 
@@ -416,6 +418,10 @@ HTTPS-Port, Zurücksetzen der Adresse und Sonderfälle: [Betrieb](app/docs/OPERA
 bash app/scripts/backup.sh
 bash app/scripts/restore.sh
 ```
+
+Gesichert wird täglich und vor jedem Update. Unter **Systemeinstellungen › Info & Updates › Externe Kopie einrichten**
+kopiert das Ticketsystem jede Sicherung verschlüsselt auf ein NAS oder eine Windows-Freigabe, oder ein eigenes
+Backup-Programm wie Veeam oder Synology Active Backup holt sie ab: [Externe Kopie](app/docs/OPERATIONS.md#externe-kopie).
 
 Backup-Anweisungen und erforderliche Parameter in den Skripten beachten. KEK,
 Installations-ID, Datenbank und Konfiguration gehören zusammen; ein Datenbankdump ohne
