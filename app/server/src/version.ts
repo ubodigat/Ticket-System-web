@@ -3,7 +3,7 @@
 // CHANGES.md -- test/version.test.ts prueft das, damit er bei keinem Release vergessen wird.
 // Verwendet fuer Sicherungen: eine Sicherung merkt sich den Stand, mit dem sie erstellt wurde, und
 // das Einspielen warnt bei abweichendem Stand.
-export const APP_RELEASE = '2026.12.14.3';
+export const APP_RELEASE = '2026.12.14.4';
 
 export type ReleaseRelation = 'same' | 'older' | 'newer' | 'unknown';
 

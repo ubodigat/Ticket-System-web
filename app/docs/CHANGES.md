@@ -1,5 +1,15 @@
 # Änderungen
 
+## 14.12.2026 – Sicherung und Wiederherstellung bei langem Installationspfad
+
+- **Langer Installationspfad:** Schlüssel erzeugen und Datensicherungen lesen scheiterte mit „failed to start gpg-agent“.
+  Der temporäre Schlüsselbund liegt jetzt unter `/run` statt neben den Sicherungen. Er wird danach gelöscht, der
+  zugehörige gpg-agent beendet.
+- **Prüfung beim Einspielen:** Eine intakte Sicherung konnte bei vielen Daten als beschädigt gelten („enthält keine
+  Benutzertabelle“). Die Datei wird jetzt einmal vollständig gelesen; abgeschnittene Sicherungen fallen weiterhin auf.
+- Vorhandene Sicherungen und Wiederherstellungs-Kits bleiben gültig.
+- Tests: `app/tests/backup-roundtrip.sh`.
+
 ## 14.12.2026 – Schutz vor Quantencomputern, nur noch TLS 1.3, Dependabot auf Wunsch automatisch
 
 - **Datensicherungen quantensicher:** Neue Sicherungen sind zusätzlich zu RSA-4096 mit ML-KEM-1024 verschlüsselt.

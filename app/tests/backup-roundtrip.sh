@@ -8,7 +8,9 @@ command -v gpg >/dev/null || { echo "gpg fehlt" >&2; exit 1; }
 work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT
 # "! cmd" bricht unter set -e nicht ab -- deshalb ausdruecklich pruefen.
 refute() { if "$@" >/dev/null 2>&1; then echo "Unerwartet erfolgreich: $*" >&2; exit 1; fi; }
-fake="$work/repo"; mkdir -p "$fake/app/docker" "$fake/app/scripts" "$fake/app/config/secrets" "$work/bin" "$work/state"
+# Langer Installationspfad: gpg-agent darf daran nicht scheitern (Sockets hoechstens 107 Zeichen).
+fake="$work/repo-$(printf 'x%.0s' $(seq 1 90))"; run="$work/run"
+mkdir -p "$run" "$fake/app/docker" "$fake/app/scripts" "$fake/app/config/secrets" "$work/bin" "$work/state"
 cp "$root/app/scripts/backup.sh" "$root/app/scripts/backup-target.sh" "$root/app/scripts/restore.sh" "$root/app/scripts/post-quantum.sh" "$fake/app/scripts/"
 printf 'DB_NAME=ticketsystem\nDB_USER=ticketapp\nDB_PASSWORD=Secret-DB-Password==\nCOOKIE_SECRET=cookie-secret-value-cookie-secret-value\n' > "$fake/app/config/.env"
 touch "$fake/app/docker/docker-compose.yml"
@@ -25,6 +27,8 @@ if [[ "$args" == *"exec -T mariadb"* ]]; then
   printf 'CREATE TABLE `users` (id int);\n'
   for i in $(seq 1 20); do printf 'CREATE TABLE `t%s` (id int);\nINSERT INTO `t%s` VALUES (%s);\n' "$i" "$i" "$i"; done
   printf 'INSERT INTO `users` VALUES (424242);\n'
+  # Viele Daten hinter der Benutzertabelle: Die Pruefung muss bis zum Ende lesen.
+  head -c 3000000 /dev/urandom | base64 | sed 's/^/-- /'
   exit 0
 fi
 # Server ohne OpenSSL 3.5: Die Schluesseloperationen laufen im Image. Hier rechnet Node mit demselben Verfahren.
@@ -53,7 +57,7 @@ if (args.includes('genpkey')) {
 }
 EOF
 chmod +x "$work/bin/docker"
-export TEST_WORK="$work" PATH="$work/bin:$PATH" UPDATE_BRIDGE_HOST_DIR="$work" BACKUP_DIR="$fake/app/backups"
+export TEST_WORK="$work" PATH="$work/bin:$PATH" UPDATE_BRIDGE_HOST_DIR="$work" BACKUP_DIR="$fake/app/backups" BACKUP_RUN_DIR="$run"
 mkdir -p "$work/state"
 
 # 1. Schluessel + Kit: nur der oeffentliche Schluessel bleibt auf dem Server.
@@ -80,6 +84,11 @@ grep -q 'Keine externe Kopie' "$work/backup.log"
 BACKUP_KIT_PASSPHRASE='kit-passphrase-1234567890' bash "$fake/app/scripts/restore.sh" --verify "$kit" "$data" > "$work/verify.log"
 grep -q 'Restore-Test erfolgreich' "$work/verify.log"
 refute env BACKUP_KIT_PASSPHRASE='falsche-passphrase-123456' bash "$fake/app/scripts/restore.sh" --verify "$kit" "$data"
+# Abgeschnittene Sicherung faellt auf, obwohl alle Tabellen vorne stehen.
+head -c "$(($(wc -c < "$data") - 2000))" "$data" > "$work/cut.sql.gz.gpg"
+refute env BACKUP_KIT_PASSPHRASE='kit-passphrase-1234567890' bash "$fake/app/scripts/restore.sh" --verify "$kit" "$work/cut.sql.gz.gpg"
+# Kein Schluesselbund und kein privater Schluessel bleiben liegen.
+[[ -z "$(ls -A "$run")" && -z "$(find "$fake/app/backups" -name '.restore.*')" ]]
 
 # Eigenes Backup-Programm eingetragen: keine Warnung mehr. Freigabe nicht erreichbar: Die lokale Sicherung bleibt
 # gueltig, Rueckgabewert 3 (Updates laufen weiter), der Fehler steht im Status.

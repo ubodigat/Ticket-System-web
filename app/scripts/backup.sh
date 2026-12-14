@@ -61,7 +61,8 @@ mkdir -p "$BACKUP_DIR"
 chmod 0700 "$BACKUP_DIR"
 WORK_DIR="$(mktemp -d "$BACKUP_DIR/.work.XXXXXX")"
 PARTIAL=""
-trap 'rm -rf "$WORK_DIR"; [[ -z "$PARTIAL" ]] || rm -f "$PARTIAL"' EXIT
+trap 'close_gpg_home; rm -rf "$WORK_DIR"; [[ -z "$PARTIAL" ]] || rm -f "$PARTIAL"' EXIT
+open_gpg_home || die "Kein temporäres Verzeichnis für gpg."
 
 write_state() {
   [[ -d "$STATE_DIR" ]] || return 0
@@ -105,16 +106,16 @@ write_recovery_kit() {
 }
 
 init_keys() {
-  local passphrase home new="$WORK_DIR/keys"
+  local passphrase new="$WORK_DIR/keys"
   passphrase="$(read_passphrase)"
-  home="$WORK_DIR/gnupg"; mkdir -m 0700 "$home" "$new"
+  mkdir -m 0700 "$new"
   pq_generate "$new/backup-private-pq.pem" "$new/backup-recipient-pq.pem" \
     || die "Der quantensichere Schlüssel konnte nicht erzeugt werden (nötig: OpenSSL 3.5 oder das gebaute Image des Ticketsystems)."
-  GNUPGHOME="$home" gpg --batch --pinentry-mode loopback --passphrase '' --quick-generate-key \
+  gpg --batch --pinentry-mode loopback --passphrase '' --quick-generate-key \
     "Ticket-System Datensicherung <backup@ticket-system.invalid>" rsa4096 encr never >/dev/null 2>&1 \
     || die "Der klassische Sicherungsschlüssel (RSA-4096) konnte nicht erzeugt werden."
-  GNUPGHOME="$home" gpg --batch --armor --export > "$new/backup-recipient.asc"
-  GNUPGHOME="$home" gpg --batch --armor --pinentry-mode loopback --passphrase '' --export-secret-keys > "$new/backup-private.asc"
+  gpg --batch --armor --export > "$new/backup-recipient.asc"
+  gpg --batch --armor --pinentry-mode loopback --passphrase '' --export-secret-keys > "$new/backup-private.asc"
   # Erst das Kit, dann die neuen Schluessel benutzen: Scheitert etwas, gelten die bisherigen weiter.
   local kit
   kit="$(write_recovery_kit "$passphrase" "$new")"
@@ -122,7 +123,7 @@ init_keys() {
   install -m 0644 "$new/backup-recipient-pq.pem" "$RECIPIENT_PQ_KEY.new"
   install -m 0644 "$new/backup-recipient.asc" "$RECIPIENT_KEY.new"
   mv -f "$RECIPIENT_PQ_KEY.new" "$RECIPIENT_PQ_KEY"; mv -f "$RECIPIENT_KEY.new" "$RECIPIENT_KEY"
-  rm -rf "$home" "$new"
+  rm -rf "$new"
   echo "==> Wiederherstellungs-Kit: $kit"
   echo "    Enthält die einzigen privaten Sicherungsschlüssel. JETZT vom Server herunterladen,"
   echo "    getrennt von der Passphrase aufbewahren und danach hier löschen."
@@ -130,15 +131,14 @@ init_keys() {
 
 data_backup() {
   [[ -f "$RECIPIENT_KEY" ]] || die "Kein Sicherungsschlüssel vorhanden -- einmalig 'bash app/scripts/backup.sh --init-keys' ausführen."
-  local stamp archive tmp home db_name db_user db_password post_quantum=0
+  local stamp archive tmp db_name db_user db_password post_quantum=0
   stamp="$(date +%Y%m%d-%H%M%S)"
   archive="$BACKUP_DIR/ticket-system-data-$stamp.sql.gz.gpg"
   tmp="$archive.partial"
   PARTIAL="$tmp"
-  home="$WORK_DIR/gnupg"; mkdir -m 0700 "$home"
-  GNUPGHOME="$home" gpg --batch --quiet --import "$RECIPIENT_KEY"
+  gpg --batch --quiet --import "$RECIPIENT_KEY"
   local fingerprint
-  fingerprint="$(GNUPGHOME="$home" gpg --batch --with-colons --list-keys | awk -F: '/^fpr:/ {print $10; exit}')"
+  fingerprint="$(gpg --batch --with-colons --list-keys | awk -F: '/^fpr:/ {print $10; exit}')"
   db_name="$(env_value DB_NAME)"; db_user="$(env_value DB_USER)"; db_password="$(env_value DB_PASSWORD)"
   echo "==> Datensicherung (konsistenter Dump, direkt verschlüsselt)..."
   if [[ -f "$RECIPIENT_PQ_KEY" ]]; then
@@ -159,10 +159,10 @@ data_backup() {
   inner() {
     if [[ "$post_quantum" == 0 ]]; then dump; return; fi
     printf '%s %s\n' "$PQ_MAGIC" "$PQ_CIPHERTEXT"
-    dump | GNUPGHOME="$home" gpg --batch --yes --pinentry-mode loopback --no-symkey-cache --passphrase-fd 3 \
+    dump | gpg --batch --yes --pinentry-mode loopback --no-symkey-cache --passphrase-fd 3 \
       --symmetric --cipher-algo AES256 --compress-algo none --s2k-mode 3 --s2k-count 65011712 --output - 3<<<"$PQ_SECRET"
   }
-  inner | GNUPGHOME="$home" gpg --batch --yes --trust-model always --cipher-algo AES256 --compress-algo none \
+  inner | gpg --batch --yes --trust-model always --cipher-algo AES256 --compress-algo none \
     --encrypt --recipient "$fingerprint" --output "$tmp"
   unset PQ_SECRET
   chmod 600 "$tmp"

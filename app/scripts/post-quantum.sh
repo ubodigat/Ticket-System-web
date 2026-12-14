@@ -20,6 +20,22 @@ PQ_IMAGE="${TICKET_SYSTEM_IMAGE:-ticket-system-app}"
 PQ_MAGIC=TICKET-SYSTEM-PQ1
 PQ_PRELUDE='set -eu; umask 077; d="$(mktemp -d)"; trap "rm -rf \"\$d\"" EXIT; cd "$d"; '
 
+# Eigener Schluesselbund fuer diesen Aufruf, nie der von root. Er liegt in /run (Arbeitsspeicher, nur fuer root), sonst in
+# /tmp: gpg-agent braucht Sockets unter hoechstens 107 Zeichen langen Pfaden, neben den Sicherungen scheitert das bei
+# einem langen Installationspfad.
+open_gpg_home() {
+  local parent="${BACKUP_RUN_DIR:-/run}"
+  [[ -d "$parent" && -w "$parent" ]] || parent=/tmp
+  GNUPGHOME="$(mktemp -d "$parent/ts-gpg.XXXXXX")" || return 1
+  export GNUPGHOME
+}
+close_gpg_home() { # beendet auch den gpg-agent, der den privaten Schluessel im Speicher haelt
+  [[ -n "${GNUPGHOME:-}" && "$GNUPGHOME" == */ts-gpg.* ]] || return 0
+  gpgconf --kill all >/dev/null 2>&1 || true
+  rm -rf "$GNUPGHOME"
+  unset GNUPGHOME
+}
+
 pq_openssl() { # Befehle fuer sh; Eingabe und Ausgabe ueber stdin/stdout
   if openssl list -kem-algorithms 2>/dev/null | grep -q 'ML-KEM-1024'; then
     TMPDIR="${WORK_DIR:?}" sh -c "$PQ_PRELUDE$1"

@@ -42,7 +42,8 @@ command -v gpg >/dev/null 2>&1 || die "gpg nicht gefunden -- 'apt-get install -y
 WORK_PARENT="$APP_DIR/backups"
 mkdir -p "$WORK_PARENT"; chmod 0700 "$WORK_PARENT"
 WORK_DIR="$(mktemp -d "$WORK_PARENT/.restore.XXXXXX")"
-trap 'rm -rf "$WORK_DIR"' EXIT
+trap 'close_gpg_home; rm -rf "$WORK_DIR"' EXIT
+open_gpg_home || die "Kein temporäres Verzeichnis für gpg."
 
 PASSPHRASE="${BACKUP_KIT_PASSPHRASE:-}"
 if [[ -z "$PASSPHRASE" ]]; then read -rsp "Passphrase des Wiederherstellungs-Kits: " PASSPHRASE; echo; fi
@@ -54,19 +55,18 @@ gpg --batch --yes --quiet --pinentry-mode loopback --passphrase-fd 3 --decrypt "
 unset PASSPHRASE
 [[ -f "$WORK_DIR/kit/backup-private.asc" ]] || die "Das Kit enthält keinen privaten Sicherungsschlüssel -- das Kit aus 'backup.sh --init-keys' verwenden."
 [[ -f "$WORK_DIR/kit/secrets/app.kek" ]] || die "Das Kit enthält keine KEK."
-HOME_DIR="$WORK_DIR/gnupg"; mkdir -m 0700 "$HOME_DIR"
-GNUPGHOME="$HOME_DIR" gpg --batch --quiet --import "$WORK_DIR/kit/backup-private.asc"
+gpg --batch --quiet --import "$WORK_DIR/kit/backup-private.asc"
 
 # Aussen OpenPGP, innen AES-256 mit dem Schluessel aus ML-KEM-1024 (post-quantum.sh). Aeltere Sicherungen haben nur
 # die aeussere Schicht und bleiben lesbar.
-outer_layer() { GNUPGHOME="$HOME_DIR" gpg --batch --quiet --decrypt "$DATA"; }
+outer_layer() { gpg --batch --quiet --decrypt "$DATA"; }
 HEADER="$(outer_layer 2>/dev/null | head -c 2300 | head -n 1 | tr -d '\000' || true)"
 if [[ "$HEADER" =~ ^$PQ_MAGIC\ ([A-Za-z0-9+/=]+)$ ]]; then
   [[ -f "$WORK_DIR/kit/backup-private-pq.pem" ]] || die "Das Kit enthält keinen quantensicheren Schlüssel -- das Kit verwenden, das zusammen mit den Schlüsseln dieser Sicherung erzeugt wurde."
   pq_decapsulate "$WORK_DIR/kit/backup-private-pq.pem" "${BASH_REMATCH[1]}" \
     || die "Quantensichere Entschlüsselung nicht möglich. Nötig ist OpenSSL 3.5 oder Docker mit dem Image des Ticketsystems (zuerst den Installer ausführen)."
   decrypt_data() {
-    outer_layer | { IFS= read -r _; GNUPGHOME="$HOME_DIR" gpg --batch --quiet --pinentry-mode loopback --no-symkey-cache --passphrase-fd 3 --decrypt 3<<<"$PQ_SECRET"; } | gunzip -c
+    outer_layer | { IFS= read -r _; gpg --batch --quiet --pinentry-mode loopback --no-symkey-cache --passphrase-fd 3 --decrypt 3<<<"$PQ_SECRET"; } | gunzip -c
   }
 else
   echo "HINWEIS: Sicherung ohne quantensichere Schicht (älter oder mit einem eigenen Schlüssel erstellt)."
@@ -74,9 +74,12 @@ else
 fi
 
 echo "==> Prüfe Datensicherung (Signatur der Verschlüsselung, Kompression, Inhalt)..."
-TABLES="$(decrypt_data | grep -c '^CREATE TABLE ' || true)"
+# Immer bis zum Ende lesen: Erst dann hat gpg die ganze Datei geprüft, und ein Abbruch beim ersten Treffer gälte
+# wegen pipefail als Fehler.
+CREATED="$(decrypt_data | grep '^CREATE TABLE ')" || die "Die Datensicherung ist unvollständig oder beschädigt."
+TABLES="$(wc -l <<<"$CREATED" | tr -d ' ')"
 [[ "$TABLES" -gt 10 ]] || die "Die Datensicherung ist unvollständig oder beschädigt ($TABLES Tabellen gefunden)."
-decrypt_data | grep -q '^CREATE TABLE `users`' || die "Die Datensicherung enthält keine Benutzertabelle."
+[[ $'\n'"$CREATED" == *$'\n''CREATE TABLE `users`'* ]] || die "Die Datensicherung enthält keine Benutzertabelle."
 echo "    $TABLES Tabellen, lesbar und vollständig."
 if [[ "$MODE" == verify ]]; then
   echo "==> Restore-Test erfolgreich. Es wurde nichts verändert."
