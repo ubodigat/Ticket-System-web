@@ -72,6 +72,9 @@ export const settingsMarkup = () => `
                         <button class="tab-btn" data-tab="sys-domain">
                             <i data-lucide="globe"></i><span>${Lang.t('domainTab')}</span>
                         </button>
+                        <button class="tab-btn" data-tab="sys-backup">
+                            <i data-lucide="database-backup"></i><span>${Lang.t('backupSectionTitle')}</span>
+                        </button>
                         <button class="tab-btn" data-tab="sys-update">
                             <i data-lucide="info"></i><span>${Lang.t('infoAndUpdates')}</span>
                         </button>
@@ -189,6 +192,27 @@ export const settingsMarkup = () => `
                         <!-- Adresse & HTTPS, Virenscanner -->
                         <div id="sys-domain" class="tab-content">${ServerSettings.markup()}</div>
 
+                        <!-- Datensicherung -->
+                        <div id="sys-backup" class="tab-content">
+                            <div class="settings-section-title">${Lang.t('backupAutoTitle')}</div>
+                            <p class="hint">${Lang.t('btIntro')}</p>
+                            <div id="sys-backup-status" role="status"></div>
+                            <div class="settings-section-title">${Lang.t('backupManualTitle')}</div>
+                            <div class="callout">${Lang.t('backupSectionCallout')}</div>
+                            <div class="backup-grid">
+                                <div class="backup-card">
+                                    <span class="module-icon">${Icon('database-backup', 20)}</span>
+                                    <div><strong>${Lang.t('backupCreateTitle')}</strong><p class="hint">${Lang.t('backupCreateCardHint')}</p></div>
+                                    <button class="btn-secondary btn-sm" id="sys-backup-create" type="button">${Icon('download', 15)}${Lang.t('backupCreateButton')}</button>
+                                </div>
+                                <div class="backup-card is-danger">
+                                    <span class="module-icon">${Icon('database-zap', 20)}</span>
+                                    <div><strong>${Lang.t('backupRestoreTitle')}</strong><p class="hint">${Lang.t('backupRestoreCardHint')}</p></div>
+                                    <button class="btn-secondary btn-sm" id="sys-backup-restore" type="button">${Icon('upload', 15)}${Lang.t('backupRestoreButton')}</button>
+                                </div>
+                            </div>
+                        </div>
+
                         <div id="sys-update" class="tab-content">
                             <div class="settings-section-title">${Lang.t('sysInfoTitle')}</div>
                             <div id="sys-info"><div class="empty-state compact">${Lang.t('notCheckedYet')}</div></div>
@@ -199,25 +223,6 @@ export const settingsMarkup = () => `
                             <div class="upd-actions">
                                 <button class="btn-secondary btn-sm" id="sys-update-check" type="button">${Icon('refresh-cw', 15)}${Lang.t('check')}</button>
                                 <button class="btn-primary" id="sys-update-run" type="button" hidden>${Icon('download-cloud', 16)}${Lang.t('updRunNow')}</button>
-                            </div>
-                            <div class="settings-section-title">${Lang.t('backupSectionTitle')}</div>
-                            <div class="callout">${Lang.t('backupSectionCallout')}</div>
-                            <div class="backup-grid">
-                                <div class="backup-card">
-                                    <span class="module-icon">${Icon('database-backup', 20)}</span>
-                                    <div><strong>${Lang.t('backupCreateTitle')}</strong><p class="hint">${Lang.t('backupCreateCardHint')}</p></div>
-                                    <button class="btn-secondary btn-sm" id="sys-backup-create" type="button">${Icon('download', 15)}${Lang.t('backupCreateButton')}</button>
-                                </div>
-                                <div class="backup-card">
-                                    <span class="module-icon">${Icon('hard-drive-upload', 20)}</span>
-                                    <div><strong>${Lang.t('btTitle')}</strong><p class="hint">${Lang.t('btCardHint')}</p></div>
-                                    <button class="btn-secondary btn-sm" id="sys-backup-external" type="button">${Icon('settings', 15)}${Lang.t('btSetUp')}</button>
-                                </div>
-                                <div class="backup-card is-danger">
-                                    <span class="module-icon">${Icon('database-zap', 20)}</span>
-                                    <div><strong>${Lang.t('backupRestoreTitle')}</strong><p class="hint">${Lang.t('backupRestoreCardHint')}</p></div>
-                                    <button class="btn-secondary btn-sm" id="sys-backup-restore" type="button">${Icon('upload', 15)}${Lang.t('backupRestoreButton')}</button>
-                                </div>
                             </div>
                             <div id="sys-update-guide">${AdminBoard.updateGuideMarkup()}</div>
                         </div>

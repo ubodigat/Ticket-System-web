@@ -1,4 +1,4 @@
-// Datenbank-Sicherung erstellen und einspielen (Systemeinstellungen > Info & Updates).
+// Datenbank-Sicherung erstellen und einspielen (Systemeinstellungen > Datensicherung).
 // Schutzschichten, alle serverseitig erzwungen:
 // 1. Nur Superadmin; der Upload wird schon vor dem Einlesen des Bodys abgewiesen.
 // 2. Step-up mit aktuellem Passwort UND eingerichteter Zwei-Faktor-Authentifizierung (TOTP).

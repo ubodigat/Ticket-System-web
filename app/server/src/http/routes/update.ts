@@ -116,7 +116,9 @@ export function backupStateFrom(state: Record<string, string> | null) {
   if (!state) return null;
   const date = (value: string | undefined) => (value && /^\d{4}-\d{2}-\d{2}T[\d:]+Z$/.test(value) ? value : null);
   const offsite = ['smb', 'external', 'restic', 's3'].includes(state.offsite ?? '') ? state.offsite! : 'none';
-  return { lastBackupAt: date(state.lastBackupAt), offsite, lastOffsiteAt: date(state.lastOffsiteAt), error: state.error || null };
+  return { lastBackupAt: date(state.lastBackupAt), offsite, lastOffsiteAt: date(state.lastOffsiteAt), error: state.error || null,
+    // Zweite, quantensichere Schicht (app/scripts/post-quantum.sh); null = noch keine Sicherung mit dieser Angabe.
+    postQuantum: state.postQuantum === '1' ? true : state.postQuantum === '0' ? false : null };
 }
 
 function jobFrom(state: Record<string, string> | null, log: string[]) {

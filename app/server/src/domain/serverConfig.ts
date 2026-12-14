@@ -149,10 +149,13 @@ export function buildCaddyfile(config: WebConfig, facts: ServerFacts, paths: Web
     .filter(address => !ownSite || address !== config.address);
   const dns = config.certificate === 'letsencrypt_dns';
   if (dns && !/^\/[^"`\\{}\r\n]+$/.test(paths.dnsTokenFile)) throw new Error('invalid_dns_token_file');
-  const local = `\ttls "${paths.localCertFile}" "${paths.localKeyFile}"`;
+  // Nur TLS 1.3: Den quantensicheren Schluesselaustausch (X25519MLKEM768, in Caddy voreingestellt und bevorzugt) gibt
+  // es nur dort. Aeltere Geraete ohne ihn bekommen X25519, aber nie TLS 1.2 oder aelter.
+  const files = (cert: string, key: string) => [`\ttls "${cert}" "${key}" {`, '\t\tprotocols tls1.3', '\t}'];
+  const local = files(paths.localCertFile, paths.localKeyFile);
   const tls = isAcme(config.certificate) ? ['\ttls {', '\t\tissuer acme {', `\t\t\temail ${config.email}`, '\t\t\tdisable_http_challenge',
-      ...(dns ? ['\t\t\tdisable_tlsalpn_challenge', `\t\t\tdns cloudflare "{file.${paths.dnsTokenFile}}"`, `\t\t\tresolvers ${DNS_RESOLVERS.join(' ')}`] : []), '\t\t}', '\t}']
-    : [config.certificate === 'custom' ? `\ttls "${paths.certFile}" "${paths.keyFile}"` : local];
+      ...(dns ? ['\t\t\tdisable_tlsalpn_challenge', `\t\t\tdns cloudflare "{file.${paths.dnsTokenFile}}"`, `\t\t\tresolvers ${DNS_RESOLVERS.join(' ')}`] : []), '\t\t}', '\t\tprotocols tls1.3', '\t}']
+    : config.certificate === 'custom' ? files(paths.certFile, paths.keyFile) : local;
 
   const lines = [
     '{',
@@ -201,11 +204,11 @@ export function buildCaddyfile(config: WebConfig, facts: ServerFacts, paths: Web
   // die Nummer ueber ein Neuladen hinweg. Das selbst signierte steht in jeder Variante und deshalb immer zuerst.
   // Sonst bekaeme ein neu hochgeladenes Zertifikat dessen bisherige Nummer, und fuer den eigenen Namen wuerde
   // bis zum naechsten Neustart weiter das selbst signierte ausgeliefert.
-  lines.push(`${addresses.join(', ')} {`, local, '\timport app', '}', '');
+  lines.push(`${addresses.join(', ')} {`, ...local, '\timport app', '}', '');
   if (ownSite) lines.push(`${config.address} {`, ...tls, '\timport app', '}', '');
   // Alles andere: der Server kennt diesen Namen nicht. Nur reine IP-Adressen (z. B. nach einem
   // Adresswechsel des Servers) kommen noch durch, fremde Namen nie (Schutz vor DNS-Rebinding).
-  lines.push(':' + paths.port + ' {', local, '\t@ip header_regexp Host ^[0-9.]+(:[0-9]+)?$', '\thandle @ip {', '\t\timport app', '\t}',
+  lines.push(':' + paths.port + ' {', ...local, '\t@ip header_regexp Host ^[0-9.]+(:[0-9]+)?$', '\thandle @ip {', '\t\timport app', '\t}',
     '\thandle {', '\t\trespond "Diese Adresse ist hier nicht eingerichtet." 421', '\t}', '}', '');
   return lines.join('\n');
 }

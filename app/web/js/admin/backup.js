@@ -7,7 +7,7 @@ The Initial Developer of the Original Code is U:Bodigat. All portions of the cod
 Contributors: see CONTRIBUTORS.md and CHANGES.md.
 */
 // Datensicherung und Wiederherstellung
-import { Icon, Utils } from '../utils.js';
+import { Icon, Utils, q } from '../utils.js';
 import { Lang } from '../lang.js';
 import { Store } from '../store.js';
 import { UI } from '../ui.js';
@@ -17,8 +17,11 @@ Object.assign(AdminBoard, {
     // Stand der Datensicherung (app/scripts/backup.sh) mit Warnung, solange keine externe Kopie besteht.
     renderBackupState: (status) => {
         const backup = status.backup;
+        // Solange ein Wiederherstellungs-Kit auf dem Server liegt, deutlich warnen (Security-Audit 11/2026).
+        const kit = Number(status.recoveryKits) > 0
+            ? `<div class="callout callout-danger upd-backup">${Icon('key-round', 16)}<div><strong>${Lang.t('recoveryKitOnServerTitle')}</strong><p>${Lang.t('recoveryKitOnServerText')}</p><code>${Utils.esc(`shred -u ${AdminBoard.hostDir}/app/recovery-kit-*`)}</code></div></div>` : '';
         if (!status.backupReady) {
-            return `<div class="callout callout-warning upd-backup">${Icon('shield-alert', 16)}<div><strong>${Lang.t('updBackupMissingTitle')}</strong><p>${Lang.t('updBackupMissingText')}</p><code>${Utils.esc(AdminBoard.serverCommand('app/scripts/backup.sh', '--init-keys'))}</code></div></div>`;
+            return `${kit}<div class="callout callout-warning upd-backup">${Icon('shield-alert', 16)}<div><strong>${Lang.t('updBackupMissingTitle')}</strong><p>${Lang.t('updBackupMissingText')}</p><code>${Utils.esc(AdminBoard.serverCommand('app/scripts/backup.sh', '--init-keys'))}</code></div></div>`;
         }
         const last = backup?.lastBackupAt ? Utils.fmtDate(backup.lastBackupAt) : Lang.t('updBackupNever');
         const offsite = backup?.offsite && backup.offsite !== 'none';
@@ -29,10 +32,44 @@ Object.assign(AdminBoard, {
             : Lang.t('updBackupNoOffsite');
         const warn = !offsite || !!backup?.error;
         const failure = backup?.error ? [Lang.t('updBackupOffsiteFailed'), backup.offsite === 'smb' ? AdminBoard.backupTargetError(backup.error) : ''].join(' ') : '';
-        return `<div class="callout ${warn ? 'callout-warning' : 'callout-info'} upd-backup">${Icon(warn ? 'shield-alert' : 'shield-check', 16)}<div>
+        const classic = backup?.postQuantum === false
+            ? `<div class="callout callout-warning upd-backup">${Icon('shield-alert', 16)}<div><strong>${Lang.t('updBackupClassicTitle')}</strong><p>${Lang.t('updBackupClassicText')}</p><code>${Utils.esc(AdminBoard.serverCommand('app/scripts/backup.sh', '--renew-keys'))}</code></div></div>` : '';
+        return `${kit}${classic}<div class="callout ${warn ? 'callout-warning' : 'callout-info'} upd-backup">${Icon(warn ? 'shield-alert' : 'shield-check', 16)}<div>
             <strong>${Lang.format('updBackupLast', { date: Utils.esc(last) })}</strong>
             <p>${Utils.esc(`${offsiteText} ${failure}`.trim())}</p>
             <button class="btn-secondary btn-sm" id="sys-backup-target" type="button">${Icon('hard-drive-upload', 15)}${Utils.esc(Lang.t(offsite ? 'btEdit' : 'btSetUp'))}</button></div></div>`;
+    },
+
+    // Kurzfassung unter Info & Updates: letzte Sicherung und ob unter Datensicherung etwas zu erledigen ist.
+    renderBackupSummary: (status) => {
+        const backup = status.backup;
+        const open = !status.backupReady || Number(status.recoveryKits) > 0 || !backup || backup.offsite === 'none' || !!backup.error || backup.postQuantum === false;
+        const last = backup?.lastBackupAt ? Utils.fmtDate(backup.lastBackupAt) : Lang.t('updBackupNever');
+        return `<div class="callout ${open ? 'callout-warning' : 'callout-info'} upd-backup">${Icon(open ? 'shield-alert' : 'shield-check', 16)}<div>
+            <strong>${Utils.esc(Lang.format('updBackupLast', { date: last }))}</strong>
+            ${open ? `<p>${Utils.esc(Lang.t('updBackupOpenPoints'))}</p>` : ''}
+            <button class="btn-secondary btn-sm" id="sys-update-backup" type="button">${Icon('database-backup', 15)}${Utils.esc(Lang.t('updBackupGoto'))}</button></div></div>`;
+    },
+
+    // Systemeinstellungen > Datensicherung: Stand der automatischen Sicherung.
+    renderBackupStatus: async () => {
+        const area = q('#sys-backup-status');
+        if (!area) return;
+        if (!area.firstElementChild) area.innerHTML = `<div class="empty-state compact">${Icon('loader-circle', 16)} ${Utils.esc(Lang.t('updBackupChecking'))}</div>`;
+        const status = await Store.getUpdateStatus();
+        if (!q('#sys-backup-status')) return;
+        AdminBoard.setHostDir(status.installDir);
+        if (typeof status.backupReady === 'boolean') {
+            area.innerHTML = AdminBoard.renderBackupState(status);
+            if (q('#sys-backup-target')) q('#sys-backup-target').onclick = AdminBoard.openBackupTarget;
+        } else {
+            const missing = status.enabled === false;
+            area.innerHTML = `<div class="callout callout-warning upd-backup">${Icon('shield-alert', 16)}<div><strong>${Utils.esc(Lang.t('updBackupUnknown'))}</strong>
+                <p>${Utils.esc(Lang.t(missing ? 'btErrorUnavailable' : 'btErrorService'))}</p>${missing ? `<code>${Utils.esc(AdminBoard.serverCommand('install/install.sh'))}</code>`
+                    : `<button class="btn-secondary btn-sm" id="sys-backup-retry" type="button">${Icon('refresh-cw', 15)}${Utils.esc(Lang.t('checkAgain'))}</button>`}</div></div>`;
+            if (q('#sys-backup-retry')) q('#sys-backup-retry').onclick = () => { area.innerHTML = ''; void AdminBoard.renderBackupStatus(); };
+        }
+        if (window.lucide) lucide.createIcons();
     },
 
     // --- 9. Datenbank-Sicherung (nur Superadmin; alle Pruefungen erzwingt der Server) ---

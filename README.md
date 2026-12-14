@@ -10,7 +10,7 @@ oder Datenbank). Auf diesem Server **als root** ausführen; Docker und alle ben�
 installiert der Befehl selbst. Empfohlen: mindestens 4 GB RAM, mit Virenscanner 6 GB.
 
 ```bash
-bash -c 'set -euo pipefail; if ! command -v curl >/dev/null; then apt-get update && apt-get install -y curl ca-certificates; fi; f=$(mktemp); trap "rm -f \"$f\"" EXIT; curl -fsSL https://raw.githubusercontent.com/ubodigat/Ticket-System-web/main/install/install.sh -o "$f"; printf "%s  %s\n" "4b8e4eaca67bfe77c14b919440e0a700cf8957e0a034d430c960388964ce07fc" "$f" | sha256sum -c -; INSTALL_MANIFEST_SHA256=baf7b617646287648567327c9aa9d9a88e23fdf26bb1bb39a798c17824836b3b bash "$f"'
+bash -c 'set -euo pipefail; if ! command -v curl >/dev/null; then apt-get update && apt-get install -y curl ca-certificates; fi; f=$(mktemp); trap "rm -f \"$f\"" EXIT; curl -fsSL https://raw.githubusercontent.com/ubodigat/Ticket-System-web/main/install/install.sh -o "$f"; printf "%s  %s\n" "87637f0331a2767aa663101711b883d64f9dba7474f5ef887c41c8d19a7506a1" "$f" | sha256sum -c -; INSTALL_MANIFEST_SHA256=af35ea4ee7b1b799ad59ceced12b3d9d6fe6564c0071017ef0c59094c9e24b7a bash "$f"'
 ```
 
 Der Befehl prüft das Installationsskript **vor der Ausführung** und danach alle Dateien des
@@ -419,7 +419,7 @@ bash app/scripts/backup.sh
 bash app/scripts/restore.sh
 ```
 
-Gesichert wird täglich und vor jedem Update. Unter **Systemeinstellungen › Info & Updates › Externe Kopie einrichten**
+Gesichert wird täglich und vor jedem Update. Unter **Systemeinstellungen › Datensicherung › Externe Kopie einrichten**
 kopiert das Ticketsystem jede Sicherung verschlüsselt auf ein NAS oder eine Windows-Freigabe, oder ein eigenes
 Backup-Programm wie Veeam oder Synology Active Backup holt sie ab: [Externe Kopie](app/docs/OPERATIONS.md#externe-kopie).
 
@@ -439,7 +439,7 @@ Node.js 24+, für Integrationstests eine separate MariaDB-Testdatenbank:
 
 ```bash
 cd app
-npm ci
+npm ci --ignore-scripts
 npm run typecheck
 npm run test
 npm run build
@@ -462,7 +462,7 @@ gemeinsam veröffentlichen. CI weist ein veraltetes Manifest zurück. Das README
 Hash-Vertrauensanker selbst nicht Teil des Manifests.
 
 Weiterführend: [Architektur](app/docs/ARCHITECTURE.md), [Sicherheitsmodell](app/docs/THREAT_MODEL.md),
-[Kryptografie](app/docs/CRYPTOGRAPHY.md), [Betrieb](app/docs/OPERATIONS.md),
+[Kryptografie](app/docs/CRYPTOGRAPHY.md), [ISO/IEC 27001](app/docs/ISO27001.md), [Betrieb](app/docs/OPERATIONS.md),
 [Änderungen](app/docs/CHANGES.md), [Schwachstelle melden](.github/SECURITY.md).
 
 </details>

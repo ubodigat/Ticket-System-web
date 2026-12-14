@@ -27,6 +27,8 @@ ENV_FILE="$APP_DIR/config/.env"
 SECRETS_DIR="$APP_DIR/config/secrets"
 TLS_DIR="$APP_DIR/config/tls"
 die() { echo "$*" >&2; exit 1; }
+# shellcheck source=post-quantum.sh
+source "$SCRIPT_DIR/post-quantum.sh"
 
 MODE=restore
 case "${1:-}" in
@@ -55,7 +57,21 @@ unset PASSPHRASE
 HOME_DIR="$WORK_DIR/gnupg"; mkdir -m 0700 "$HOME_DIR"
 GNUPGHOME="$HOME_DIR" gpg --batch --quiet --import "$WORK_DIR/kit/backup-private.asc"
 
-decrypt_data() { GNUPGHOME="$HOME_DIR" gpg --batch --quiet --decrypt "$DATA" | gunzip -c; }
+# Aussen OpenPGP, innen AES-256 mit dem Schluessel aus ML-KEM-1024 (post-quantum.sh). Aeltere Sicherungen haben nur
+# die aeussere Schicht und bleiben lesbar.
+outer_layer() { GNUPGHOME="$HOME_DIR" gpg --batch --quiet --decrypt "$DATA"; }
+HEADER="$(outer_layer 2>/dev/null | head -c 2300 | head -n 1 | tr -d '\000' || true)"
+if [[ "$HEADER" =~ ^$PQ_MAGIC\ ([A-Za-z0-9+/=]+)$ ]]; then
+  [[ -f "$WORK_DIR/kit/backup-private-pq.pem" ]] || die "Das Kit enthält keinen quantensicheren Schlüssel -- das Kit verwenden, das zusammen mit den Schlüsseln dieser Sicherung erzeugt wurde."
+  pq_decapsulate "$WORK_DIR/kit/backup-private-pq.pem" "${BASH_REMATCH[1]}" \
+    || die "Quantensichere Entschlüsselung nicht möglich. Nötig ist OpenSSL 3.5 oder Docker mit dem Image des Ticketsystems (zuerst den Installer ausführen)."
+  decrypt_data() {
+    outer_layer | { IFS= read -r _; GNUPGHOME="$HOME_DIR" gpg --batch --quiet --pinentry-mode loopback --no-symkey-cache --passphrase-fd 3 --decrypt 3<<<"$PQ_SECRET"; } | gunzip -c
+  }
+else
+  echo "HINWEIS: Sicherung ohne quantensichere Schicht (älter oder mit einem eigenen Schlüssel erstellt)."
+  decrypt_data() { outer_layer | gunzip -c; }
+fi
 
 echo "==> Prüfe Datensicherung (Signatur der Verschlüsselung, Kompression, Inhalt)..."
 TABLES="$(decrypt_data | grep -c '^CREATE TABLE ' || true)"
@@ -78,6 +94,7 @@ if [[ "$MODE" == secrets ]]; then
   install -m 0600 "$WORK_DIR/kit/secrets/app.kek" "$SECRETS_DIR/app.kek"
   install -m 0600 "$WORK_DIR/kit/env" "$ENV_FILE"
   [[ -f "$WORK_DIR/kit/backup-recipient.asc" ]] && install -m 0644 "$WORK_DIR/kit/backup-recipient.asc" "$SECRETS_DIR/backup-recipient.asc"
+  if [[ -f "$WORK_DIR/kit/backup-recipient-pq.pem" ]]; then install -m 0644 "$WORK_DIR/kit/backup-recipient-pq.pem" "$SECRETS_DIR/backup-recipient-pq.pem"; else rm -f "$SECRETS_DIR/backup-recipient-pq.pem"; fi
   [[ -d "$WORK_DIR/kit/tls-mariadb" ]] && { rm -rf "$TLS_DIR/mariadb"; cp -r "$WORK_DIR/kit/tls-mariadb" "$TLS_DIR/mariadb"; }
 fi
 env_value() { grep -m1 "^$1=" "$ENV_FILE" | cut -d= -f2- || true; }

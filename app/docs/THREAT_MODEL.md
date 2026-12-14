@@ -22,6 +22,7 @@ gelten und wo die Grenzen liegen. Es wird bei jeder sicherheitsrelevanten Änder
 4. **Gestohlene Sitzung** (z. B. durch Schadsoftware auf einem Arbeitsplatz).
 5. **Zugriff auf Datenträger oder Sicherungen** (gestohlene Platte, offen liegende Sicherung).
 6. **Kompromittierte Lieferkette** (Abhängigkeiten, Container-Images, Repository).
+7. **Mitschnitt auf Vorrat**: verschlüsselte Daten heute kopieren und später mit einem Quantencomputer lesen.
 
 Nicht abgedeckt: ein Angreifer mit dauerhaftem Root-Zugriff auf den laufenden Server. Er kann den
 Arbeitsspeicher der App lesen und damit entschlüsselte Daten sehen.
@@ -34,13 +35,15 @@ Arbeitsspeicher der App lesen und damit entschlüsselte Daten sehen.
 | 2 | Rechteprüfung ausschließlich serverseitig (`domain/ticketAccess.ts`), in Listen und Auswertungen schon in der Datenbankabfrage: zentrale Prüfung jeder Route unter `/api/v2/tickets/:id` (404 ohne Zugriff, für alle Rollen), abgeschottete Gruppen, Benachrichtigungen nur an Konten mit Zugriff, Anhänge nur mit Ticketzugriff, verwandte Tickets und Berichte nur im Sichtbarkeitsbereich; Autorisierungstest je Route mit „Admin anderer Gruppe“ und „fremdes Konto“ |
 | 3 | Nur Superadmins vergeben Rollen und Zusatzrechte; Admins mit „Benutzerverwaltung“ verwalten nur Konten der Rolle „Benutzer“ (`users.ts`, `grantsPrivileges`); Step-up (Passwort + zweiter Faktor) vor Update, Rollback, Sicherung, Wiederherstellung, Änderung der Erreichbarkeit und der Löschregeln; Zahlen je Person in Auswertungen nur nach Freigabe durch einen Superadmin |
 | 4 | Widerrufbare, serverseitige Sitzungen mit Leerlauf- und Gesamtablauf, Zwei-Faktor-Pflicht für Admin-Konten (Standard neuer Installationen), Step-up für folgenreiche Aktionen; geänderte Löschregeln greifen erst nach 24 Stunden, Protokolle haben Mindestfristen |
-| 5 | Feldverschlüsselung (AES-256-GCM, siehe [Kryptografie](CRYPTOGRAPHY.md)), Dateiverschlüsselung von MariaDB (Tabellen, Logs, temporäre Dateien), asymmetrisch verschlüsselte Datensicherungen ohne Schlüsselmaterial, KEK nur im Wiederherstellungs-Kit |
-| 6 | Signaturprüfung jeder neuen Version gegen den hinterlegten Schlüssel des Herausgebers; dauerhaft aktivierte Updates gibt es nur damit. Auf Digest gepinnte Images, auf Commit-SHA gepinnte Actions, Installationsmanifest mit Hash, signierte Release-Tags mit unabhängig veröffentlichtem Fingerabdruck (geprüft wird der Hauptschlüssel der Signatur, Schlüsseldatei mit genau einem Schlüssel), Online-Update in der Voreinstellung nur nach Freigabe durch root je Update (genau ein Commit, einmalig, höchstens 24 h), bei dauerhaft aktivierten Updates nach Bestätigung durch einen Superadmin mit Passwort und zweitem Faktor, immer mit SHA-256-Prüfung aller Dateien gegen das Manifest, Build-Kontext als Positivliste (`.dockerignore`), Laufzeit-Image ohne Dev-Abhängigkeiten, `npm audit`, OSV-Scan und Scan des fertigen Images in der CI |
+| 5 | Feldverschlüsselung (AES-256-GCM, siehe [Kryptografie](CRYPTOGRAPHY.md)), Dateiverschlüsselung von MariaDB (Tabellen, Logs, temporäre Dateien), asymmetrisch und quantensicher verschlüsselte Datensicherungen ohne Schlüsselmaterial, KEK nur im Wiederherstellungs-Kit |
+| 6 | Signaturprüfung jeder neuen Version gegen den hinterlegten Schlüssel des Herausgebers; dauerhaft aktivierte Updates gibt es nur damit. Auf Digest gepinnte Images, auf Commit-SHA gepinnte Actions, Installationsmanifest mit Hash, signierte Release-Tags mit unabhängig veröffentlichtem Fingerabdruck (geprüft wird der Hauptschlüssel der Signatur, Schlüsseldatei mit genau einem Schlüssel), Online-Update in der Voreinstellung nur nach Freigabe durch root je Update (genau ein Commit, einmalig, höchstens 24 h), bei dauerhaft aktivierten Updates nach Bestätigung durch einen Superadmin mit Passwort und zweitem Faktor, immer mit SHA-256-Prüfung aller Dateien gegen das Manifest, Build-Kontext als Positivliste (`.dockerignore`), Laufzeit-Image ohne Dev-Abhängigkeiten, keine Installationsskripte von npm-Paketen beim Bauen, `npm audit`, OSV-Scan und Scan des fertigen Images in der CI |
+| 7 | Sicherungen zusätzlich mit ML-KEM-1024, TLS 1.3 mit X25519MLKEM768, sonst AES-256; was sich noch nicht umstellen lässt, steht unter [Kryptografie](CRYPTOGRAPHY.md#schutz-vor-quantencomputern) |
 
 ## 4. Annahmen
 
 - TLS wird von Caddy im Container `app` beendet; es gibt nur HTTPS (kein Port 80). Auch Reverse Proxy und
   Tunnel sprechen den Server per HTTPS an und sollen das Zertifikat prüfen. Zwischen App und MariaDB ist TLS Pflicht.
+  Angenommen wird nur TLS 1.3.
 - Genau eine App-Instanz läuft (In-Prozess-Wartungsjobs, globales Grob-Rate-Limit im Speicher).
 - Betreiber bewahren Wiederherstellungs-Kit und Passphrase getrennt und außerhalb des Servers auf.
 - Sicherungen aus der Oberfläche sind in jede Installation einspielbar: Wer Sicherungsdatei UND
@@ -97,6 +100,11 @@ Arbeitsspeicher der App lesen und damit entschlüsselte Daten sehen.
   Dagegen helfen nur unveränderliche Schnappschüsse auf dem NAS.
 - Wer die App vollständig übernimmt, kann Adresse, Zertifikat und Virenscanner ändern, aber keinen Code als
   root auf dem Server ausführen und mit dem Stammzertifikat keine Zertifikate für fremde Webseiten ausstellen.
+- Sicherungen aus der Zeit vor der Umstellung auf ML-KEM sind nur klassisch verschlüsselt, auch ihre externen Kopien. Wer
+  sie nicht mehr braucht, löscht sie.
+- Ist die automatische Übernahme von Dependabot-Updates eingeschaltet, gelangen kleine Updates ohne menschliche Prüfung
+  nach `main`. Davor stehen eine Wartezeit von 7 Tagen (npm, außer bei Sicherheitslücken), die komplette CI und feste
+  Regeln. Ein unauffällig manipuliertes Paket kann das überstehen; auf einen Server kommt es erst mit der Freigabe dort.
 - Mehrmandantenfähigkeit mit strikter Trennung ist nicht vorgesehen.
 
 ## 6. Prüfungen
@@ -115,4 +123,5 @@ einem fixierten Upstream-Digest auf und installiert beim Build die offiziellen U
 Installer und Updater bauen es ohne Cache neu; die Mindestversion für CVE-2026-136270 wird geprüft.
 Beide Images haben dieselbe Scan-Schwelle. Auch nach einem Fehler wird das zweite Image geprüft;
 der Gesamtlauf schlägt bei behebbaren hohen/kritischen Befunden oder technischen Scannerfehlern fehl.
-Dependabot prüft npm, Docker-Images und GitHub Actions regelmäßig.
+Dependabot prüft npm, Docker-Images und GitHub Actions regelmäßig
+([Automatische Updates der Abhängigkeiten](OPERATIONS.md#automatische-updates-der-abhängigkeiten-maintainer)).

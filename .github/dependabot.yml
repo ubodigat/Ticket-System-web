@@ -1,11 +1,24 @@
 # Security-Audit R-17: ohne automatischen Update-Prozess veralten npm-Abhaengigkeiten,
 # Docker-Digests und GitHub Actions still, bis eine naechste Pruefung sie wieder findet.
+#
+# cooldown (npm, Actions): Neue Versionen erst nach einer Woche. Manipulierte Pakete fallen meist in den ersten Tagen auf und werden
+# zurueckgezogen. Fuer Updates, die eine bekannte Sicherheitsluecke schliessen, gilt die Wartezeit nicht.
+# groups: Kleine Updates gesammelt in einem Pull Request. Was davon ohne Zutun uebernommen wird, steht in
+# workflows/dependabot-automerge.yml.
 version: 2
 updates:
   - package-ecosystem: npm
     directory: /app
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      npm-klein:
+        update-types: [minor, patch]
+      npm-sicherheit:
+        applies-to: security-updates
+        update-types: [minor, patch]
   - package-ecosystem: docker
     directories:
       - /app/docker
@@ -16,3 +29,5 @@ updates:
     directory: /
     schedule:
       interval: monthly
+    cooldown:
+      default-days: 7

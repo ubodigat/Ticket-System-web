@@ -68,6 +68,8 @@ describe('Adresse & HTTPS: Webserver-Konfiguration', () => {
       expect(text).not.toMatch(/http:\/\/|http_port|:80\b/);
       // Security-Audit R-35: die unbeschraenkte eigene Zertifizierungsstelle von Caddy kommt nie zum Einsatz.
       expect(text).not.toContain('tls internal');
+      // Jede Adresse verlangt TLS 1.3; sonst gaebe es dort keinen quantensicheren Schluesselaustausch.
+      expect(text.match(/^\ttls /gm)!.length).toBe(text.match(/^\t\tprotocols tls1\.3$/gm)!.length);
       // Geschweifte Klammern paarweise (ein Tippfehler im Erzeuger faellt so schon hier auf).
       expect(text.split('{').length).toBe(text.split('}').length);
     }
@@ -81,7 +83,7 @@ describe('Adresse & HTTPS: Webserver-Konfiguration', () => {
   it('nennt das selbst signierte Zertifikat immer zuerst, damit seine Nummer im Webserver gleich bleibt', () => {
     for (const config of [{ certificate: 'internal', address: 'a.example.test' }, { certificate: 'custom', address: 'a.example.test' }, { certificate: 'custom', address: '192.0.2.10' },
       { certificate: 'letsencrypt', address: 'a.example.com', email: 'it@example.com' }] as WebConfig[]) {
-      expect(build(config).match(/^\ttls .*$/m)?.[0]).toBe('\ttls "/data/server/local-cert.pem" "/data/server/local-key.pem"');
+      expect(build(config).match(/^\ttls .*$/m)?.[0]).toBe('\ttls "/data/server/local-cert.pem" "/data/server/local-key.pem" {');
     }
   });
   it('bestaetigt per DNS, ohne dass das Token in der Konfiguration steht', () => {

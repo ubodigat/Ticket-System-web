@@ -51,7 +51,7 @@ export function createDb(env: Env, purpose: DbPurpose = 'runtime'): Kysely<Datab
     dateStrings: false,
     timezone: 'Z',
     ...(env.DB_SSL_CA_PATH
-      ? { ssl: { ca: readFileSync(env.DB_SSL_CA_PATH, 'utf8'), rejectUnauthorized: env.DB_SSL_REJECT_UNAUTHORIZED } }
+      ? { ssl: { ca: readFileSync(env.DB_SSL_CA_PATH, 'utf8'), rejectUnauthorized: env.DB_SSL_REJECT_UNAUTHORIZED, minVersion: 'TLSv1.3' } }
       : {})
   });
 

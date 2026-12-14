@@ -1,5 +1,27 @@
 # Änderungen
 
+## 14.12.2026 – Schutz vor Quantencomputern, nur noch TLS 1.3, Dependabot auf Wunsch automatisch
+
+- **Datensicherungen quantensicher:** Neue Sicherungen sind zusätzlich zu RSA-4096 mit ML-KEM-1024 verschlüsselt.
+  `bash install/install.sh` stellt bestehende Installationen um und zeigt ein **neues Wiederherstellungs-Kit samt neuer
+  Passphrase**. Das bisherige Kit aufbewahren: Ältere Sicherungen lassen sich nur damit lesen. Bis zur Umstellung steht
+  ein Hinweis unter Systemeinstellungen › Datensicherung.
+- **Datensicherung als eigener Punkt** in den Systemeinstellungen: Stand der automatischen Sicherung, externe Kopie,
+  Sicherung erstellen und einspielen. Unter Info & Updates steht nur noch der Zeitpunkt der letzten Sicherung und ob
+  etwas zu erledigen ist.
+- **Nur noch TLS 1.3** für Browser und Datenbank. Aktuelle Browser handeln damit einen quantensicheren Schlüsselaustausch
+  aus. Geräte ohne TLS 1.3 erreichen das Ticketsystem nicht mehr. Bei einem nginx davor `proxy_ssl_protocols TLSv1.3;`
+  eintragen.
+- **Noch nicht umstellbar** sind Zertifikate, Passkeys und Signaturen von Versionen; Gründe unter
+  [Kryptografie](CRYPTOGRAPHY.md#schutz-vor-quantencomputern).
+- **ISO/IEC 27001:** Neue Seite [Beitrag des Ticketsystems](ISO27001.md) ordnet die Funktionen Anhang A zu und nennt, was
+  die Organisation selbst regeln muss.
+- **Dependabot:** Kleine Updates kann GitHub nach erfolgreicher CI selbst übernehmen, abgeschaltet bis zur Freigabe im
+  Repository ([Einrichtung](OPERATIONS.md#automatische-updates-der-abhängigkeiten-maintainer)). Kleine npm-Updates kommen
+  gesammelt und erst nach 7 Tagen; für die neu erzeugten Prüfsummen läuft die CI jetzt automatisch.
+- **Installationsskripte von npm-Paketen** laufen beim Bauen und in der CI nicht mehr.
+- Tests: `dependabot-automerge`, `server-config`, `app/tests/backup-roundtrip.sh`, `app/tests/container.sh`.
+
 ## 14.12.2026 – Zertifikat direkt auf dem Server übernehmen, ohne Download und SSH
 
 - **Neuer Befehl** `app/scripts/import-certificate.sh NAME`: übernimmt ein Zertifikat von certbot direkt aus

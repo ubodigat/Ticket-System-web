@@ -17,7 +17,8 @@
 #   --reset-address             Adresse, Zertifikat und Proxy auf den Auslieferungszustand setzen (Notfall)
 #   --enable-updates            Online-Updates dauerhaft erlauben (ohne diese Option fragt die Ersteinrichtung)
 #   --disable-updates           Online-Updates entfernen
-#   --backup-public-key=DATEI   eigener oeffentlicher Sicherungsschluessel statt eines neu erzeugten
+#   --backup-public-key=DATEI   eigene oeffentliche Sicherungsschluessel statt neu erzeugter: OpenPGP, dahinter in
+#                               derselben Datei der quantensichere (ML-KEM-1024, "BEGIN PUBLIC KEY")
 set -euo pipefail
 
 REPO_URL="${REPO_URL:-https://github.com/ubodigat/Ticket-System-web.git}"
@@ -35,6 +36,7 @@ DISABLE_UPDATES=false
 BACKUP_PUBLIC_KEY_ARG=""
 RECOVERY_KIT_PATH=""
 RECOVERY_KIT_PASSPHRASE=""
+RECOVERY_KIT_RENEWED=false
 
 for arg in "$@"; do
   case "$arg" in
@@ -516,6 +518,9 @@ print_installation_summary() {
     printf '  %sJETZT ERLEDIGEN:%s Datei vom Server herunterladen, getrennt von der\n' "$bold" "$reset"
     printf '  Passphrase aufbewahren und danach auf dem Server löschen:\n'
     printf '    shred -u %s\n' "${RECOVERY_KIT_PATH:-}"
+    if [[ "${RECOVERY_KIT_RENEWED:-}" == true ]]; then
+      printf '  Das bisherige Kit weiter aufbewahren: Nur damit lassen sich ältere Sicherungen lesen.\n'
+    fi
   fi
 
   printf '\n  %sWENN DIE SEITE NICHT ERREICHBAR IST%s\n' "$bold" "$reset"
@@ -641,16 +646,38 @@ compose build --no-cache mariadb
 # Sicherungsschluessel: der oeffentliche bleibt auf dem Server, der private nur im
 # Wiederherstellungs-Kit (Review 11/2026, Punkt 4).
 BACKUP_RECIPIENT="$SECRETS_DIR/backup-recipient.asc"
-if [[ -n "$BACKUP_PUBLIC_KEY_ARG" ]]; then
-  log "Eigenen Sicherungsschluessel verwenden"
-  run_root install -m 0644 "$BACKUP_PUBLIC_KEY_ARG" "$BACKUP_RECIPIENT"
-elif [[ ! -f "$BACKUP_RECIPIENT" ]]; then
-  log "Sicherungsschluessel und Wiederherstellungs-Kit erzeugen"
+BACKUP_RECIPIENT_PQ="$SECRETS_DIR/backup-recipient-pq.pem"
+create_backup_keys() { # --init-keys | --renew-keys
   RECOVERY_KIT_PASSPHRASE="$(openssl rand -base64 30 | tr -d '/+=' | cut -c1-32)"
   export BACKUP_KIT_PASSPHRASE="$RECOVERY_KIT_PASSPHRASE"
-  RECOVERY_KIT_PATH="$(run_root_keep_env BACKUP_KIT_PASSPHRASE bash "$APP_DIR/scripts/backup.sh" --init-keys | sed -n 's/^==> Wiederherstellungs-Kit: //p')"
+  RECOVERY_KIT_PATH="$(run_root_keep_env BACKUP_KIT_PASSPHRASE bash "$APP_DIR/scripts/backup.sh" "$1" | sed -n 's/^==> Wiederherstellungs-Kit: //p')"
   unset BACKUP_KIT_PASSPHRASE
-elif compose ps mariadb --format json 2>/dev/null | grep -q '"Health":"healthy"'; then
+}
+# Vom Ticketsystem erzeugt, nicht mit --backup-public-key vorgegeben?
+generated_backup_key() {
+  run_root cat "$BACKUP_RECIPIENT" | gpg --batch --with-colons --import-options show-only --import 2>/dev/null | grep -q 'backup@ticket-system\.invalid'
+}
+if [[ -n "$BACKUP_PUBLIC_KEY_ARG" ]]; then
+  log "Eigenen Sicherungsschluessel verwenden"
+  sed -n '/BEGIN PGP PUBLIC KEY BLOCK/,/END PGP PUBLIC KEY BLOCK/p' "$BACKUP_PUBLIC_KEY_ARG" | run_root tee "$BACKUP_RECIPIENT" >/dev/null
+  run_root test -s "$BACKUP_RECIPIENT" || { run_root rm -f "$BACKUP_RECIPIENT"; echo "$BACKUP_PUBLIC_KEY_ARG enthaelt keinen oeffentlichen OpenPGP-Schluessel (ASCII-Format)." >&2; exit 1; }
+  run_root chmod 0644 "$BACKUP_RECIPIENT"
+  if grep -q 'BEGIN PUBLIC KEY' "$BACKUP_PUBLIC_KEY_ARG"; then
+    sed -n '/BEGIN PUBLIC KEY/,/END PUBLIC KEY/p' "$BACKUP_PUBLIC_KEY_ARG" | run_root tee "$BACKUP_RECIPIENT_PQ" >/dev/null
+    run_root chmod 0644 "$BACKUP_RECIPIENT_PQ"
+  else
+    run_root rm -f "$BACKUP_RECIPIENT_PQ"
+    warn "Die Datei enthaelt keinen quantensicheren Schluessel (ML-KEM-1024). Sicherungen sind damit nur klassisch verschluesselt."
+  fi
+elif [[ ! -f "$BACKUP_RECIPIENT" ]]; then
+  log "Sicherungsschluessel und Wiederherstellungs-Kit erzeugen"
+  create_backup_keys --init-keys
+elif ! run_root test -f "$BACKUP_RECIPIENT_PQ" && generated_backup_key; then
+  log "Sicherungsschluessel auf quantensichere Verschluesselung umstellen (neues Wiederherstellungs-Kit)"
+  create_backup_keys --renew-keys
+  RECOVERY_KIT_RENEWED=true
+fi
+if [[ -z "$RECOVERY_KIT_PATH" || "$RECOVERY_KIT_RENEWED" == true ]] && compose ps mariadb --format json 2>/dev/null | grep -q '"Health":"healthy"'; then
   log "Datensicherung vor der Aenderung"
   backup_result=0
   run_root bash "$APP_DIR/scripts/backup.sh" || backup_result=$?

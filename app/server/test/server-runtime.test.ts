@@ -34,6 +34,9 @@ async function setup(options: { stored?: unknown; reject?: (caddyfile: string) =
   return { dir, env, runtime, loaded, sent, emit: (message: unknown) => listener(message), stored: async () => JSON.parse(await readFile(join(dir, 'server.json'), 'utf8')) };
 }
 const rejected = { statusCode: 422, message: 'web_config_rejected' };
+// Webserver lehnt die Konfiguration ab, sobald sie eine Seite mit genau diesem Namen enthaelt.
+const rejectSite = (name: string) => (caddyfile: string) =>
+  caddyfile.split('\n').some(line => line.endsWith(' {') && line.slice(0, -2).split(', ').some(site => site === name)) && rejected;
 
 describe('Servereinstellungen: Adresse & HTTPS', () => {
   it('startet ohne Einstellungen ueber die IP-Adresse', async () => {
@@ -53,7 +56,7 @@ describe('Servereinstellungen: Adresse & HTTPS', () => {
     expect((await f.stored()).web).toEqual({ certificate: 'internal', address: 'a.example.test', proxy: '192.0.2.5' });
   });
   it('laesst bei einer Ablehnung alles beim Alten', async () => {
-    const f = await setup({ reject: text => text.includes('broken.example.test') && rejected });
+    const f = await setup({ reject: rejectSite('broken.example.test') });
     await f.runtime.start();
     await f.runtime.setWeb({ config: { certificate: 'internal', address: 'a.example.test' } });
     await expect(f.runtime.setWeb({ config: { certificate: 'internal', address: 'broken.example.test' } })).rejects.toMatchObject(rejected);
@@ -113,7 +116,7 @@ describe('Servereinstellungen: selbst signiertes Zertifikat (Security-Audit R-35
     expect((await f.runtime.ca())!.fingerprint).toBe(ca);
   });
   it('stellt bei einer Ablehnung Stammzertifikat und Zertifikat wieder her', async () => {
-    const f = await setup({ reject: text => text.includes('broken.example.test') && rejected });
+    const f = await setup({ reject: rejectSite('broken.example.test') });
     await f.runtime.start();
     const files = ['local-ca.json', 'local-cert.pem', 'local-key.pem'];
     const before = await Promise.all(files.map(name => file(f.dir, name)));
@@ -246,7 +249,7 @@ describe("Servereinstellungen: Let's Encrypt per DNS-Bestaetigung", () => {
     expect(f.loaded).toHaveLength(1);
   });
   it('stellt bei einer Ablehnung das bisherige Token wieder her', async () => {
-    const f = await dnsSetup(cloudflare(), text => text.includes('broken.example.com') && rejected);
+    const f = await dnsSetup(cloudflare(), rejectSite('broken.example.com'));
     await f.runtime.setWeb({ config, dnsToken: TOKEN });
     await expect(f.runtime.setWeb({ config: { ...config, address: 'broken.example.com' }, dnsToken: OTHER })).rejects.toMatchObject(rejected);
     expect(f.seen.at(-1)).toBe(TOKEN);

@@ -61,6 +61,23 @@ grep -q ":$PORT->8443" <<<"$published" || fail "HTTPS-Port nicht veroeffentlicht
 [[ "$(status "https://localhost:$PORT/" -H 'Host: attacker.example.test')" == 421 ]] || fail "Fremder Name wird bedient"
 [[ "$(status "https://localhost:$PORT/ticket-system-ca.crt")" == 200 ]] || fail "Stammzertifikat fehlt"
 
+step "TLS nur ab 1.3 und mit quantensicherem Schluesselaustausch"
+# Das OpenSSL im Image kennt ML-KEM; das des CI-Rechners nicht unbedingt.
+tls_client() { compose exec -T --user 10002:10002 app openssl s_client -connect 127.0.0.1:8443 -servername localhost "$@" </dev/null 2>&1 || true; }
+tls_client -tls1_3 -groups X25519MLKEM768 > "$WORK/tls.txt"
+grep -q 'Negotiated TLS1.3 group: X25519MLKEM768' "$WORK/tls.txt" || { cat "$WORK/tls.txt" >&2; fail "Kein quantensicherer Schluesselaustausch (X25519MLKEM768)"; }
+[[ "$(status "https://localhost:$PORT/index.html" --tls-max 1.2)" == 000 ]] || fail "TLS 1.2 wird noch angenommen"
+
+step "Quantensichere Datensicherung: erstellen und mit dem Kit lesen"
+export BACKUP_KIT_PASSPHRASE=ci-passphrase-fuer-das-testkit
+kit="$(bash "$APP/scripts/backup.sh" --renew-keys | sed -n 's/^==> Wiederherstellungs-Kit: //p')"
+[[ -f "$kit" ]] || fail "Wiederherstellungs-Kit fehlt"
+bash "$APP/scripts/backup.sh" > "$WORK/backup.txt" || { cat "$WORK/backup.txt" >&2; fail "Datensicherung fehlgeschlagen"; }
+bash "$APP/scripts/restore.sh" --verify "$kit" "$(sed -n 's/^==> Gesichert: //p' "$WORK/backup.txt")" > "$WORK/restore.txt" 2>&1 || { cat "$WORK/restore.txt" >&2; fail "Datensicherung ist nicht lesbar"; }
+if grep -q 'ohne quantensichere Schicht' "$WORK/restore.txt"; then fail "Datensicherung ist nur klassisch verschluesselt"; fi
+rm -f "$kit"
+unset BACKUP_KIT_PASSPHRASE kit
+
 step "Stammzertifikat gilt nur fuer die eigenen Adressen"
 openssl x509 -in "$CA" -noout -text > "$WORK/ca.txt"
 grep -A6 'Name Constraints: critical' "$WORK/ca.txt" | grep -q 'DNS:localhost' || { cat "$WORK/ca.txt" >&2; fail "Stammzertifikat ist nicht beschraenkt"; }

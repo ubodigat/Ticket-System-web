@@ -37,6 +37,8 @@ beim nächsten Container-Build ausgeführt; er wurde auf dem lokalen Windows-PC 
 | Container | `app/tests/container.sh` baut das Image, installiert beide Container und prüft Adresse, Zertifikate (auch den Wechsel im laufenden Betrieb), Vorschau, Virenscanner und die Abschottung der Office-Vorschau | Kein echtes Let’s-Encrypt-Zertifikat |
 | Installer und Betrieb | Shell-Tests unter `app/tests/` für Installer, Sicherung, Updater und Signaturen | Docker ist teilweise simuliert |
 | Zertifikat vom Server | `app/tests/import-certificate.sh` mit nachgebildetem Docker; `app/tests/container.sh` mit echten Containern | certbot selbst wird nicht ausgeführt |
+| Verschlüsselung | `app/tests/container.sh`: quantensicherer Schlüsselaustausch, Ablehnung von TLS 1.2, Sicherung mit ML-KEM-1024 und Restore-Test; `app/tests/backup-roundtrip.sh`: beide Schichten einzeln | Kein Test mit echten Browsern, keine unabhängige Prüfung der Kryptografie |
+| Übernahme von Dependabot | `app/server/test/dependabot-automerge.test.ts` prüft Regeln und Ablauf mit nachgebildeter GitHub-API | Der Ablauf auf GitHub selbst zeigt sich erst beim ersten Pull Request |
 | Externe Kopie | `app/tests/backup-target.sh` mit nachgebildeter Freigabe; `app/tests/backup-target-samba.sh` mit echtem Samba-Server, `smbclient` und systemd-Abschottung | Kein echtes NAS, kein Windows-Server |
 | Abhängigkeiten | `npm audit`, OSV-Scan, Scan der Container-Images (`app/tests/image-scan.sh`, zusätzlich wöchentlich) | Nur bekannte Schwachstellen; noch nicht behebbare werden nur gemeldet |
 

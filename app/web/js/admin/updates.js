@@ -126,8 +126,9 @@ Object.assign(AdminBoard, {
         const valid = typeof value === 'string' && value.length <= 200 && /^(?:\/[A-Za-z0-9._-]+)+$/.test(value)
             && !value.split('/').some(segment => segment === '.' || segment === '..');
         const changed = valid && value !== AdminBoard.hostDir;
-        if (changed) AdminBoard.hostDir = value;
-        return changed;
+        if (!changed) return;
+        AdminBoard.hostDir = value;
+        if (q('#sys-update-guide')) q('#sys-update-guide').innerHTML = AdminBoard.updateGuideMarkup();
     },
     serverCommand: (script, args = '') => `bash ${AdminBoard.hostDir}/${script}${args ? ` ${args}` : ''}`,
 
@@ -185,13 +186,9 @@ Object.assign(AdminBoard, {
         }
         AdminBoard.updateWaitSince = 0;
         // Befehle mit dem tatsaechlichen Installationsverzeichnis anzeigen (auch in der Anleitung darunter).
-        if (AdminBoard.setHostDir(status.installDir) && q('#sys-update-guide')) q('#sys-update-guide').innerHTML = AdminBoard.updateGuideMarkup();
-        // Solange ein Wiederherstellungs-Kit auf dem Server liegt, deutlich warnen (Security-Audit 11/2026).
-        const kitWarning = Number(status.recoveryKits) > 0
-            ? `<div class="callout callout-danger upd-kit">${Icon('key-round', 16)}<div><strong>${Lang.t('recoveryKitOnServerTitle')}</strong><p>${Lang.t('recoveryKitOnServerText')}</p><code>${Utils.esc(`shred -u ${AdminBoard.hostDir}/app/recovery-kit-*`)}</code></div></div>`
-            : '';
+        AdminBoard.setHostDir(status.installDir);
         const notice = (kind, text, retry = false) => {
-            area.innerHTML = `${kitWarning}<div class="callout callout-${kind}">${text}</div>${retry ? `<button class="btn-secondary btn-sm" id="sys-update-retry" type="button">${Icon('refresh-cw', 15)}${Lang.t('checkAgain')}</button>` : ''}`;
+            area.innerHTML = `<div class="callout callout-${kind}">${text}</div>${retry ? `<button class="btn-secondary btn-sm" id="sys-update-retry" type="button">${Icon('refresh-cw', 15)}${Lang.t('checkAgain')}</button>` : ''}`;
             q('#sys-update-retry')?.addEventListener('click', () => AdminBoard.renderUpdateStatus());
             if (window.lucide) lucide.createIcons();
         };
@@ -265,7 +262,7 @@ Object.assign(AdminBoard, {
                 : '';
         const checks = `<p class="hint upd-checks">${Icon('shield', 14)} ${Utils.esc(Lang.t(status.signatureRequired ? 'updChecksWithSignature' : 'updChecksHashes'))}</p>`;
         const unsignedNote = unsigned ? `<div class="callout callout-warning">${Icon('shield-alert', 18)}<div><strong>${Utils.esc(Lang.t('updUnsignedTitle'))}</strong><p>${Utils.esc(Lang.t('updUnsignedText'))}</p></div></div>` : '';
-        area.innerHTML = `${kitWarning}${hero}${unsignedNote}${approval}${updateAvailable || armedCommit ? checks : ''}${AdminBoard.renderBackupState(status)}${jobBox}`;
+        area.innerHTML = `${hero}${unsignedNote}${approval}${updateAvailable || armedCommit ? checks : ''}${AdminBoard.renderBackupSummary(status)}${jobBox}`;
 
         if (runBtn) {
             runBtn.hidden = !canRun;
@@ -280,7 +277,7 @@ Object.assign(AdminBoard, {
                 : Lang.t(result.error === 'signing_key_missing' ? 'updNoSigningKey' : 'updPolicyFailed'));
             await AdminBoard.renderUpdateStatus();
         };
-        if (q('#sys-backup-target')) q('#sys-backup-target').onclick = AdminBoard.openBackupTarget;
+        if (q('#sys-update-backup')) q('#sys-update-backup').onclick = () => q('.sys-settings-nav [data-tab="sys-backup"]')?.click();
         if (q('#sys-update-allow')) q('#sys-update-allow').onclick = choosePolicy('always');
         if (q('#sys-update-restrict')) q('#sys-update-restrict').onclick = choosePolicy('approve');
         // Abgebrochener Lauf ohne neue Version: den aktuellen Stand erneut ausrollen.

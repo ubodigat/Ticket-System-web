@@ -141,7 +141,7 @@ Object.assign(AdminBoard, {
                 else show('success', copiedAt ? Lang.format('btDoneCopied', { date: Utils.fmtDate(copiedAt) }) : Lang.t('btDoneNext'));
                 // Ab jetzt ist dieses Ziel das gespeicherte (Passwort darf beim naechsten Mal leer bleiben).
                 Object.assign(target, { host: undefined, username: undefined }, state.target);
-                void AdminBoard.renderUpdateStatus();
+                void AdminBoard.renderBackupStatus();
                 return;
             }
         };

@@ -8,7 +8,9 @@ FROM node:26-trixie-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911e
 WORKDIR /build
 COPY package.json package-lock.json ./
 COPY server/package.json server/package.json
-RUN npm ci
+# Ohne Installationsskripte: Ein manipuliertes Paket koennte sonst schon beim Bauen Befehle ausfuehren. argon2 und
+# esbuild bringen ihre fertigen Programme im Paket mit.
+RUN npm ci --ignore-scripts
 COPY tsconfig.base.json ./
 COPY server/tsconfig.json ./server/tsconfig.json
 COPY server/src ./server/src
@@ -21,7 +23,7 @@ WORKDIR /build
 COPY package.json package-lock.json ./
 COPY server/package.json server/package.json
 # @types/node kommt nur als Peer-Abhaengigkeit von mysql2 mit (reine Typdefinitionen).
-RUN npm ci --omit=dev && rm -rf node_modules/@types && npm cache clean --force
+RUN npm ci --omit=dev --ignore-scripts && rm -rf node_modules/@types && npm cache clean --force
 
 # Das fertige Caddy-Image enthaelt noch verwundbare Go-Abhaengigkeiten.
 # Bis upstream nachzieht, alle im Scan gemeldeten Module beim Build korrigieren.

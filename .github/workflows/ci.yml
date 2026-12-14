@@ -51,7 +51,7 @@ jobs:
           cache: 'npm'
           cache-dependency-path: app/package-lock.json
 
-      - run: npm ci
+      - run: npm ci --ignore-scripts
         working-directory: app
 
       - name: Verify pinned installation manifest

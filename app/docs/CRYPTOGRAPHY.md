@@ -16,6 +16,26 @@ KEK-Schlüsselbund (app/config/secrets/app.kek, "<version>:<base64>" je Zeile)
 - **Blind-Index** für die E-Mail-Suche: HMAC-SHA256 mit einem eigenen Schlüssel
   (`blind-index.users.email`). Suchen prüfen alle Schlüsselversionen.
 
+## Schutz vor Quantencomputern
+
+Gefährdet sind Verfahren mit öffentlichem Schlüssel (RSA, elliptische Kurven). Wer heute verschlüsselte Daten
+mitschneidet oder kopiert, könnte sie später entschlüsseln. Deshalb ist überall umgestellt, wo Daten dauerhaft oder im
+Netz so geschützt sind:
+
+| Bereich | Verfahren | Quantensicher |
+| --- | --- | --- |
+| Felder, Schlüssel, Sicherung aus der Oberfläche | AES-256-GCM, scrypt, HMAC-SHA256 | ja, wirksame Schlüssellänge bleibt mindestens 128 Bit |
+| Passwörter | Argon2id | ja |
+| Datensicherung auf dem Server und jede externe Kopie | ML-KEM-1024 (FIPS 203) und zusätzlich RSA-4096, Inhalt AES-256 | ja |
+| Browser ↔ Ticketsystem | TLS 1.3 mit X25519MLKEM768 | ja, wenn der Browser es anbietet; sonst X25519 |
+| Ticketsystem ↔ Datenbank | TLS 1.3 mit X25519 | nein; die Verbindung verlässt den Server nicht |
+| Mailserver, LDAP, NAS | TLS bzw. SMB 3 | hängt von der Gegenstelle ab |
+| Zertifikate, Passkeys, Signaturen von Versionen | ECDSA, RSA, EdDSA | nein, noch nicht möglich |
+
+Zur letzten Zeile: Browser und Zertifizierungsstellen unterstützen noch keine quantensicheren Zertifikate, bei Passkeys
+bestimmt das Gerät das Verfahren, und GnuPG kann nicht quantensicher signieren. Nachträglich lässt sich damit nichts
+entschlüsseln: Eine Signatur müsste gefälscht werden, solange sie gilt. Umgestellt wird, sobald es Unterstützung gibt.
+
 ## Feldformat (Version 1)
 
 ```
@@ -62,9 +82,21 @@ MariaDB verschlüsselt Tabellen, Redo-/Undo-Logs, temporäre Dateien, Aria-Tabel
 
 ## Sicherungen
 
-Datensicherungen auf dem Server (`app/scripts/backup.sh`) sind asymmetrisch (OpenPGP)
-verschlüsselt; der private Schlüssel liegt nur im Wiederherstellungs-Kit. Sie enthalten weder KEK
-noch `.env`. Auf ein NAS werden genau diese Dateien kopiert, zusätzlich über SMB 3 mit erzwungener Verschlüsselung.
+Datensicherungen auf dem Server (`app/scripts/backup.sh`) sind doppelt und asymmetrisch verschlüsselt. Beide privaten
+Schlüssel liegen nur im Wiederherstellungs-Kit; zum Lesen müssten beide Verfahren gebrochen werden:
+
+```
+OpenPGP (RSA-4096, AES-256)
+  ├─ Zeile "TICKET-SYSTEM-PQ1 <ML-KEM-1024-Ciphertext, Base64>"
+  └─ OpenPGP symmetrisch (AES-256, Passphrase = gemeinsames Geheimnis aus ML-KEM, 256 Bit)
+       └─ gzip(SQL-Dump)
+```
+
+Jede Sicherung hat ein eigenes Geheimnis. Gerechnet wird mit OpenSSL ab 3.5; fehlt es auf dem Server, mit dem OpenSSL im
+Image des Ticketsystems in einem Container ohne Netz und Rechte (`app/scripts/post-quantum.sh`). Schlägt der
+quantensichere Teil fehl, entsteht keine Sicherung statt einer schwächeren. Sicherungen ohne diese Schicht bleiben lesbar.
+
+Die Sicherungen enthalten weder KEK noch `.env`. Das Kit selbst ist symmetrisch mit AES-256 verschlüsselt. Auf ein NAS werden genau diese Dateien kopiert, zusätzlich über SMB 3 mit erzwungener Verschlüsselung.
 
 Sicherungen aus der Oberfläche (`domain/backup.ts`, Format 2) sind mit AES-256-GCM verschlüsselt;
 der Schlüssel entsteht per scrypt (N = 2^18, r = 8, p = 1) aus der Sicherungs-Passphrase. Der
@@ -82,9 +114,10 @@ mit `COOKIE_SECRET` verknüpfte Codes werden weiterhin angenommen.
 
 ## Transport
 
-Nur HTTPS über Caddy (HSTS ohne `preload`, kein Port 80, keine Weiterleitung von HTTP, ACME nur
+Nur HTTPS über Caddy, ausschließlich TLS 1.3 (HSTS ohne `preload`, kein Port 80, keine Weiterleitung von HTTP, ACME nur
 per TLS-ALPN-01); hinter Reverse Proxy oder Tunnel ebenfalls HTTPS bis Caddy. Zwischen Caddy und App
-liegt ein Unix-Socket im selben Container, auf den nur diese beiden Dienste Zugriff haben. TLS zwischen App und MariaDB mit Zertifikatsprüfung.
+liegt ein Unix-Socket im selben Container, auf den nur diese beiden Dienste Zugriff haben. Zwischen App und
+MariaDB TLS 1.3 mit Zertifikatsprüfung.
 
 Die Zertifikate für „Selbst signiert“ stellt die App selbst aus (`domain/localCertificates.ts`, ECDSA P-256):
 

@@ -88,7 +88,7 @@ man danach in der Oberfläche ein.
 | `--https-port=N` | anderer HTTPS-Port (Standard 443). Let’s Encrypt braucht 443 |
 | `--reset-address` | Adresse, Zertifikat und Proxy auf den Auslieferungszustand setzen (Notfall) |
 | `--enable-updates` / `--disable-updates` | Online-Updates dauerhaft aktivieren (nur signierte Versionen) bzw. abschalten und den Dienst entfernen |
-| `--backup-public-key=DATEI` | eigener öffentlicher Sicherungsschlüssel statt eines neu erzeugten |
+| `--backup-public-key=DATEI` | eigene öffentliche Sicherungsschlüssel statt neu erzeugter ([Eigene Schlüssel](#eigene-sicherungsschlüssel)) |
 
 ```bash
 cd /opt/ticket-system
@@ -112,6 +112,8 @@ Eingestellt wird alles unter **Systemeinstellungen › Adresse & HTTPS** (nur Su
 
 - **Immer erreichbar:** Über die IP-Adresse des Servers antwortet das Ticketsystem zusätzlich mit dem selbst
   signierten Zertifikat. Andere Namen weist es ab (Antwort 421).
+- **Nur TLS 1.3:** Alle aktuellen Browser können das. Geräte und Programme ohne TLS 1.3 (z. B. Windows 10 mit alten
+  Programmen, Java 8 ohne Updates) erreichen das Ticketsystem nicht.
 - **Nur HTTPS:** Port 80 wird nicht geöffnet. Let’s Encrypt prüft über Port 443 (TLS-ALPN-01). Der Name
   muss im öffentlichen DNS auf den Anschluss zeigen; Status und Fehlermeldung stehen in der Oberfläche.
 - **Let’s Encrypt nur intern:** siehe [Gültiges Zertifikat ohne Zugriff aus dem Internet](#gültiges-zertifikat-ohne-zugriff-aus-dem-internet).
@@ -184,6 +186,7 @@ prüft dessen Zertifikat gegen das Stammzertifikat. Beispiel für nginx mit dem 
 ```nginx
 location / {
     proxy_pass https://192.0.2.20:443;
+    proxy_ssl_protocols TLSv1.3;
     proxy_ssl_server_name on;
     proxy_ssl_name support.example.com;
     proxy_ssl_verify on;
@@ -248,7 +251,7 @@ Die App startet nur, wenn die Datenbank zum Schema des Codes passt.
 
 ## Sicherung in der Oberfläche
 
-Unter **Systemeinstellungen › Info & Updates** erstellen und spielen Superadmins mit Passwort und
+Unter **Systemeinstellungen › Datensicherung** erstellen und spielen Superadmins mit Passwort und
 2FA-Code eine Sicherung der Datenbank ein (Tickets, Personen, Einstellungen, Anhänge; höchstens
 512 MB).
 
@@ -281,18 +284,38 @@ Unter **Systemeinstellungen › Info & Updates** erstellen und spielen Superadmi
 
 | Teil | Inhalt | Wo |
 | --- | --- | --- |
-| Datensicherung | Datenbank-Dump, asymmetrisch verschlüsselt | `app/backups/` + externe Kopie |
-| Wiederherstellungs-Kit | KEK, `.env`, TLS, Schlüssel der Dateiverschlüsselung, privater Sicherungsschlüssel | **nicht auf dem Server** |
+| Datensicherung | Datenbank-Dump, asymmetrisch und quantensicher verschlüsselt | `app/backups/` + externe Kopie |
+| Wiederherstellungs-Kit | KEK, `.env`, TLS, Schlüssel der Dateiverschlüsselung, private Sicherungsschlüssel | **nicht auf dem Server** |
 
 - Einmalig: `bash app/scripts/backup.sh --init-keys` (macht der Installer bei der Ersteinrichtung und
   zeigt Kit-Pfad und Passphrase einmal an).
 - Täglich automatisch (systemd-Timer `ticket-system-backup.timer`) und vor jedem Update.
 - Nach einer KEK-Rotation: `bash app/scripts/backup.sh --recovery-kit`.
+- Neue Sicherungsschlüssel: `bash app/scripts/backup.sh --renew-keys` fragt nach einer neuen Passphrase und schreibt ein
+  neues Kit. **Das bisherige Kit aufbewahren**, solange es ältere Sicherungen gibt: Nur damit lassen sie sich lesen.
+- Fehlt noch der quantensichere Schlüssel, weist die Oberfläche darauf hin. `bash install/install.sh` stellt um und zeigt
+  das neue Kit und seine Passphrase einmal an; `--renew-keys` bewirkt dasselbe.
+
+#### Eigene Sicherungsschlüssel
+
+Wer die privaten Schlüssel nie auf dem Server haben möchte, erzeugt beide auf einem eigenen Rechner mit OpenSSL ab 3.5 und
+GnuPG und überträgt nur die Datei mit den öffentlichen:
+
+```bash
+openssl genpkey -algorithm ML-KEM-1024 -out backup-private-pq.pem
+gpg --armor --export <SCHLÜSSEL-ID> > backup-public.asc
+openssl pkey -in backup-private-pq.pem -pubout >> backup-public.asc
+bash install/install.sh --backup-public-key=backup-public.asc   # auf dem Server
+```
+
+Das Wiederherstellungs-Kit enthält dann keine privaten Schlüssel. Für eine Wiederherstellung gehören sie als
+`backup-private.asc` und `backup-private-pq.pem` in das Kit. Ohne den ML-KEM-Teil warnt der Installer, und Sicherungen
+sind nur klassisch verschlüsselt.
 
 ### Externe Kopie
 
 Eine Sicherung nur auf dem Server schützt weder vor einem Ausfall noch vor einem Angriff. Deshalb warnt die
-Oberfläche, bis eine externe Kopie eingerichtet ist: **Systemeinstellungen › Info & Updates › Externe Kopie
+Oberfläche, bis eine externe Kopie eingerichtet ist: **Systemeinstellungen › Datensicherung › Externe Kopie
 einrichten** (nur Superadmins). Die Anleitungen dazu öffnen sich im Dialog.
 
 #### NAS oder Windows-Freigabe
@@ -486,7 +509,7 @@ bash install/install.sh
 
 Liegt die Sicherung auf einem NAS oder im Backup-Programm, die Datei `ticket-system-data-*.sql.gz.gpg` zuerst auf den
 Server kopieren, zum Beispiel nach `app/backups/`. Zusätzlich braucht man immer das Wiederherstellungs-Kit und
-dessen Passphrase.
+dessen Passphrase. Ohne gebautes Image des Ticketsystems ist dafür OpenSSL ab 3.5 nötig.
 
 Eine ältere Sicherung lässt sich nach einem Update einspielen; der anschließende Installer-Lauf bringt
 das Schema auf den aktuellen Stand, ohne Daten zu verlieren. Restore-Test mindestens vierteljährlich
@@ -525,13 +548,40 @@ Repository unabhängigen Stelle veröffentlicht ist (z. B. eigene Website).
 
 Server nehmen nur Versionen an, deren neuester Commit oder Tag mit diesem Schlüssel signiert ist. Nach einem
 Merge auf GitHub (z. B. Dependabot) ist der neueste Commit von GitHub signiert; danach einen eigenen Commit oder
-einen Tag anlegen. Das GitHub-Konto mit Zwei-Faktor-Anmeldung und `main` mit Branch-Schutz absichern.
+einen Tag anlegen, zum Beispiel einmal im Monat gesammelt. Das GitHub-Konto mit Zwei-Faktor-Anmeldung und `main` mit Branch-Schutz absichern.
 
 Installation eines Releases: `INSTALL_REF=vJJJJ.MM.N INSTALL_SIGNER_FINGERPRINT=<FPR> bash install/install.sh`.
 Der Installer akzeptiert nur einen Tag, dessen Signatur vom veröffentlichten Hauptschlüssel stammt
 (VALIDSIG), und nur eine Schlüsseldatei mit genau diesem einen Schlüssel. Derselbe Schlüssel wird
 automatisch für Online-Updates hinterlegt. Ab dann muss jede freigegebene Version mit diesem Schlüssel
 signiert sein.
+
+## Automatische Updates der Abhängigkeiten (Maintainer)
+
+Dependabot schlägt neue Versionen als Pull Request vor. Auf Wunsch übernimmt GitHub die kleinen davon selbst. Eine neue
+Version oder ein Tag ist dafür nicht nötig: Server erkennen jeden neuen Stand von `main` als Update.
+
+| Vorschlag | Was passiert |
+| --- | --- |
+| npm, kleine Versionssprünge (minor, patch) | automatisch, sobald die komplette CI erfolgreich war |
+| Images, gleiche Version mit neuen Korrekturen (nur neuer Digest) | automatisch, sobald die komplette CI erfolgreich war |
+| npm, große Versionssprünge; neue Pakete mit Installationsskript | bleibt offen |
+| Neue Version von Node, MariaDB oder Caddy | bleibt offen |
+| GitHub Actions | bleibt offen; Workflows ändert nur ein Mensch |
+
+Warum ein Vorschlag offen bleibt, steht in der Zusammenfassung des Workflows „Dependabot-Updates uebernehmen“. npm-Updates
+kommen erst 7 Tage nach ihrem Erscheinen, außer sie schließen eine bekannte Sicherheitslücke.
+
+Einmalig einrichten, im Repository auf GitHub:
+
+1. **Settings › Secrets and variables › Actions › Variables:** `DEPENDABOT_AUTOMERGE` mit dem Wert `true` anlegen. Ohne
+   diese Variable bleibt alles von Hand; mit einem anderen Wert schaltet man es wieder ab.
+2. **Settings › Advanced Security:** Dependabot alerts und Dependabot security updates einschalten.
+3. Branch-Schutz für `main`: Verlangt er eine Freigabe durch eine Person, kann die Automatik nichts übernehmen. Die Jobs der
+   CI als Pflichtprüfung sind dagegen sinnvoll.
+
+**Auf den Servern installiert sich dadurch nichts von selbst.** Dort bleibt es bei der Freigabe ([Update](#update)): Die App
+darf ihre eigenen Pakete nicht austauschen, sonst könnte jede Lücke in der App dauerhaft fremden Code einschleusen.
 
 ## Container-Härtung
 
@@ -557,7 +607,7 @@ Rechenzeit, Speicher und Dateigröße. Bei Speichermangel wird sie zuerst beende
 Das Dateisystem ist schreibgeschützt. Einstellungen, Zertifikate und Virensignaturen liegen im Volume
 `app-data`, die Datenbank in `mariadb-data`.
 
-Das App-Image enthält nur Laufzeit-Abhängigkeiten (`npm ci --omit=dev`). Der Build-Kontext ist per
+Das App-Image enthält nur Laufzeit-Abhängigkeiten (`npm ci --omit=dev --ignore-scripts`). Der Build-Kontext ist per
 `app/.dockerignore` auf eine Positivliste beschränkt; Schlüssel, Sicherungen, Kits und `.env`-Dateien
 erreichen den Docker-Daemon nie.
 

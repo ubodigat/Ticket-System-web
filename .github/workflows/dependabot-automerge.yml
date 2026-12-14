@@ -1,0 +1,45 @@
+name: Dependabot-Updates uebernehmen
+
+# Uebernimmt kleine Updates von Dependabot ohne Zutun, sobald die komplette CI gruen ist (Tests, Installation mit echten
+# Containern, Schwachstellen-Scan). Regeln: .github/scripts/dependabot-automerge.cjs. Grosse Versionsspruenge, neue
+# MariaDB- oder Caddy-Versionen, Pakete mit Installationsskript und GitHub Actions bleiben offen.
+#
+# Ausgeschaltet, bis im Repository die Variable DEPENDABOT_AUTOMERGE auf "true" steht (Settings > Secrets and
+# variables > Actions > Variables). Auf den Servern wird dadurch nichts installiert: Das geschieht wie bisher erst nach
+# der Freigabe dort.
+#
+# Wie dependabot-manifest-apply.yml laeuft das getrennt von der CI mit Schreibrechten und fuehrt nie Code aus dem
+# Pull Request aus: "actions/checkout" holt bei "workflow_run" den Stand von main.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+  # Faengt auch Laeufe ab, nach denen GitHub keinen Folge-Workflow startet (per Token gestartete CI).
+  schedule:
+    - cron: '41 */6 * * *'
+
+permissions: {}
+
+jobs:
+  merge:
+    if: >
+      vars.DEPENDABOT_AUTOMERGE == 'true' &&
+      (github.event_name == 'schedule' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      startsWith(github.event.workflow_run.head_branch, 'dependabot/')))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: await require('./.github/scripts/dependabot-automerge.cjs').run({ github, context, core });
