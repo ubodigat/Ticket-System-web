@@ -37,6 +37,12 @@ Kurzlebige Tokens (MFA-Zwischentoken, Pseudo-Konten der Anmeldedrosselung)
 nutzen je Zweck einen per HKDF-SHA256 aus `COOKIE_SECRET` abgeleiteten Schlüssel
 (`crypto/derivedKeys.ts`).
 
+## Cloudflare-Token
+
+Das Token für die DNS-Bestätigung von Let’s Encrypt gehört zum Server und steht deshalb nicht in der Datenbank. Es
+wird direkt mit der KEK verschlüsselt (AES-256-GCM, eigener AAD-Zweck) in `dns-token.json` gespeichert
+(`domain/dnsToken.ts`). `rotate-keys.sh kek` verschlüsselt es mit der neuen KEK, bevor die alte entfernt wird.
+
 ## Rotation
 
 | Anlass | Befehl (im App-Container, siehe [Betrieb](OPERATIONS.md)) |

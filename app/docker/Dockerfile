@@ -30,7 +30,10 @@ RUN npm ci --omit=dev && rm -rf node_modules/@types && npm cache clean --force
 FROM caddy:2.11.9-builder-alpine@sha256:eb9c50343f779a125fd9d5fc3fbafcde2bafb6d61454af0bdad174f3a4eb6ae6 AS caddy
 # Das Builder-Image setzt XCADDY_SETCAP=1. Explizit abschalten: eine Datei mit
 # cap_net_bind_service scheitert unter cap_drop: ALL beim exec mit EPERM.
+# caddy-dns/cloudflare: Let's-Encrypt-Zertifikat per DNS-Bestaetigung, ohne dass der Server aus dem
+# Internet erreichbar ist. Keine weiteren Zusatzmodule.
 RUN XCADDY_SETCAP=0 CGO_ENABLED=0 xcaddy build v2.11.9 --output /caddy \
+      --with github.com/caddy-dns/cloudflare@v0.2.4 \
       --replace golang.org/x/net=golang.org/x/net@v0.64.0 \
       --replace github.com/klauspost/compress=github.com/klauspost/compress@v1.20.2 \
       --replace go.opentelemetry.io/otel=go.opentelemetry.io/otel@v1.47.0 \
@@ -46,6 +49,8 @@ RUN XCADDY_SETCAP=0 CGO_ENABLED=0 xcaddy build v2.11.9 --output /caddy \
          awk -v name="${module%@*}" -v version="${module##*@}" \
            '$1 == "=>" && $2 == name && $3 == version { found=1 } END { exit !found }' /tmp/caddy-build-info || exit 1; \
        done \
+    && /caddy list-modules > /tmp/caddy-modules \
+    && grep -qx 'dns.providers.cloudflare' /tmp/caddy-modules \
     && /caddy version
 
 FROM node:26-trixie-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818 AS runtime

@@ -44,7 +44,7 @@ beim nächsten Container-Build ausgeführt; er wurde auf dem lokalen Windows-PC 
   Abläufe kurz durchgehen.
 - **Barrierefreiheit:** keine vollständige Prüfung nach WCAG 2.2 AA.
 - **Last:** kein Nachweis für bestimmte Benutzer- oder Ticketzahlen.
-- **Externe Dienste:** SMTP, LDAP, Passkey-Geräte, Let’s Encrypt, Reverse Proxy und Tunnel hängen von
+- **Externe Dienste:** SMTP, LDAP, Passkey-Geräte, Let’s Encrypt (auch per DNS über Cloudflare), Reverse Proxy und Tunnel hängen von
   der eigenen Umgebung ab und müssen dort getestet werden.
 
 ## Nach der Installation selbst prüfen

@@ -68,6 +68,8 @@ const envSchema = z.object({
   CADDY_ADMIN_SOCKET: path(),
   CADDY_STORAGE_DIR: path(),
   DATA_DIR: path(),
+  // Cloudflare-Token fuer den Webserver, im fluechtigen Verzeichnis (domain/dnsToken.ts).
+  DNS_TOKEN_FILE: path(),
   OFFICE_SOCKET: path(),
   CLAMAV_SOCKET_PATH: path(),
   // Nur gesetzt, solange der Scan verbindlich ist (domain/serverRuntime.ts) -- nicht ueber die Umgebung.

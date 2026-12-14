@@ -24,7 +24,7 @@ const AUDITED_ON_SUCCESS = new Set([
 ]);
 // Technische Zwischenschritte: Erfolg ohne eigenen Eintrag (der Abschluss wird protokolliert).
 const QUIET_ON_SUCCESS = new Set([
-  'PUT /api/v2/uploads/:id/chunks/:part', 'POST /api/v2/retention/preview', 'POST /api/v2/mfa/login/status', 'POST /api/v2/mfa/passkeys/options', 'POST /api/v2/mfa/login/finish'
+  'PUT /api/v2/uploads/:id/chunks/:part', 'POST /api/v2/previews/office', 'POST /api/v2/retention/preview', 'POST /api/v2/mfa/login/status', 'POST /api/v2/mfa/passkeys/options', 'POST /api/v2/mfa/login/finish'
 ]);
 
 // Security-Audit R-27: Anfragen OHNE Anmeldung werden nur fuer sicherheitsrelevante Ablaeufe

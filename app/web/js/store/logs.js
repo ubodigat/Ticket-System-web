@@ -122,6 +122,7 @@ Object.assign(Store, {
         'GET /api/v2/attachments/:id': ['Anhang abgerufen', 'Attachment downloaded'],
         'DELETE /api/v2/attachments/:id': ['Anhang gelöscht', 'Attachment deleted'],
         'GET /api/v2/attachments/:id/preview': ['Anhangvorschau geöffnet', 'Attachment preview opened'],
+        'POST /api/v2/previews/office': ['Vorschau einer Datei vor dem Speichern', 'Preview of a file before saving'],
         'POST /api/v2/attachments': ['Anhang hochgeladen', 'Attachment uploaded'],
         'GET /api/v2/audit-log': ['Systemprotokoll eingesehen', 'System log viewed'],
         'POST /api/v2/list-views': ['Listenansicht gespeichert', 'List view saved'],

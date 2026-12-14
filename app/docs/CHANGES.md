@@ -1,5 +1,30 @@
 # Änderungen
 
+## 14.12.2026 – Gültiges Zertifikat für rein interne Server, Bedienfehler behoben, Vorschau vor dem Speichern
+
+- **Let’s Encrypt ohne Zugriff aus dem Internet:** Neue Auswahl unter Systemeinstellungen › Adresse & HTTPS.
+  Bestätigt wird die Domain über einen DNS-Eintrag (DNS-01) bei Cloudflare. Das Ticketsystem legt ihn an, löscht
+  ihn wieder und erneuert das Zertifikat selbst. Alle Geräte zeigen die Seite ohne Warnung.
+  - Vor dem Speichern wird geprüft, ob das Cloudflare-Token gilt und zur Domain passt.
+  - Das Token wird mit der KEK verschlüsselt gespeichert und nie wieder angezeigt. Im Klartext liegt es nur im
+    Arbeitsspeicher des Containers. Eine KEK-Rotation verschlüsselt es neu; wird ein anderes Zertifikat gewählt,
+    wird es gelöscht.
+  - Geprüft wird über öffentliche Nameserver (1.1.1.1 und 1.0.0.1), damit das interne DNS nicht stört.
+  - Caddy enthält dafür zusätzlich `caddy-dns/cloudflare v0.2.4`.
+- **Anleitungen per Knopf:** Zertifikat mit certbot holen (jeder DNS-Anbieter) und Cloudflare-Token anlegen. Die
+  Befehle enthalten die eingetragene Adresse und lassen sich kopieren.
+- **Auswahllisten** öffnen direkt am Feld, auch nach oben. Kurze Listen schwebten bisher weit darüber.
+- **Todo-Liste:** Das Symbol in der Kopfleiste wird immer geladen.
+- **Lösungsfristen:** Neue Standorte lassen sich wieder hinzufügen (Vorgabe: Montag bis Freitag).
+- **Dialoge** werden bei jedem Öffnen neu aufgebaut. Nach einer Passwortbestätigung blieben deren Knöpfe ohne
+  Funktion im nächsten Dialog stehen, zum Beispiel beim Bearbeiten einer Gruppe. Speichern und Schließen liegen
+  wieder einheitlich oben.
+- **Office-Vorschau** gibt es jetzt auch für noch nicht gespeicherte Dateien (Ticketformular, Chat) und in der
+  Wissensdatenbank. Der Server prüft die Datei wie beim Hochladen, wandelt sie abgeschottet in ein PDF um und
+  speichert nichts. Nur mit Anmeldung, höchstens 15 MB und 20 Vorschauen in 10 Minuten je Konto.
+- **Dateiprüfung:** Word-, PDF- oder Bilddateien ohne erkennbaren passenden Inhalt werden abgelehnt. Bisher wurde
+  zum Beispiel reiner Text mit der Endung `.docx` angenommen.
+
 ## 13.12.2026 – Weitere Caddy-Abhängigkeiten aus dem vollständigen Image-Scan korrigiert
 
 - `github.com/klauspost/compress v1.20.2`: GHSA-fpmh-frq8-7rj8 (hoher Befund).

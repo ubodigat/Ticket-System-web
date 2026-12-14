@@ -45,7 +45,7 @@ export function appEnvironment(source: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   return {
     ...source, HOME: '/tmp',
     LISTEN_SOCKET: `${RUN}/app/app.sock`, CADDY_ADMIN_SOCKET: `${RUN}/web/admin.sock`, CADDY_STORAGE_DIR: `${DATA}/caddy`,
-    DATA_DIR: `${DATA}/server`, OFFICE_SOCKET: `${RUN}/office/office.sock`, CLAMAV_SOCKET_PATH: `${RUN}/scanner/clamd.sock`
+    DATA_DIR: `${DATA}/server`, DNS_TOKEN_FILE: `${RUN}/app/dns-token`, OFFICE_SOCKET: `${RUN}/office/office.sock`, CLAMAV_SOCKET_PATH: `${RUN}/scanner/clamd.sock`
   };
 }
 

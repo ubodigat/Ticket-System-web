@@ -22,7 +22,7 @@ import { routeError } from './routeError.js';
 
 export interface ServerRouteDeps { env: Env; keyProvider: KeyProvider; server: ServerRuntime }
 
-const webBody = z.object({ config: webConfigSchema, certificatePem: z.string().max(65536).optional(), privateKeyPem: z.string().max(16384).optional() }).passthrough();
+const webBody = z.object({ config: webConfigSchema, certificatePem: z.string().max(65536).optional(), privateKeyPem: z.string().max(16384).optional(), dnsToken: z.string().max(300).optional() }).passthrough();
 const antivirusBody = z.object({ enabled: z.boolean() }).passthrough();
 
 export function registerServerRoutes(app: FastifyInstance, deps: ServerRouteDeps): void {
@@ -48,8 +48,8 @@ export function registerServerRoutes(app: FastifyInstance, deps: ServerRouteDeps
       if (!parsed.success) {
         return reply.code(400).send({ error: 'invalid_web_config', fields: parsed.error.issues.map(issue => ({ path: issue.path.join('.'), code: issue.message })) });
       }
-      const { config, certificatePem, privateKeyPem } = parsed.data;
-      const result = await server.setWeb({ config, certificatePem, privateKeyPem });
+      const { config, certificatePem, privateKeyPem, dnsToken } = parsed.data;
+      const result = await server.setWeb({ config, certificatePem, privateKeyPem, dnsToken });
       await audit(session, 'server.web', { address: config.address ?? null, certificate: config.certificate, proxy: config.proxy ?? null });
       return reply.send(result);
     } catch (error) { return routeError(app, reply, error); }

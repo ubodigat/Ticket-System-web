@@ -13,13 +13,16 @@ import { q, Icon, Utils } from './utils.js';
 import { Lang } from './lang.js';
 import { Store } from './store.js';
 import { UI } from './ui.js';
+import { CertificateGuide } from './certificate-guide.js';
 
 const ERROR_KEYS = {
     wrong_password: 'wrongPassword', invalid_totp_code: 'invalidMfaCode',
     web_config_rejected: 'serverErrorRejected', web_server_unreachable: 'serverErrorUnreachable', web_change_in_progress: 'serverErrorBusy',
     acme_needs_443: 'serverErrorAcmePort', server_settings_unavailable: 'serverUnavailable', antivirus_not_enough_memory: 'serverErrorMemory',
     certificate_invalid: 'serverErrorCertInvalid', certificate_expired: 'serverErrorCertExpired', certificate_host_mismatch: 'serverErrorCertHost',
-    key_invalid: 'serverErrorKeyInvalid', key_encrypted: 'serverErrorKeyEncrypted', key_mismatch: 'serverErrorKeyMismatch'
+    key_invalid: 'serverErrorKeyInvalid', key_encrypted: 'serverErrorKeyEncrypted', key_mismatch: 'serverErrorKeyMismatch',
+    dns_token_required: 'serverErrorDnsTokenRequired', dns_token_invalid: 'serverErrorDnsTokenInvalid', dns_token_rejected: 'serverErrorDnsTokenRejected',
+    dns_token_no_access: 'serverErrorDnsTokenAccess', dns_zone_not_found: 'serverErrorDnsZone', dns_provider_unreachable: 'serverErrorDnsUnreachable'
 };
 const FIELD_KEYS = {
     invalid_address: 'serverFieldAddress', domain_required: 'serverFieldDomainRequired', domain_not_public: 'serverFieldDomainNotPublic',
@@ -35,17 +38,18 @@ let confirmStepUp = async () => null;
 const t = (key, values) => Utils.esc(values ? Lang.format(key, values) : Lang.t(key));
 const active = () => q('#sys-domain.active');
 const schedule = ms => { clearTimeout(timer); timer = setTimeout(() => { if (active()) refresh(); }, ms); };
+const isAcme = kind => kind === 'letsencrypt' || kind === 'letsencrypt_dns';
 const icons = () => { if (window.lucide) lucide.createIcons(); };
 
 function renderStatus(web) {
     const area = q('#sys-domain-status');
     const served = web.served;
     const trusted = served && web.certificate !== 'internal' && web.address;
-    const waiting = web.certificate === 'letsencrypt' && !served;
+    const waiting = isAcme(web.certificate) && !served;
     const notes = [];
-    if (web.error && web.certificate === 'letsencrypt') notes.push(['danger', `${t('serverCertFailed')}<br><code>${Utils.esc(web.error)}</code>`]);
+    if (web.error && isAcme(web.certificate) && web.error !== 'web_config_rejected') notes.push(['danger', `${t(web.certificate === 'letsencrypt' ? 'serverCertFailed' : 'serverCertFailedDns')}<br><code>${Utils.esc(web.error)}</code>`]);
     else if (web.error) notes.push(['danger', t('serverStartedWithDefaults')]);
-    else if (waiting) notes.push(['info', t('serverCertWaiting')]);
+    else if (waiting) notes.push(['info', t(web.certificate === 'letsencrypt' ? 'serverCertWaiting' : 'serverCertWaitingDns')]);
     if (Array.isArray(web.dns) && !web.proxy) {
         if (!web.dns.length) notes.push(['warning', t('serverDnsMissing', { name: web.address })]);
         else if (web.certificate !== 'letsencrypt' && !web.dns.some(address => web.serverAddresses.includes(address))) {
@@ -65,7 +69,7 @@ function renderStatus(web) {
 function renderForm(web) {
     const box = q('#sys-domain-form');
     const serverAddress = web.serverAddresses[0] || '';
-    const options = [['internal', 'serverCertOptionInternal'], ['letsencrypt', 'serverCertOptionLetsEncrypt'], ['custom', 'serverCertOptionCustom']];
+    const options = [['internal', 'serverCertOptionInternal'], ['letsencrypt_dns', 'serverCertOptionDns'], ['letsencrypt', 'serverCertOptionLetsEncrypt'], ['custom', 'serverCertOptionCustom']];
     box.innerHTML = `
         <div class="field"><label for="srv-address">${t('serverAddress')}</label>
             <input id="srv-address" type="text" maxlength="300" autocomplete="off" spellcheck="false" placeholder="helpdesk.example.com" value="${Utils.esc(web.address || '')}">
@@ -73,7 +77,13 @@ function renderForm(web) {
         <div class="field"><label for="srv-certificate">${t('serverCertificate')}</label>
             <select id="srv-certificate">${options.map(([value, key]) => `<option value="${value}"${web.certificate === value ? ' selected' : ''}>${t(key)}</option>`).join('')}</select>
             <p class="hint" id="srv-certificate-hint"></p></div>
-        <div data-for="letsencrypt" class="field"><label for="srv-email">${t('serverEmail')}</label>
+        <div data-for="custom letsencrypt_dns" class="srv-guides">
+            <button class="btn-secondary btn-sm" id="srv-guide-cloudflare" type="button" data-for="letsencrypt_dns">${Icon('book-open', 15)}${t('cloudflareGuideButton')}</button>
+            <button class="btn-secondary btn-sm" id="srv-guide-certbot" type="button">${Icon('book-open', 15)}${t('certbotGuideButton')}</button></div>
+        <div data-for="letsencrypt_dns" class="field"><label for="srv-dns-token">${t('serverDnsToken')}</label>
+            <input id="srv-dns-token" type="password" maxlength="300" autocomplete="off" spellcheck="false"${web.dnsToken ? ` placeholder="${t('serverDnsTokenStored')}"` : ''}>
+            <p class="hint">${t('serverDnsTokenHint')}</p></div>
+        <div data-for="letsencrypt letsencrypt_dns" class="field"><label for="srv-email">${t('serverEmail')}</label>
             <input id="srv-email" type="email" maxlength="254" autocomplete="off" placeholder="it@example.com" value="${Utils.esc(web.email || '')}">
             <p class="hint">${t('serverEmailHint')}</p></div>
         <div data-for="custom" class="form-grid">
@@ -87,12 +97,14 @@ function renderForm(web) {
         <p class="callout callout-danger" id="srv-error" role="alert" hidden></p>`;
     const update = () => {
         const kind = q('#srv-certificate').value;
-        q('#srv-certificate-hint').textContent = Lang.t({ internal: 'serverCertHintInternal', letsencrypt: 'serverCertHintLetsEncrypt', custom: 'serverCertHintCustom' }[kind]);
-        box.querySelectorAll('[data-for]').forEach(element => { element.hidden = element.dataset.for !== kind; });
+        q('#srv-certificate-hint').textContent = Lang.t({ internal: 'serverCertHintInternal', letsencrypt: 'serverCertHintLetsEncrypt', letsencrypt_dns: 'serverCertHintDns', custom: 'serverCertHintCustom' }[kind]);
+        box.querySelectorAll('[data-for]').forEach(element => { element.hidden = !element.dataset.for.split(' ').includes(kind); });
         q('#srv-proxy-field').hidden = !q('#srv-behind-proxy').checked;
     };
     q('#srv-certificate').onchange = update;
     q('#srv-behind-proxy').onchange = update;
+    q('#srv-guide-certbot').onclick = () => CertificateGuide.certbot(cleanAddress(q('#srv-address').value), serverAddress);
+    q('#srv-guide-cloudflare').onclick = () => CertificateGuide.cloudflare(cleanAddress(q('#srv-address').value), serverAddress);
     update();
 }
 
@@ -147,12 +159,13 @@ async function save() {
     showError('');
     const certificate = q('#srv-certificate').value;
     const config = { certificate, address: cleanAddress(q('#srv-address').value) };
-    if (certificate === 'letsencrypt') config.email = q('#srv-email').value.trim();
+    if (isAcme(certificate)) config.email = q('#srv-email').value.trim();
     if (q('#srv-behind-proxy').checked) {
         config.proxy = q('#srv-proxy').value.trim();
         if (!config.proxy) return showError(Lang.t('serverFieldProxy'));
     }
     const body = { config };
+    if (certificate === 'letsencrypt_dns') body.dnsToken = q('#srv-dns-token').value.trim() || undefined;
     if (certificate === 'custom') {
         const [cert, key] = [q('#srv-cert-file').files[0], q('#srv-key-file').files[0]];
         if (!!cert !== !!key) return showError(Lang.t('serverBothFiles'));

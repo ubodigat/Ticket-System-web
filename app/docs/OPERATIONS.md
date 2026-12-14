@@ -107,13 +107,14 @@ Eingestellt wird alles unter **Systemeinstellungen › Adresse & HTTPS** (nur Su
 | Feld | Bedeutung |
 |---|---|
 | Adresse | Name oder IPv4-Adresse, unter der alle das Ticketsystem öffnen. Leer = IP-Adresse des Servers |
-| Zertifikat | selbst signiert, Let’s Encrypt (mit E-Mail-Adresse) oder eigenes Zertifikat als PEM |
+| Zertifikat | selbst signiert, Let’s Encrypt (Prüfung per DNS oder über Port 443, mit E-Mail-Adresse) oder eigenes Zertifikat als PEM |
 | Proxy | IP-Adresse eines vorgeschalteten Reverse Proxys oder Tunnels |
 
 - **Immer erreichbar:** Über die IP-Adresse des Servers antwortet das Ticketsystem zusätzlich mit dem selbst
   signierten Zertifikat. Andere Namen weist es ab (Antwort 421).
 - **Nur HTTPS:** Port 80 wird nicht geöffnet. Let’s Encrypt prüft über Port 443 (TLS-ALPN-01). Der Name
   muss im öffentlichen DNS auf den Anschluss zeigen; Status und Fehlermeldung stehen in der Oberfläche.
+- **Let’s Encrypt nur intern:** siehe [Gültiges Zertifikat ohne Zugriff aus dem Internet](#gültiges-zertifikat-ohne-zugriff-aus-dem-internet).
 - **Eigenes Zertifikat:** Zertifikat mit Zwischenzertifikaten und unverschlüsselter Schlüssel. Geprüft
   werden Format, Ablauf, Name und ob der Schlüssel passt. Vor dem Ablauf ein neues hochladen.
 - **Stammzertifikat** für die Arbeitsplätze: `https://<Adresse>/ticket-system-ca.crt`. Der Fingerabdruck
@@ -126,6 +127,30 @@ Eingestellt wird alles unter **Systemeinstellungen › Adresse & HTTPS** (nur Su
   von den Arbeitsplätzen entfernen.
 - **Nach einem Wechsel der Adresse** Passkeys neu registrieren und in Microsoft Entra die Redirect-URI
   anpassen.
+
+### Gültiges Zertifikat ohne Zugriff aus dem Internet
+
+Let’s Encrypt kann die Domain über einen DNS-Eintrag prüfen (DNS-01). Der Server muss dann nicht aus dem
+Internet erreichbar sein, und auf den Geräten ist nichts einzurichten. Nötig ist eine öffentliche Domain.
+
+**Automatisch, wenn Cloudflare das DNS der Domain verwaltet:**
+
+1. Bei Cloudflare ein API-Token mit „Zone – Zone – Lesen“ und „Zone – DNS – Bearbeiten“ anlegen, beschränkt auf
+   die eigene Domain und ohne Ablaufdatum. Der Knopf „Anleitung: Cloudflare-Token“ zeigt die Schritte.
+2. Unter **Systemeinstellungen › Adresse & HTTPS** die Adresse eintragen, „Automatisch von Let’s Encrypt, nur
+   intern erreichbar“ wählen, Token und E-Mail-Adresse eintragen und übernehmen.
+3. Im internen DNS einen A-Eintrag für den Namen auf den Server anlegen.
+
+Der Server braucht ausgehend HTTPS zu `api.cloudflare.com` und Let’s Encrypt sowie DNS (Port 53, UDP und TCP) zu
+`1.1.1.1` und `1.0.0.1`. Den Eintrag `_acme-challenge` legt das Ticketsystem selbst an und löscht ihn wieder. Das
+Zertifikat erneuert sich von selbst, der HTTPS-Port ist frei wählbar.
+
+Das Token liegt mit der KEK verschlüsselt im Datenverzeichnis des Containers und ist nicht Teil der Datensicherung:
+Nach einer Wiederherstellung auf einem neuen Server neu eintragen. Bei Verdacht auf Missbrauch bei Cloudflare
+widerrufen und ein neues eintragen.
+
+**Bei jedem anderen DNS-Anbieter** das Zertifikat mit certbot holen und hochladen. Der Knopf „Anleitung: certbot“
+zeigt alle Befehle mit der eingetragenen Adresse. Das Hochladen ist vor jedem Ablauf zu wiederholen.
 
 ### Reverse Proxy und Tunnel
 

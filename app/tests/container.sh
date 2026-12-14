@@ -92,12 +92,17 @@ openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 30 -s
 for file in cert key; do
   compose exec -T --user 10001:10001 app sh -c "umask 027; cat > /data/server/$file.pem" < "$WORK/$file.pem"
 done
+# Platzhalter im richtigen Format, kein echtes Token: "caddy validate" fragt Cloudflare nicht.
+printf '%040d' 0 | compose exec -T --user 10001:10001 app sh -c 'umask 027; cat > /run/ticket/app/dns-token'
+for uid in 10003 10004; do
+  if compose exec -T --user "$uid:$uid" app cat /run/ticket/app/dns-token >/dev/null 2>&1; then fail "Benutzer $uid kann das DNS-Token lesen"; fi
+done
 build_config() { # JSON der Einstellung
   in_app <<JS
 import { buildCaddyfile } from './dist/domain/serverConfig.js';
 process.stdout.write(buildCaddyfile($1, { addresses: (process.env.SERVER_ADDRESSES ?? '').split(',').filter(Boolean), httpsPort: $PORT, localGateway: '172.30.250.1' },
   { adminListen: 'unix//run/ticket/web/admin.sock|0660', appUpstream: 'unix//run/ticket/app/app.sock', storage: '/data/caddy', certFile: '/data/server/cert.pem', keyFile: '/data/server/key.pem',
-    localCertFile: '/data/server/local-cert.pem', localKeyFile: '/data/server/local-key.pem', port: 8443 }));
+    localCertFile: '/data/server/local-cert.pem', localKeyFile: '/data/server/local-key.pem', dnsTokenFile: '/run/ticket/app/dns-token', port: 8443 }));
 JS
 }
 while IFS= read -r config; do
@@ -112,9 +117,11 @@ done <<'CONFIGS'
 {"certificate":"internal","address":"helpdesk.example.test","proxy":"127.0.0.1"}
 {"certificate":"letsencrypt","address":"support.example.com","email":"it@example.com"}
 {"certificate":"letsencrypt","address":"support.example.com","email":"it@example.com","proxy":"192.0.2.0/24"}
+{"certificate":"letsencrypt_dns","address":"support.example.com","email":"it@example.com"}
 {"certificate":"custom","address":"helpdesk.example.test"}
 {"certificate":"custom","address":"helpdesk.example.test","proxy":"192.0.2.5"}
 CONFIGS
+compose exec -T --user 10001:10001 app rm -f /run/ticket/app/dns-token
 
 store_settings() { # JSON fuer server.json, danach Neustart
   printf '%s' "$1" | compose exec -T --user 10001:10001 app sh -c 'umask 077; cat > /data/server/server.json'

@@ -10,7 +10,7 @@ gelten und wo die Grenzen liegen. Es wird bei jeder sicherheitsrelevanten Änder
 | Ticketinhalte | Beschreibungen, Nachrichten, interne Notizen, Lösungen, Anhänge | Vertraulichkeit, Integrität |
 | Personenbezogene Daten | Name, E-Mail, Telefon, Profil, Arbeitszeiten, Profilbild | Vertraulichkeit (DSGVO) |
 | Zugangsdaten | Passwort-Hashes, TOTP-Geheimnisse, Passkeys, Sitzungen | Vertraulichkeit, Integrität |
-| Integrationsgeheimnisse | SMTP- und LDAP-Zugangsdaten | Vertraulichkeit |
+| Integrationsgeheimnisse | SMTP- und LDAP-Zugangsdaten, Cloudflare-Token | Vertraulichkeit |
 | Schlüsselmaterial | KEK, DEKs, Schlüssel der Dateiverschlüsselung, Sicherungsschlüssel | Vertraulichkeit, Verfügbarkeit |
 | Protokolle | Systemprotokoll, Ticketverlauf | Integrität, Nachvollziehbarkeit |
 
@@ -46,6 +46,10 @@ Arbeitsspeicher der App lesen und damit entschlüsselte Daten sehen.
 - Sicherungen aus der Oberfläche sind in jede Installation einspielbar: Wer Sicherungsdatei UND
   Sicherungs-Passphrase hat, kann alle Daten lesen. Die Passphrase erzeugt der Server zufällig; sie wird
   getrennt von der Datei aufbewahrt.
+
+- Das optionale Cloudflare-Token (Let’s Encrypt per DNS) kann die DNS-Einträge einer Domain ändern. Es ist mit der
+  KEK verschlüsselt gespeichert; im Klartext liegt es nur in einem tmpfs, lesbar für App und Webserver. Weder
+  Webserver-Konfiguration noch Protokoll oder Schnittstelle enthalten es. Betreiber beschränken es auf eine Domain.
 
 ## 5. Bekannte Grenzen
 

@@ -47,6 +47,7 @@ wird dabei die IP-Adresse des Servers, Inhalte gehen nur an den eigenen Mailserv
 | GitHub | Installation, Suche nach Updates, Update | Abruf des Programmcodes |
 | Docker Hub, Debian, npm, GitHub | Installation und Update | Abruf von Images und Paketen |
 | Let’s Encrypt | nur bei diesem Zertifikat | Adresse des Ticketsystems und die angegebene E-Mail-Adresse; der Name erscheint in öffentlichen Zertifikatsverzeichnissen |
+| Cloudflare | nur bei Let’s Encrypt mit DNS-Bestätigung | Adresse des Ticketsystems, ein kurzlebiger DNS-Eintrag und das dafür hinterlegte Token |
 | ClamAV | nur bei eingeschaltetem Virenscanner | Abruf der Signaturen; Dateien werden lokal geprüft |
 | Eigener Mail- bzw. LDAP-Server | nur wenn eingerichtet | Benachrichtigungen bzw. Anmeldung und Profildaten |
 

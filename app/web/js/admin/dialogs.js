@@ -13,13 +13,11 @@ import { UI } from '../ui.js';
 import { AdminBoard } from './core.js';
 
 Object.assign(AdminBoard, {
-    // Wiederverwendeter Standarddialog: beim Oeffnen ans Ende von <body>, damit er vor anderen
-    // offenen Dialogen (z. B. Systemeinstellungen) liegt.
+    // Standarddialog, bei jedem Oeffnen neu: confirmStepUp und andere Dialoge tauschen Knoepfe und deren
+    // Funktion aus -- in einem wiederverwendeten Fenster waeren sie im naechsten Dialog ohne Wirkung.
     genericModal: () => {
-        const existing = q('#generic-modal');
-        if (!existing) return AdminBoard.createGenericModal();
-        document.body.appendChild(existing);
-        return existing;
+        q('#generic-modal')?.remove();
+        return AdminBoard.createGenericModal();
     },
 
     createGenericModal: () => {
@@ -91,8 +89,8 @@ Object.assign(AdminBoard, {
 
     // Das generische Modal versteckt seine Fußzeile standardmäßig (Speichern l&auml;uft über das
     // Disketten-Icon im Kopf). Für Dialoge, bei denen ein eindeutig beschrifteter Button
-    // klarer ist, blendet diese Funktion die Fußzeile sichtbar ein (nur für das übergebene,
-    // bereits individualisierte Modal-Element -- nie das geteilte #generic-modal selbst).
+    // klarer ist, blendet diese Funktion die Fußzeile sichtbar ein (nur für das übergebene
+    // Modal-Element).
     makeModalFooterVisible: (modal) => {
         const footer = modal.querySelector('.modal-footer');
         if (!footer) return;

@@ -7,7 +7,7 @@ The Initial Developer of the Original Code is U:Bodigat. All portions of the cod
 Contributors: see CONTRIBUTORS.md and CHANGES.md.
 */
 // V2 Notifications, Account-Requests, Attachments, Audit-Log API
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
 import { randomUUID } from 'node:crypto';
 import { requireSession, requireAdmin } from './session.js';
@@ -20,7 +20,7 @@ import { queueMailIfConfigured as sendMailSafe } from '../../mail/queue.js';
 import { notifyUser } from '../../domain/notifications.js';
 import { canAccessTicket, canReadAttachment, recipientsWithAccess } from '../../domain/ticketAccess.js';
 import { mysqlTimestamp } from '../../db/date.js';
-import { convertOfficePreview, discardOfficePreview } from '../../documents/officePreview.js';
+import { convertOfficePreview, convertUnsavedOffice, discardOfficePreview } from '../../documents/officePreview.js';
 import { uploadContent } from '../../domain/uploadContent.js';
 import { validateUploadedFile } from '../../domain/fileValidation.js';
 import { scanIfConfigured } from '../../domain/antivirus.js';
@@ -46,6 +46,11 @@ const createNotificationSchema = z.object({
   message: z.string().trim().min(1).max(2000)
 });
 
+
+// Nur Formate, die sich auch hochladen lassen (domain/fileValidation.ts).
+const unsavedPreviewType = z.enum(['docx', 'xlsx', 'pptx', 'odt', 'ods', 'odp']);
+const sendPreview = (reply: FastifyReply, pdf: Buffer) => reply.header('cache-control', 'no-store').header('content-disposition', 'inline; filename=preview.pdf')
+  .header('content-security-policy', "default-src 'none'; frame-ancestors 'self'").type('application/pdf').send(pdf);
 
 const attachmentSchema = z.object({
   ticket_id: z.string().min(1),
@@ -410,10 +415,35 @@ export function registerExtrasV2Routes(app: FastifyInstance, deps: ExtrasRouteDe
         const status = (error as { statusCode?: number }).statusCode;
         return reply.code(status || 503).send({ error: status ? (error as { message: string }).message : 'preview_unavailable' });
       }
-      return reply.header('cache-control', 'no-store').header('content-disposition', "inline; filename=preview.pdf")
-        .header('content-security-policy', "default-src 'none'; frame-ancestors 'self'")
-        .type('application/pdf').send(pdf);
+      return sendPreview(reply, pdf);
     } catch (error) { return routeError(app, reply, error); }
+  });
+
+  // POST /api/v2/previews/office?type=docx - Office-Datei ansehen, bevor sie gespeichert ist (Ticketformular, Chat)
+  // oder wenn sie an keinem Ticket haengt (Wissensdatenbank). Dieselben Pruefungen wie beim Hochladen; gespeichert wird nichts.
+  app.register(async scoped => {
+    scoped.addContentTypeParser('application/octet-stream', { parseAs: 'buffer' }, (_req, body, done) => done(null, body));
+    scoped.post('/api/v2/previews/office', {
+      bodyLimit: 15 * 1024 * 1024,
+      onRequest: async (req, reply) => { try { requireSession(req); } catch (error) { return routeError(app, reply, error); } },
+      config: { rateLimit: { max: 20, timeWindow: '10 minutes', keyGenerator: req => req.ticketSession?.uid ?? req.ip } }
+    }, async (req, reply) => {
+      try {
+        requireSession(req);
+        const type = unsavedPreviewType.safeParse((req.query as { type?: unknown }).type);
+        if (!type.success || !Buffer.isBuffer(req.body)) return reply.code(415).send({ error: 'unsupported_preview' });
+        if (!deps.env.OFFICE_SOCKET) return reply.code(503).send({ error: 'preview_not_configured' });
+        const file = await validateUploadedFile({ filename: `document.${type.data}`, declaredMimeType: 'application/octet-stream', data: req.body });
+        await scanIfConfigured(deps.env, file.buffer);
+        let pdf: Buffer;
+        try { pdf = await convertUnsavedOffice(type.data, file.buffer, deps.env.OFFICE_SOCKET); }
+        catch (error) {
+          const status = (error as { statusCode?: number }).statusCode;
+          return reply.code(status || 503).send({ error: status ? (error as { message: string }).message : 'preview_unavailable' });
+        }
+        return sendPreview(reply, pdf);
+      } catch (error) { return routeError(app, reply, error); }
+    });
   });
 
   // bodyLimit höher als der globale 2MB-Standard (N2 im Security-Audit): Anhänge bis 15MB

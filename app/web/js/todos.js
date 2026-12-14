@@ -34,6 +34,7 @@ export const TodoList = {
         button.type = 'button';
         button.onclick = () => TodoList.open().catch(error => UI.toast(error.message));
         q('.topbar-right').insertBefore(button, q('#btn-notifications') || q('.topbar-right').firstChild);
+        if (window.lucide) lucide.createIcons();
         document.addEventListener('open-todos', () => TodoList.open());
         document.addEventListener('work-timer-changed', () => { TodoList.render(); });
         await TodoList.refresh(true);

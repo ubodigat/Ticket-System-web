@@ -10,7 +10,7 @@ oder Datenbank). Auf diesem Server **als root** ausführen; Docker und alle ben�
 installiert der Befehl selbst. Empfohlen: mindestens 4 GB RAM, mit Virenscanner 6 GB.
 
 ```bash
-bash -c 'set -euo pipefail; if ! command -v curl >/dev/null; then apt-get update && apt-get install -y curl ca-certificates; fi; f=$(mktemp); trap "rm -f \"$f\"" EXIT; curl -fsSL https://raw.githubusercontent.com/ubodigat/Ticket-System-web/main/install/install.sh -o "$f"; printf "%s  %s\n" "d15a029b5166dad8f1b68b2e2c43bf93202c90888096859d80756324833da484" "$f" | sha256sum -c -; INSTALL_MANIFEST_SHA256=f2abd3058c420e491ff6ec5d25e89a4cfc45726011eb21180f08bf71152b32eb bash "$f"'
+bash -c 'set -euo pipefail; if ! command -v curl >/dev/null; then apt-get update && apt-get install -y curl ca-certificates; fi; f=$(mktemp); trap "rm -f \"$f\"" EXIT; curl -fsSL https://raw.githubusercontent.com/ubodigat/Ticket-System-web/main/install/install.sh -o "$f"; printf "%s  %s\n" "d15a029b5166dad8f1b68b2e2c43bf93202c90888096859d80756324833da484" "$f" | sha256sum -c -; INSTALL_MANIFEST_SHA256=59a28aed68aaa446d28b867118a4101f5f732d4af98648ac9ac3297ea68fc7d7 bash "$f"'
 ```
 
 Der Befehl prüft das Installationsskript **vor der Ausführung** und danach alle Dateien des
@@ -44,6 +44,7 @@ Auf dem Server laufen danach genau **zwei Container**:
 | Ich möchte … | Adresse | Zertifikat | Was sonst nötig ist |
 |---|---|---|---|
 | nur im internen Netz arbeiten | leer (IP) oder eigener Name | Selbst signiert | bei einem Namen: A-Eintrag im eigenen DNS |
+| nur intern arbeiten, aber ohne Zertifikatswarnung auf allen Geräten | öffentliche Domain, intern auf den Server zeigend | Let’s Encrypt, nur intern erreichbar | Domain bei Cloudflare und ein API-Token; sonst certbot (Anleitung in der Oberfläche) |
 | ein Zertifikat der eigenen Firmen-PKI verwenden | eigener Name | Eigenes Zertifikat hochladen | Zertifikat und Schlüssel als PEM |
 | aus dem Internet erreichbar sein | öffentliche Domain | Let’s Encrypt | öffentlicher DNS-Eintrag, Port 443 erreichbar |
 | einen Reverse Proxy oder Tunnel davorsetzen | öffentliche Domain | Selbst signiert | IP-Adresse des Proxys eintragen |

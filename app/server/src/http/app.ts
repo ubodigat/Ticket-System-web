@@ -82,7 +82,7 @@ export interface AppDeps {
 }
 
 export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
-  const server = deps.server ?? createServerRuntime({ env: deps.env });
+  const server = deps.server ?? createServerRuntime({ env: deps.env, keyProvider: deps.keyProvider });
   const app = Fastify({
     // Security-Audit N2: 20MB galt bisher global, auch für unauthentifizierte Endpunkte
     // (Login, Setup) -- ein beliebiger Absender konnte so jede Anfrage mit bis zu 20MB Body

@@ -8,6 +8,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Env } from '../src/config/env.js';
 import { createServerRuntime, type ServerRuntime } from '../src/domain/serverRuntime.js';
 import { registerServerRoutes } from '../src/http/routes/server.js';
+import { appendKekVersion, createFileKeyProvider, generateNewKekMaterial, retireKekVersions } from '../src/crypto/keyProvider.js';
+import { rewrapDnsToken } from '../src/domain/dnsToken.js';
 
 const memory = vi.hoisted(() => ({ free: 8000 as number | null }));
 vi.mock('../src/domain/serverMemory.js', () => ({ availableMemoryMb: async () => memory.free }));
@@ -129,6 +131,121 @@ describe('Servereinstellungen: selbst signiertes Zertifikat (Security-Audit R-35
   });
 });
 
+describe("Servereinstellungen: Let's Encrypt per DNS-Bestaetigung", () => {
+  const TOKEN = 'A'.repeat(40);
+  const OTHER = `cfut_${'b'.repeat(48)}`;
+  const ZONE = 'a'.repeat(32);
+  const config = { certificate: 'letsencrypt_dns' as const, address: 'ticket.example.com', email: 'it@example.com' };
+  // Nachgebildete Cloudflare-Schnittstelle: kennt genau eine Domain und ein Token je Verhalten.
+  function cloudflare(answer: { tokens?: string[]; zone?: string; records?: number; down?: boolean } = {}) {
+    const urls: string[] = [];
+    const fetcher = (async (url: string, init: RequestInit) => {
+      urls.push(url);
+      if (answer.down) throw new Error('offline');
+      if (init.redirect !== 'error') throw new Error('redirect');
+      const token = (init.headers as Record<string, string>).authorization!.replace('Bearer ', '');
+      if (!(answer.tokens ?? [TOKEN, OTHER]).includes(token)) return Response.json({ success: false }, { status: 403 });
+      if (url.includes('/dns_records')) return Response.json({ result: [] }, { status: answer.records ?? 200 });
+      return Response.json({ result: new URL(url).searchParams.get('name') === (answer.zone ?? 'example.com') ? [{ id: ZONE }] : [] });
+    }) as unknown as typeof fetch;
+    return { fetcher, urls };
+  }
+  async function dnsSetup(api = cloudflare(), reject?: (text: string) => unknown) {
+    const keys = await mkdtemp(join(tmpdir(), 'server-kek-'));
+    cleanups.push(() => rm(keys, { recursive: true, force: true }));
+    const kek = join(keys, 'app.kek');
+    const tokenFile = join(keys, 'dns-token');
+    await writeFile(kek, generateNewKekMaterial(), { mode: 0o600 });
+    const seen: Array<string | null> = [];
+    const f = await setup({ env: { DNS_TOKEN_FILE: '/run/ticket/app/dns-token', HTTPS_PORT: 8443 } as Partial<Env>, ...(reject ? { reject } : {}) });
+    f.runtime.stop();
+    // Der Pfad in der Konfiguration ist ein Linux-Pfad; unter Windows liegt die Datei im Testverzeichnis.
+    const env = { ...f.env, DNS_TOKEN_FILE: process.platform === 'win32' ? tokenFile.replace(/^[A-Za-z]:/, '').replaceAll('\\', '/') : tokenFile } as Env;
+    const loaded: string[] = [];
+    const create = () => createServerRuntime({ env, keyProvider: createFileKeyProvider(kek), fetcher: api.fetcher, pollMs: 10,
+      loadConfig: async text => { const error = reject?.(text); if (error) throw error; loaded.push(text); seen.push(await readFile(tokenFile, 'utf8').catch(() => null)); } });
+    const runtime = create();
+    cleanups.push(() => runtime.stop());
+    await runtime.start();
+    return { ...f, env, runtime, create, loaded, seen, kek, tokenFile, sealed: () => readFile(join(f.dir, 'dns-token.json'), 'utf8').catch(() => null) };
+  }
+
+  it('prueft das Token, speichert es nur verschluesselt und legt es vor dem Laden bereit', async () => {
+    const api = cloudflare();
+    const f = await dnsSetup(api);
+    await f.runtime.setWeb({ config, dnsToken: ` ${TOKEN}\n` });
+    expect(api.urls.map(url => url.replace('https://api.cloudflare.com/client/v4', ''))).toEqual(['/zones?name=ticket.example.com', '/zones?name=example.com', `/zones/${ZONE}/dns_records?per_page=1`]);
+    expect(f.seen.at(-1)).toBe(TOKEN);
+    for (const text of [await f.sealed(), await readFile(join(f.dir, 'server.json'), 'utf8'), f.loaded.join(), JSON.stringify(await f.runtime.status())]) expect(text).not.toContain(TOKEN);
+    expect((await f.runtime.status()).web).toMatchObject({ certificate: 'letsencrypt_dns', dnsToken: true });
+    if (process.platform !== 'win32') {
+      expect((await stat(join(f.dir, 'dns-token.json'))).mode & 0o777).toBe(0o600);
+      expect((await stat(f.tokenFile)).mode & 0o777).toBe(0o640);
+    }
+  });
+  it('holt das Token nach einem Neustart wieder hervor, auch nach einer KEK-Rotation', async () => {
+    const f = await dnsSetup();
+    await f.runtime.setWeb({ config, dnsToken: TOKEN });
+    f.runtime.stop();
+    const version = await appendKekVersion(f.kek);
+    expect(await rewrapDnsToken(createFileKeyProvider(f.kek), join(f.dir, 'dns-token.json'))).toBe(true);
+    await retireKekVersions(f.kek, new Set([version]));
+    await rm(f.tokenFile, { force: true });
+    const restarted = f.create();
+    cleanups.push(() => restarted.stop());
+    await restarted.start();
+    expect(f.seen.at(-1)).toBe(TOKEN);
+    expect(f.loaded.at(-1)).toContain('dns cloudflare');
+  });
+  it('behaelt das Token ohne neue Eingabe und prueft es nur fuer eine neue Adresse erneut', async () => {
+    const api = cloudflare();
+    const f = await dnsSetup(api);
+    await expect(f.runtime.setWeb({ config })).rejects.toMatchObject({ statusCode: 400, message: 'dns_token_required' });
+    await f.runtime.setWeb({ config, dnsToken: TOKEN });
+    const before = api.urls.length;
+    await f.runtime.setWeb({ config: { ...config, email: 'admin@example.com' } });
+    expect(api.urls).toHaveLength(before);
+    await f.runtime.setWeb({ config: { ...config, address: 'support.example.com' } });
+    expect(api.urls.length).toBeGreaterThan(before);
+    await expect(f.runtime.setWeb({ config: { ...config, address: 'ticket.example.net' } })).rejects.toMatchObject({ message: 'dns_zone_not_found' });
+    expect(f.seen.at(-1)).toBe(TOKEN);
+  });
+  it.each([
+    ['dns_token_invalid', 400, {}, 'kurz'], ['dns_token_invalid', 400, {}, `${TOKEN}} evil`], ['dns_token_rejected', 400, { tokens: [] }, TOKEN],
+    ['dns_zone_not_found', 400, { zone: 'example.net' }, TOKEN], ['dns_token_no_access', 400, { records: 403 }, TOKEN], ['dns_provider_unreachable', 503, { down: true }, TOKEN]
+  ] as const)('speichert nichts bei %s', async (message, statusCode, answer, dnsToken) => {
+    const f = await dnsSetup(cloudflare({ ...answer } as Parameters<typeof cloudflare>[0]));
+    await expect(f.runtime.setWeb({ config, dnsToken })).rejects.toMatchObject({ statusCode, message });
+    expect(await f.sealed()).toBeNull();
+    expect(f.loaded).toHaveLength(1);
+  });
+  it('stellt bei einer Ablehnung das bisherige Token wieder her', async () => {
+    const f = await dnsSetup(cloudflare(), text => text.includes('broken.example.com') && rejected);
+    await f.runtime.setWeb({ config, dnsToken: TOKEN });
+    await expect(f.runtime.setWeb({ config: { ...config, address: 'broken.example.com' }, dnsToken: OTHER })).rejects.toMatchObject(rejected);
+    expect(f.seen.at(-1)).toBe(TOKEN);
+    expect(f.loaded.at(-1)).toContain('ticket.example.com');
+  });
+  it('loescht das Token, sobald ein anderes Zertifikat gewaehlt ist', async () => {
+    const f = await dnsSetup();
+    await f.runtime.setWeb({ config, dnsToken: TOKEN });
+    await f.runtime.setWeb({ config: { certificate: 'internal' } });
+    expect(await f.sealed()).toBeNull();
+    expect(await readFile(f.tokenFile, 'utf8').catch(() => null)).toBeNull();
+  });
+  it('startet mit unlesbarem Token ueber die IP-Adresse statt gar nicht', async () => {
+    const f = await dnsSetup();
+    await f.runtime.setWeb({ config, dnsToken: TOKEN });
+    f.runtime.stop();
+    await writeFile(join(f.dir, 'dns-token.json'), '{"kekVersion":1,"token":"AAAA"}');
+    const restarted = f.create();
+    cleanups.push(() => restarted.stop());
+    await restarted.start();
+    expect(f.loaded.at(-1)).not.toContain('cloudflare');
+    expect((await restarted.status()).web.error).toBe('web_config_rejected');
+  });
+});
+
 describe('Servereinstellungen: Virenscanner', () => {
   it('wird bei zu wenig Arbeitsspeicher nicht eingeschaltet', async () => {
     const f = await setup();
@@ -203,6 +320,10 @@ describe('Servereinstellungen: Schnittstelle', () => {
     expect(ok.response.json()).toEqual({ url: 'https://a.example.test', newCa: true });
     expect(ok.audit.map(row => row.action)).toEqual(['server.web']);
     expect(JSON.stringify(ok.audit)).not.toContain('correct-password');
+    const token = 'T'.repeat(40);
+    const withToken = await call(f.runtime, 'superadmin', 'PUT', '/api/v2/server/web', { password: 'correct-password', config, dnsToken: token });
+    expect(withToken.response.statusCode).toBe(200);
+    expect(JSON.stringify(withToken.audit) + withToken.response.body).not.toContain(token);
     expect((await call(f.runtime, 'superadmin', 'GET', '/api/v2/server')).response.json().web).toMatchObject({ address: 'a.example.test', certificate: 'internal' });
   });
   it('meldet ausserhalb des Containers, dass die Einstellungen nicht verfuegbar sind', async () => {

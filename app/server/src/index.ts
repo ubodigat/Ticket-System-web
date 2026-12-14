@@ -35,7 +35,7 @@ async function main(): Promise<void> {
     send: (message: { type: 'antivirus'; enabled: boolean }) => { process.send?.(message); },
     onMessage: (listener: (message: unknown) => void) => { process.on('message', listener); }
   } : undefined;
-  const server = createServerRuntime({ env, link, log: { warn: (data, message) => app.log.warn(data, message), error: (data, message) => app.log.error(data, message) } });
+  const server = createServerRuntime({ env, keyProvider, link, log: { warn: (data, message) => app.log.warn(data, message), error: (data, message) => app.log.error(data, message) } });
   const app = await buildApp({ env, db, keyProvider, server });
 
   // Siehe jobs/maintenance.ts: einfacher In-Prozess-Timer statt echter Job-Queue -- korrekt für

@@ -37,7 +37,9 @@ export const SlaSettings = {
         </div>`;
     }).join('')}</div>`,
 
-    fillDays: (root, config = {}) => {
+    // config: null bei einem neuen Standort
+    fillDays: (root, config) => {
+        config = config || {};
         const days = config.days?.length ? config.days : [1, 2, 3, 4, 5];
         root.querySelectorAll('.business-day-row').forEach(row => {
             const day = config.perDay?.[row.dataset.day]

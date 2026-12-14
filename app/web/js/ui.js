@@ -1188,6 +1188,7 @@ export const UI = {
                 dropdown.querySelectorAll('.ms-row').forEach(row => {
                     row.hidden = !!term && !row.textContent.toLowerCase().includes(term);
                 });
+                if (container.classList.contains('open')) position();
             };
             dropdown.prepend(search);
         }
@@ -1211,6 +1212,8 @@ export const UI = {
         };
         dropdown._closeOwner = close;
         dropdown.onkeydown = event => { if (event.key === 'Escape') { event.stopPropagation(); close(); header.focus(); } };
+        // Platzbedarf der vollen Liste, beim Oeffnen gemessen (die Suche darf die Seite nicht wechseln).
+        let needed = 300;
         const position = () => {
             if (!header.isConnected) { close(); return; }
             const rect = header.getBoundingClientRect();
@@ -1218,12 +1221,14 @@ export const UI = {
             const edgeTop = (viewport?.offsetTop || 0) + 8;
             const edgeBottom = (viewport?.offsetTop || 0) + (viewport?.height || window.innerHeight) - 8;
             const below = edgeBottom - rect.bottom - 6, above = rect.top - edgeTop - 6;
-            const upwards = below < 180 && above > below;
+            const upwards = below < Math.min(180, needed) && above > below;
             const height = Math.max(24, Math.min(300, upwards ? above : below));
             dropdown.style.position = 'fixed'; dropdown.style.width = `${Math.min(rect.width, window.innerWidth - 16)}px`;
             dropdown.style.left = `${Math.max(8, Math.min(rect.left, window.innerWidth - rect.width - 8))}px`;
             dropdown.style.maxHeight = `${height}px`;
-            dropdown.style.top = `${Math.max(edgeTop, Math.min(upwards ? rect.top - height - 6 : rect.bottom + 6, edgeBottom - height))}px`;
+            // Immer am Feld ausrichten: nach oben mit der tatsaechlichen Hoehe, sonst schwebte eine kurze Liste weit darueber.
+            const actual = Math.min(height, dropdown.offsetHeight);
+            dropdown.style.top = `${Math.max(edgeTop, Math.min(upwards ? rect.top - actual - 6 : rect.bottom + 6, edgeBottom - actual))}px`;
             dropdown.style.bottom = 'auto'; dropdown.style.right = 'auto'; dropdown.style.margin = '0';
         };
 
@@ -1236,6 +1241,8 @@ export const UI = {
             });
             document.body.appendChild(dropdown);
             if (typeof dropdown.showPopover === 'function') { dropdown.setAttribute('popover', 'manual'); dropdown.showPopover(); }
+            dropdown.style.maxHeight = '300px';
+            needed = dropdown.offsetHeight;
             position();
             window.addEventListener('resize', position);
             window.addEventListener('scroll', position, true);

@@ -12,7 +12,7 @@ Contributors: see CONTRIBUTORS.md and CHANGES.md.
 //
 // Bewusst nur das, was man in der Praxis braucht:
 //   Adresse      eigener Name (DNS) oder leer = IP-Adresse des Servers
-//   Zertifikat   selbst signiert | Let's Encrypt | eigenes Zertifikat
+//   Zertifikat   selbst signiert | Let's Encrypt (Pruefung ueber Port 443 oder per DNS) | eigenes Zertifikat
 //   Proxy        optional die Adresse eines vorgeschalteten Reverse Proxys oder Tunnels
 import { X509Certificate, createPrivateKey } from 'node:crypto';
 import { isIP } from 'node:net';
@@ -28,8 +28,13 @@ const EMAIL_RE = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,63}$/;
 export const isIpv4 = (value: string): boolean => IPV4_RE.test(value);
 export const isHostName = (value: string): boolean => value.length <= 253 && HOST_RE.test(value) && !/^[0-9.]+$/.test(value);
 
-export const CERTIFICATE_KINDS = ['internal', 'letsencrypt', 'custom'] as const;
+export const CERTIFICATE_KINDS = ['internal', 'letsencrypt', 'letsencrypt_dns', 'custom'] as const;
 export type CertificateKind = typeof CERTIFICATE_KINDS[number];
+// Zertifikate, die der eingebaute Webserver selbst holt und erneuert.
+export const isAcme = (kind: CertificateKind): boolean => kind === 'letsencrypt' || kind === 'letsencrypt_dns';
+// Oeffentliche Nameserver fuer die DNS-Bestaetigung: Das interne DNS kennt fuer die Adresse oft nur den
+// internen Eintrag und wuerde die Suche nach der oeffentlichen Zone in die Irre fuehren.
+export const DNS_RESOLVERS = ['1.1.1.1', '1.0.0.1'] as const;
 
 const emptyToUndefined = (value: unknown) => (typeof value === 'string' && value.trim() === '' ? undefined : value);
 
@@ -44,7 +49,7 @@ export const webConfigSchema = z.object({
     .refine(value => value === '127.0.0.1' || !/^(0|127|255)\./.test(value), 'invalid_proxy').optional())
 }).strict().superRefine((value, ctx) => {
   const issue = (message: string, path: string) => ctx.addIssue({ code: 'custom', message, path: [path] });
-  if (value.certificate === 'letsencrypt') {
+  if (isAcme(value.certificate)) {
     if (!value.address || isIpv4(value.address)) issue('domain_required', 'address');
     else if (/\.(local|lan|home|internal|intranet|localdomain|test|invalid|example|localhost)$/.test(value.address)) issue('domain_not_public', 'address');
     if (!value.email) issue('email_required', 'email');
@@ -66,6 +71,8 @@ export interface WebServerPaths {
   // Selbst signiertes Zertifikat der Installation (domain/localCertificates.ts)
   localCertFile: string;
   localKeyFile: string;
+  // Cloudflare-Token im fluechtigen Verzeichnis (domain/dnsToken.ts); in der Konfiguration steht nur der Pfad.
+  dnsTokenFile: string;
   port: number;
 }
 
@@ -128,7 +135,8 @@ export function normalizeCustomCertificate(certificatePem: string, keyPem: strin
 // Konfiguration des eingebauten Webservers (Caddyfile). Alle eingesetzten Werte sind vorher streng
 // geprueft (nur Namen, IPv4-Adressen, Zahlen, E-Mail-Adresse) -- es gelangt kein freier Text hinein.
 //
-// Nur HTTPS: Port 80 wird nicht geoeffnet, Let's Encrypt prueft ueber Port 443 (TLS-ALPN-01).
+// Nur HTTPS: Port 80 wird nicht geoeffnet. Let's Encrypt prueft ueber Port 443 (TLS-ALPN-01) oder, ohne dass der
+// Server aus dem Internet erreichbar ist, ueber einen DNS-Eintrag (DNS-01).
 // Ueber die IP-Adresse des Servers bleibt die Oberflaeche immer erreichbar (selbst signiert) -- ein
 // Tippfehler bei Name, Zertifikat oder Proxy sperrt deshalb niemanden aus.
 export function buildCaddyfile(config: WebConfig, facts: ServerFacts, paths: WebServerPaths): string {
@@ -139,9 +147,11 @@ export function buildCaddyfile(config: WebConfig, facts: ServerFacts, paths: Web
   const ownSite = config.address !== undefined && (config.certificate === 'custom' || !isIpv4(config.address));
   const addresses = [...new Set([...facts.addresses, ...(config.address && isIpv4(config.address) ? [config.address] : []), '127.0.0.1', 'localhost'])]
     .filter(address => !ownSite || address !== config.address);
-  const acme = config.certificate === 'letsencrypt';
+  const dns = config.certificate === 'letsencrypt_dns';
+  if (dns && !/^\/[^"`\\{}\r\n]+$/.test(paths.dnsTokenFile)) throw new Error('invalid_dns_token_file');
   const local = `\ttls "${paths.localCertFile}" "${paths.localKeyFile}"`;
-  const tls = acme ? ['\ttls {', '\t\tissuer acme {', `\t\t\temail ${config.email}`, '\t\t\tdisable_http_challenge', '\t\t}', '\t}']
+  const tls = isAcme(config.certificate) ? ['\ttls {', '\t\tissuer acme {', `\t\t\temail ${config.email}`, '\t\t\tdisable_http_challenge',
+      ...(dns ? ['\t\t\tdisable_tlsalpn_challenge', `\t\t\tdns cloudflare "{file.${paths.dnsTokenFile}}"`, `\t\t\tresolvers ${DNS_RESOLVERS.join(' ')}`] : []), '\t\t}', '\t}']
     : [config.certificate === 'custom' ? `\ttls "${paths.certFile}" "${paths.keyFile}"` : local];
 
   const lines = [
