@@ -25,7 +25,10 @@ const envSchema = z.object({
   PORT: z.coerce.number().int().positive().default(3000),
   HOST: z.string().default('127.0.0.1'),
 
-  DB_HOST: z.string().min(1),
+  // In der Installation liegt die Datenbank hinter einem Unix-Socket und ist an kein Netz angeschlossen; DB_HOST/DB_PORT
+  // sind nur noch fuer Entwicklung und CI da.
+  DB_SOCKET_PATH: path(),
+  DB_HOST: z.preprocess(value => value === '' ? undefined : value, z.string().min(1).optional()),
   DB_PORT: z.coerce.number().int().positive().default(3306),
   DB_NAME: z.string().min(1),
   // Security-Audit N9: DB_USER/DB_PASSWORD (volle DDL-Rechte) sind jetzt OPTIONAL -- der lang
@@ -94,8 +97,11 @@ const envSchema = z.object({
   env => (env.DB_USER && env.DB_PASSWORD) || (env.DB_RUNTIME_USER && env.DB_RUNTIME_PASSWORD),
   { message: 'Weder DB_USER/DB_PASSWORD noch DB_RUNTIME_USER/DB_RUNTIME_PASSWORD gesetzt -- mindestens eines der beiden Kontopaare wird gebraucht.' }
 ).refine(
-  env => env.NODE_ENV !== 'production' || !!env.DB_SSL_CA_PATH,
-  { message: 'In Produktion ist DB_SSL_CA_PATH Pflicht -- die Datenbankverbindung muss TLS-verschluesselt sein.' }
+  env => !!env.DB_SOCKET_PATH || !!env.DB_HOST,
+  { message: 'Weder DB_SOCKET_PATH noch DB_HOST gesetzt -- die Adresse der Datenbank fehlt.' }
+).refine(
+  env => env.NODE_ENV !== 'production' || !!env.DB_SOCKET_PATH || !!env.DB_SSL_CA_PATH,
+  { message: 'In Produktion ist DB_SOCKET_PATH oder DB_SSL_CA_PATH Pflicht -- ueber ein Netz muss die Datenbankverbindung TLS-verschluesselt sein.' }
 );
 
 export type Env = z.infer<typeof envSchema>;

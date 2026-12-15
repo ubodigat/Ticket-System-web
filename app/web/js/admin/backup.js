@@ -32,8 +32,8 @@ Object.assign(AdminBoard, {
             : Lang.t('updBackupNoOffsite');
         const warn = !offsite || !!backup?.error;
         const failure = backup?.error ? [Lang.t('updBackupOffsiteFailed'), backup.offsite === 'smb' ? AdminBoard.backupTargetError(backup.error) : ''].join(' ') : '';
-        const classic = backup?.postQuantum === false
-            ? `<div class="callout callout-warning upd-backup">${Icon('shield-alert', 16)}<div><strong>${Lang.t('updBackupClassicTitle')}</strong><p>${Lang.t('updBackupClassicText')}</p><code>${Utils.esc(AdminBoard.serverCommand('app/scripts/backup.sh', '--renew-keys'))}</code></div></div>` : '';
+        const classic = backup?.postQuantum === false || backup?.signed === false
+            ? `<div class="callout callout-warning upd-backup">${Icon('shield-alert', 16)}<div><strong>${Lang.t(backup.postQuantum === false ? 'updBackupClassicTitle' : 'updBackupUnsignedTitle')}</strong><p>${Lang.t(backup.postQuantum === false ? 'updBackupClassicText' : 'updBackupUnsignedText')}</p><code>${Utils.esc(AdminBoard.serverCommand('app/scripts/backup.sh', '--renew-keys'))}</code></div></div>` : '';
         return `${kit}${classic}<div class="callout ${warn ? 'callout-warning' : 'callout-info'} upd-backup">${Icon(warn ? 'shield-alert' : 'shield-check', 16)}<div>
             <strong>${Lang.format('updBackupLast', { date: Utils.esc(last) })}</strong>
             <p>${Utils.esc(`${offsiteText} ${failure}`.trim())}</p>
@@ -43,7 +43,7 @@ Object.assign(AdminBoard, {
     // Kurzfassung unter Info & Updates: letzte Sicherung und ob unter Datensicherung etwas zu erledigen ist.
     renderBackupSummary: (status) => {
         const backup = status.backup;
-        const open = !status.backupReady || Number(status.recoveryKits) > 0 || !backup || backup.offsite === 'none' || !!backup.error || backup.postQuantum === false;
+        const open = !status.backupReady || Number(status.recoveryKits) > 0 || !backup || backup.offsite === 'none' || !!backup.error || backup.postQuantum === false || backup.signed === false;
         const last = backup?.lastBackupAt ? Utils.fmtDate(backup.lastBackupAt) : Lang.t('updBackupNever');
         return `<div class="callout ${open ? 'callout-warning' : 'callout-info'} upd-backup">${Icon(open ? 'shield-alert' : 'shield-check', 16)}<div>
             <strong>${Utils.esc(Lang.format('updBackupLast', { date: last }))}</strong>
@@ -107,14 +107,13 @@ Object.assign(AdminBoard, {
             button.disabled = false;
             modal.querySelector('#bk-status').textContent = '';
             if (result.error) return UI.toast(AdminBoard.backupErrorMessage(result.error));
-            const url = URL.createObjectURL(result.blob);
+            // Der Browser laedt die Datei direkt auf die Platte; der Link gilt einmal und nur fuer dieses Konto.
             const link = document.createElement('a');
-            link.href = url;
+            link.href = result.url;
             link.download = result.name;
             document.body.appendChild(link);
             link.click();
             link.remove();
-            setTimeout(() => URL.revokeObjectURL(url), 30000);
             modal.remove();
             AdminBoard.showBackupSecrets(result);
         };

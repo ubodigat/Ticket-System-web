@@ -10,7 +10,7 @@ oder Datenbank). Auf diesem Server **als root** ausführen; Docker und alle ben�
 installiert der Befehl selbst. Empfohlen: mindestens 4 GB RAM, mit Virenscanner 6 GB.
 
 ```bash
-bash -c 'set -euo pipefail; if ! command -v curl >/dev/null; then apt-get update && apt-get install -y curl ca-certificates; fi; f=$(mktemp); trap "rm -f \"$f\"" EXIT; curl -fsSL https://raw.githubusercontent.com/ubodigat/Ticket-System-web/main/install/install.sh -o "$f"; printf "%s  %s\n" "87637f0331a2767aa663101711b883d64f9dba7474f5ef887c41c8d19a7506a1" "$f" | sha256sum -c -; INSTALL_MANIFEST_SHA256=153190936c53540e606f1ce453aa9888ba24493392ba9453d0b2290786aae73a bash "$f"'
+bash -c 'set -euo pipefail; if ! command -v curl >/dev/null; then apt-get update && apt-get install -y curl ca-certificates; fi; f=$(mktemp); trap "rm -f \"$f\"" EXIT; curl -fsSL https://raw.githubusercontent.com/ubodigat/Ticket-System-web/main/install/install.sh -o "$f"; printf "%s  %s\n" "16b33f4aa656ceb3ca6e9d52e2c7f75ea0dc731d9fc0e8c979ef86416180982b" "$f" | sha256sum -c -; INSTALL_MANIFEST_SHA256=b32adacef955433062f6a4a482e826f9bcf5922d5487a038c69798a00905f6b8 bash "$f"'
 ```
 
 Der Befehl prüft das Installationsskript **vor der Ausführung** und danach alle Dateien des
@@ -29,15 +29,15 @@ Auf dem Server laufen danach genau **zwei Container**:
 | Container | Inhalt |
 |---|---|
 | `app` | Ticketsystem mit HTTPS, Office-Vorschau und zuschaltbarem Virenscanner |
-| `mariadb` | Datenbank, nur für `app` erreichbar |
+| `mariadb` | Datenbank ohne Netzverbindung, nur für `app` erreichbar |
 
 ## Einrichtung im Browser
 
 1. **Adresse öffnen.** Beim ersten Aufruf zeigt der Browser eine Zertifikatswarnung, weil das
    Zertifikat selbst signiert ist. Den Fingerabdruck mit der Ausgabe des Installers vergleichen und
    fortfahren.
-2. **Setup ausfüllen:** Setup-Token, Unternehmen, das erste Superadmin-Konto, Virenscanner (empfohlen) und
-   Updates. Danach anmelden.
+2. **Setup ausfüllen:** Setup-Token, Unternehmen, das erste Superadmin-Konto, Zwei-Faktor-Pflicht (alle, nur Admins oder
+   keine), Virenscanner (empfohlen) und Updates. Danach anmelden.
 3. **Adresse und Zertifikat festlegen** unter **Systemeinstellungen › Adresse & HTTPS**. Im internen
    Netz ohne eigenen Namen kann alles bleiben, wie es ist.
 
@@ -121,7 +121,7 @@ ungeprüfte Dateien werden dann abgelehnt.
 
 Unter **Systemeinstellungen → Sicherheit → MFA-Methoden** stehen nach dem Passwort
 TOTP, Passkey, TOTP oder Passkey sowie TOTP + Passkey zur Auswahl. Die Pflicht kann für
-alle Konten, Admins inklusive Superadmins oder Benutzer gelten. Bei TOTP + Passkey beträgt
+alle Konten, Admins inklusive Superadmins oder Benutzer gelten. Ohne Pflicht entscheidet jede Person selbst. Bei TOTP + Passkey beträgt
 die zusätzliche Gerätefreigabe standardmäßig **14 Tage**; `0` verlangt den Passkey bei jeder
 Anmeldung. Das Gerät wird über ein HttpOnly-Cookie und einen benutzergebundenen
 Datenbanknachweis erkannt. Ein neues Gerät benötigt einen neuen Nachweis. Eine reine
@@ -281,8 +281,9 @@ bash install/install.sh
 
 `verify-and-pull.sh` holt den neuen Stand, zeigt die Änderungen, prüft alle Dateien per SHA-256
 gegen `install/install-manifest.sha256` und übernimmt erst nach Bestätigung des angezeigten Commits
-(Fast-Forward). Liegt der installierten Version der Signaturschlüssel des Herausgebers bei
-(`install/release-signing-key.asc`) oder ist er auf dem Server hinterlegt, muss der neue Stand damit signiert sein.
+(Fast-Forward). Liegen der installierten Version die Signaturschlüssel des Herausgebers bei
+(`install/release-signing-key.asc`) oder sind sie auf dem Server hinterlegt, muss der neue Stand ein damit signiertes
+Release sein.
 
 Der Installer übernimmt bestehende Daten und Schlüssel, sichert die Datenbank, prüft das
 Laufzeit-Datenbankkonto und bringt die Datenbank auf das aktuelle Schema. Es gibt keine
@@ -329,7 +330,7 @@ privates Subnetz setzen und `bash install/install.sh` ausführen.
 ### Installation startet nicht / Datenbankanmeldung scheitert
 
 `bash install/install.sh` erhält Passwörter einschließlich aller `=`-Zeichen. Es richtet das
-eingeschränkte Laufzeitkonto mit Root-Rechten ein und prüft dessen Anmeldung über TLS,
+eingeschränkte Laufzeitkonto mit Root-Rechten ein und prüft dessen Anmeldung,
 bevor die App neu gestartet wird. DDL-Zugangsdaten gelangen nicht in die laufende App.
 
 Fehlt ein Schlüssel oder Passwort zu einer vorhandenen Datenbank, bricht der Installer ab, ohne Daten
@@ -342,8 +343,9 @@ oder Volumes zu löschen. Beides steckt im Wiederherstellungs-Kit.
 | **Aktiviert** | Ein Superadmin spielt signierte Updates jederzeit in der Oberfläche ein, bestätigt mit Passwort und 2FA-Code. |
 | **Deaktiviert** | Zusätzlich muss root jedes Update auf dem Server freigeben. |
 
-„Aktiviert“ gibt es nur für signierte Versionen: Der Server prüft bei jedem Update die Signatur des
-Herausgebers. Liegt der Version noch kein Signaturschlüssel bei, bleibt nur die Freigabe je Update.
+„Aktiviert“ gibt es nur für signierte Versionen: Der Server prüft bei jedem Update beide Signaturen des
+Herausgebers (OpenPGP und quantensicher ML-DSA-87). Liegen der Version noch keine Signaturschlüssel bei, bleibt nur die
+Freigabe je Update.
 
 Gewählt wird bei der Ersteinrichtung. Später unter Systemeinstellungen › Info & Updates **Ausschalten**
 oder auf dem Server als root (`/opt/ticket-system` ist das Standard-Installationsverzeichnis):
@@ -389,10 +391,10 @@ Schutzmaßnahmen:
   bisherige Version wiederhergestellt.
 - Nur Superadmins können Updates starten, mit erneuter Bestätigung von Passwort und 2FA-Code. Jede
   Aktion wird protokolliert.
-- Liegt der installierten Version `install/release-signing-key.asc` bei, hinterlegt der Installer diesen
-  Schlüssel auf dem Server. Ab dann muss jede Version damit signiert sein (Commit oder Release-Tag
-  `v…`/`release-…`). Ein neuer Stand kann den hinterlegten Schlüssel nicht austauschen.
-  `enable --key=/pfad/schluessel.asc` hinterlegt ihn von Hand und zeigt den Fingerabdruck zum Vergleich.
+- Liegt der installierten Version `install/release-signing-key.asc` bei, hinterlegt der Installer beide
+  Schlüssel auf dem Server. Ab dann braucht jede Version einen Release-Tag (`v…`/`release-…`) mit beiden Signaturen; ein
+  signierter Commit genügt nicht. Ein neuer Stand kann die hinterlegten Schlüssel nicht austauschen.
+  `enable --key=/pfad/schluessel.asc` hinterlegt sie von Hand und zeigt den Fingerabdruck zum Vergleich.
 
 Weitere Befehle (als root):
 
@@ -419,7 +421,8 @@ bash app/scripts/backup.sh
 bash app/scripts/restore.sh
 ```
 
-Gesichert wird täglich und vor jedem Update. Unter **Systemeinstellungen › Datensicherung › Externe Kopie einrichten**
+Gesichert wird täglich und vor jedem Update, verschlüsselt und signiert. Eine veränderte Sicherung lehnt die
+Wiederherstellung ab. Unter **Systemeinstellungen › Datensicherung › Externe Kopie einrichten**
 kopiert das Ticketsystem jede Sicherung verschlüsselt auf ein NAS oder eine Windows-Freigabe, oder ein eigenes
 Backup-Programm wie Veeam oder Synology Active Backup holt sie ab: [Externe Kopie](app/docs/OPERATIONS.md#externe-kopie).
 
@@ -463,6 +466,7 @@ Hash-Vertrauensanker selbst nicht Teil des Manifests.
 
 Weiterführend: [Architektur](app/docs/ARCHITECTURE.md), [Sicherheitsmodell](app/docs/THREAT_MODEL.md),
 [Kryptografie](app/docs/CRYPTOGRAPHY.md), [ISO/IEC 27001](app/docs/ISO27001.md), [Betrieb](app/docs/OPERATIONS.md),
+[Entwicklungsprozess](app/docs/SECURE_DEVELOPMENT.md), [Sicherheitsvorgaben](app/docs/SECURITY_TARGET.md),
 [Änderungen](app/docs/CHANGES.md), [Schwachstelle melden](.github/SECURITY.md).
 
 </details>

@@ -12,6 +12,7 @@ import { Lang } from '../lang.js';
 import { ServerSettings } from '../server-settings.js';
 import { SlaSettings } from '../sla-settings.js';
 import { RetentionSettings } from '../retention-settings.js';
+import { AuditForwardSettings } from '../audit-forward-settings.js';
 import { TICKET_NUMBER_TOKENS } from '../ticket-helpers.js';
 import { AdminBoard } from './core.js';
 import { FieldHelp } from './field-help.js';
@@ -187,7 +188,7 @@ export const settingsMarkup = () => `
                             <div id="sys-notif-matrix" class="notif-matrix"></div>
                         </div>
 
-                        <div id="sys-retention" class="tab-content">${RetentionSettings.markup()}</div>
+                        <div id="sys-retention" class="tab-content">${RetentionSettings.markup()}${AuditForwardSettings.markup()}</div>
 
                         <!-- Adresse & HTTPS, Virenscanner -->
                         <div id="sys-domain" class="tab-content">${ServerSettings.markup()}</div>
@@ -422,9 +423,10 @@ export const settingsMarkup = () => `
                             </div>
                             <div class="field field-wide"><label>${Lang.t('address')}</label><textarea id="sys-company-address" rows="3" placeholder="Straße, PLZ Ort"></textarea></div>
                             <div class="form-grid">
-                                <div class="field"><label>${Lang.t('imprintUrl')}</label><input id="sys-company-imprint" type="url" placeholder="https://example.com/impressum"></div>
-                                <div class="field"><label>${Lang.t('privacyUrl')}</label><input id="sys-company-privacy" type="url" placeholder="https://example.com/datenschutz"></div>
+                                <div class="field"><label>${Lang.t('imprintUrl')}</label><input id="sys-company-imprint" type="url" maxlength="500" placeholder="https://example.com/impressum"></div>
+                                <div class="field"><label>${Lang.t('privacyUrl')}</label><input id="sys-company-privacy" type="url" maxlength="500" placeholder="https://example.com/datenschutz"></div>
                             </div>
+                            <div class="hint">${Lang.t('legalUrlHint')}</div>
                             <div class="hint">${Lang.t('emailSignatureManagedElsewhere')}</div>
                             <div class="settings-section-title">${Lang.t('ticketNumbersForNewTickets')}</div>
                             <div class="callout">${Lang.format('ticketNumberFormatCallout', {})}</div>

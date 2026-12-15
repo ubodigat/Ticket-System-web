@@ -16,12 +16,14 @@ import { UserDash } from './js/user-dash.js';
 import { AdminBoard } from './js/admin-board.js';
 import { TodoList } from './js/todos.js';
 import { WorkTimer } from './js/work-timer.js';
+import { showLegalLinks } from './js/legal-links.js';
 import './js/context-menu.js';
 // --- Main Init ---
 // --- Main Init ---
 document.addEventListener('DOMContentLoaded', async () => {
     await Auth.checkGuard();
     await Lang.init();
+    showLegalLinks().catch(() => {});
     // Display Current User
     const currentUser = await Store.currentUser();
     if (currentUser && q('#user-display')) {

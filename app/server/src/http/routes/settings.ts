@@ -25,6 +25,8 @@ import { currentTicketSequence } from '../../domain/ticketCounter.js';
 import { recalculateOpenTickets, SLA_SETTING_KEYS } from '../../domain/slaCalendar.js';
 import { isTimeZone } from '../../domain/sla.js';
 import { modulesFromConfig } from '../../domain/modules.js';
+import { legalUrlSchema } from '../../domain/legalLinks.js';
+import { mfaStrength } from '../../domain/securityPolicy.js';
 import { THEMES } from '../../domain/appearance.js';
 import { MAX_UPLOAD_LIMIT_MB, MIN_UPLOAD_LIMIT_MB, uploadLimitBytesFromConfig } from '../../domain/uploadLimits.js';
 import { contactVisibilitySchema, forbiddenSettingsKey, hasPermission, loadPermissions, SELF_SERVICE_FIELDS } from '../../domain/adminPermissions.js';
@@ -226,8 +228,8 @@ const settingsConfigSchema = z.object({
     supportEmail: z.string().trim().max(255).optional(),
     phone: z.string().trim().max(80).optional(),
     address: z.string().max(1000).optional(),
-    imprintUrl: z.string().trim().max(500).optional(),
-    privacyUrl: z.string().trim().max(500).optional(),
+    imprintUrl: legalUrlSchema.optional(),
+    privacyUrl: legalUrlSchema.optional(),
     // Felder aus der lokalen Version vom 07.10.2026, die bisher auf dieser Seite fehlten.
     department: z.string().trim().max(255).optional(),
     timezone: z.string().trim().max(100).refine(isTimeZone, 'Invalid time zone').optional(),
@@ -351,6 +353,7 @@ export function registerSettingsRoutes(app: FastifyInstance, deps: SettingsRoute
       }
       const updates: Record<string, unknown> = { updated_at: mysqlTimestamp() };
       let replacedLogoId: string | null = null;
+      let mfaChange: { from: object; to: object } | null = null;
 
       if (typeof body.companyName === 'string') updates.company_name = body.companyName.trim().slice(0, 255);
       if (typeof body.portalName === 'string') updates.portal_name = body.portalName.trim().slice(0, 255);
@@ -389,6 +392,13 @@ export function registerSettingsRoutes(app: FastifyInstance, deps: SettingsRoute
         const existing = await app.db.selectFrom('app_settings').select(['config_json', 'mail_secrets_enc']).where('id', '=', 1).executeTakeFirstOrThrow();
         const previousConfig = existing.config_json ? JSON.parse(existing.config_json) : {};
         const merged = mergeSettingsConfig(previousConfig, parsed.data);
+        // Abgeschwaechte Zwei-Faktor-Pflicht bekommt einen eigenen Protokolleintrag: sie soll nicht zwischen
+        // "Systemeinstellungen gespeichert" untergehen.
+        const [before, after] = [mfaStrength(previousConfig.securityConfig), mfaStrength(merged.securityConfig)];
+        if (after.user < before.user || after.admin < before.admin) {
+          const pick = (sec: any) => ({ mode: sec?.mfaMode ?? 'disabled', roles: sec?.mfaRoles ?? 'all', force: sec?.force2FA ?? 'none' });
+          mfaChange = { from: pick(previousConfig.securityConfig), to: pick(merged.securityConfig) };
+        }
         // Firmenlogo: nur ein fertig gepruefter Logo-Upload darf eingetragen werden; das bisherige
         // wird nach dem Speichern geloescht.
         if (parsed.data.companyBrandingConfig) {
@@ -433,6 +443,12 @@ export function registerSettingsRoutes(app: FastifyInstance, deps: SettingsRoute
         id: randomUUID(), actor_user_id: session.uid, actor_username: session.username,
         action: 'settings.updated', target_type: 'settings', target_id: '1', detail_json: JSON.stringify({ keys: changedKeys })
       }).execute();
+      if (mfaChange) {
+        await app.db.insertInto('global_audit_log').values({
+          id: randomUUID(), actor_user_id: session.uid, actor_username: session.username,
+          action: 'security.mfa_weakened', target_type: 'settings', target_id: '1', detail_json: JSON.stringify(mfaChange)
+        }).execute();
+      }
       return reply.send({ success: true });
     } catch (e: any) {
       return routeError(app, reply, e);

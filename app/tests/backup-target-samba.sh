@@ -90,6 +90,13 @@ archive 20261210-023000
 send '*' type=copy
 [[ ! -e "$work/nas/ticket-system-12345678/ticket-system-data-20261210-023000.sql.gz.gpg" ]] || fail 'unverschluesselt uebertragen'
 
+echo '==> Nur AES-256: ein Ziel, das nur AES-128 kann, bekommt nichts'
+share_config 'server smb3 encryption algorithms = AES-128-GCM AES-128-CCM'
+send '*' type=copy
+[[ ! -e "$work/nas/ticket-system-12345678/ticket-system-data-20261210-023000.sql.gz.gpg" ]] || fail 'mit AES-128 uebertragen'
+share_config 'server smb encrypt = required'
+send '' type=copy; same 20261210-023000 || fail 'mit AES-256 nicht uebertragen'
+
 echo '==> Keine Zugangsdaten in Protokoll, Status oder Arbeitsverzeichnis'
 if journalctl --no-pager -q 2>/dev/null | grep -qF 'Nas Passwort'; then fail 'Passwort im Journal'; fi
 if grep -rqF 'Nas Passwort' "$bridge"; then fail 'Passwort im Status'; fi

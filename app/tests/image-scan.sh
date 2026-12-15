@@ -12,6 +12,8 @@
 # Zugriff auf Docker. Es zaehlt, was man beheben kann: Schwachstellen ab "hoch" MIT verfuegbarer Korrektur
 # lassen die Pruefung scheitern, einschliesslich Caddy und MariaDB. Beide Images werden auch nach
 # einem Fund geprueft; Fehlercodes werden gesammelt und niemals als erfolgreicher Scan gewertet.
+# Mit SBOM_DIR=<Verzeichnis> entsteht je Image zusaetzlich eine Stueckliste (CycloneDX) mit ALLEN bekannten Schwachstellen,
+# auch solchen ohne Korrektur: sie lassen die Pruefung nicht scheitern, sollen aber sichtbar sein (Security-Audit I-8).
 set -euo pipefail
 SCANNER="anchore/grype:v0.122.1@sha256:661583704a253c0448ed63998b5ea2cd9d5a76ee71eedc4aed439b8ce3e93a1c"
 WORK="$(mktemp -d)"
@@ -23,18 +25,27 @@ export_image() { # Dienst -> $WORK/<Dienst>.tar
   [[ -n "$container" ]] || { echo "FEHLER: Dienst $1 laeuft nicht" >&2; exit 1; }
   docker save --output "$WORK/$1.tar" "$(docker inspect --format '{{.Image}}' "$container")"
 }
-scan() { # Dienst [weitere Optionen]
+mkdir "$WORK/db" # die Schwachstellen-Datenbank nur einmal laden
+scan() { # Dienst Optionen...
   local name="$1"; shift
-  docker run --rm --volume "$WORK:/images:ro" "$SCANNER" "docker-archive:/images/$name.tar" --only-fixed --fail-on high "$@"
+  docker run --rm --volume "$WORK:/images:ro" --volume "$WORK/db:/db" --env GRYPE_DB_CACHE_DIR=/db "$SCANNER" "docker-archive:/images/$name.tar" "$@"
 }
+gate() { scan "$1" --only-fixed --fail-on high; }
 
 export_image app
 export_image mariadb
 result=0
 printf '\n### MariaDB (Betriebssystem und Datenbank)\n'
-scan mariadb || result=$?
+gate mariadb || result=$?
 printf '\n### Vollstaendiges App-Image (Debian, npm und Caddy)\n'
-scan app || { code=$?; [[ "$result" != 0 && "$code" == 2 ]] || result=$code; }
+gate app || { code=$?; [[ "$result" != 0 && "$code" == 2 ]] || result=$code; }
+if [[ -n "${SBOM_DIR:-}" ]]; then
+  printf '\n### Stuecklisten mit allen bekannten Schwachstellen\n'
+  mkdir -p "$SBOM_DIR"
+  for name in app mariadb; do
+    scan "$name" --quiet -o cyclonedx-json >"$SBOM_DIR/image-$name.cdx.json" || { code=$?; [[ "$result" != 0 ]] || result=$code; }
+  done
+fi
 if [[ "$result" != 0 ]]; then
   echo "::error::Image-Pruefung fehlgeschlagen (Exitcode $result); siehe Befunde beider Images oben." >&2
   exit "$result"

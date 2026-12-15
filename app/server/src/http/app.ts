@@ -6,6 +6,7 @@ The Original Developer is the Initial Developer: U:Bodigat.
 The Initial Developer of the Original Code is U:Bodigat. All portions of the code written by U:Bodigat are Copyright (c) 2026 U:Bodigat. All Rights Reserved.
 Contributors: see CONTRIBUTORS.md and CHANGES.md.
 */
+import { timingSafeEqual } from 'node:crypto';
 import Fastify, { type FastifyInstance } from 'fastify';
 import helmet from '@fastify/helmet';
 import cookie from '@fastify/cookie';
@@ -28,6 +29,7 @@ import { registerKnowledgeRoutes } from './routes/knowledge.js';
 import { registerRecurringRoutes } from './routes/recurring.js';
 import { registerMfaRoutes } from './routes/mfa.js';
 import { registerUpdateRoutes } from './routes/update.js';
+import { registerAuditForwardRoutes } from './routes/auditForward.js';
 import { registerBackupTargetRoutes } from './routes/backupTarget.js';
 import { registerServerRoutes } from './routes/server.js';
 import { createServerRuntime, type ServerRuntime } from '../domain/serverRuntime.js';
@@ -44,6 +46,11 @@ import { isAccountExpired } from '../domain/accountValidity.js';
 import { recordActivity } from '../domain/activityLog.js';
 import { ticketRouteGuard } from '../domain/ticketAccess.js';
 import { safeRequestLog, safeErrorLog } from './logPrivacy.js';
+
+const sameToken = (a: string, b: string): boolean => {
+  const left = Buffer.from(a), right = Buffer.from(b);
+  return left.length === right.length && timingSafeEqual(left, right);
+};
 
 function timestampMillis(value: Date | string | null | undefined): number {
   if (!value) return 0;
@@ -220,7 +227,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     if (!req.ticketSession || !CSRF_PROTECTED_METHODS.has(req.method)) return;
     const cookieToken = req.cookies?.[csrfCookieName(req)];
     const headerToken = req.headers['x-csrf-token'];
-    if (!cookieToken || typeof headerToken !== 'string' || headerToken !== cookieToken) {
+    if (!cookieToken || typeof headerToken !== 'string' || !sameToken(headerToken, cookieToken)) {
       reply.code(403).send({ error: 'csrf_failed' });
     }
   });
@@ -277,6 +284,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   registerMfaRoutes(app, { env: deps.env, keyProvider: deps.keyProvider });
   registerUpdateRoutes(app, { env: deps.env, keyProvider: deps.keyProvider });
   registerBackupTargetRoutes(app, { env: deps.env, keyProvider: deps.keyProvider });
+  registerAuditForwardRoutes(app, { env: deps.env, keyProvider: deps.keyProvider });
   registerServerRoutes(app, { env: deps.env, keyProvider: deps.keyProvider, server });
   registerSystemInfoRoutes(app, { env: deps.env, keyProvider: deps.keyProvider, server });
   registerBackupRoutes(app, { env: deps.env, keyProvider: deps.keyProvider });

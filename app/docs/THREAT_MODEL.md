@@ -31,19 +31,19 @@ Arbeitsspeicher der App lesen und damit entschlüsselte Daten sehen.
 
 | Angreifer | Maßnahmen |
 | --- | --- |
-| 1 | Argon2id, Anmeldedrosselung in der Datenbank, persistente Rate-Limits für Anmeldung/MFA/Setup, CSRF-Schutz, strikte CSP ohne `unsafe-inline`, serverseitige Validierung (zod), Bereinigung von Rich-Text |
+| 1 | Argon2id, Ablehnung häufiger Passwörter, Anmeldedrosselung in der Datenbank, persistente Rate-Limits für Anmeldung/MFA/Setup, CSRF-Schutz, strikte CSP ohne `unsafe-inline`, serverseitige Validierung (zod), Bereinigung von Rich-Text |
 | 2 | Rechteprüfung ausschließlich serverseitig (`domain/ticketAccess.ts`), in Listen und Auswertungen schon in der Datenbankabfrage: zentrale Prüfung jeder Route unter `/api/v2/tickets/:id` (404 ohne Zugriff, für alle Rollen), abgeschottete Gruppen, Benachrichtigungen nur an Konten mit Zugriff, Anhänge nur mit Ticketzugriff, verwandte Tickets und Berichte nur im Sichtbarkeitsbereich; Autorisierungstest je Route mit „Admin anderer Gruppe“ und „fremdes Konto“ |
 | 3 | Nur Superadmins vergeben Rollen und Zusatzrechte; Admins mit „Benutzerverwaltung“ verwalten nur Konten der Rolle „Benutzer“ (`users.ts`, `grantsPrivileges`); Step-up (Passwort + zweiter Faktor) vor Update, Rollback, Sicherung, Wiederherstellung, Änderung der Erreichbarkeit und der Löschregeln; Zahlen je Person in Auswertungen nur nach Freigabe durch einen Superadmin |
-| 4 | Widerrufbare, serverseitige Sitzungen mit Leerlauf- und Gesamtablauf, Zwei-Faktor-Pflicht für Admin-Konten (Standard neuer Installationen), Step-up für folgenreiche Aktionen; geänderte Löschregeln greifen erst nach 24 Stunden, Protokolle haben Mindestfristen |
-| 5 | Feldverschlüsselung (AES-256-GCM, siehe [Kryptografie](CRYPTOGRAPHY.md)), Dateiverschlüsselung von MariaDB (Tabellen, Logs, temporäre Dateien), asymmetrisch und quantensicher verschlüsselte Datensicherungen ohne Schlüsselmaterial, KEK nur im Wiederherstellungs-Kit |
-| 6 | Signaturprüfung jeder neuen Version gegen den hinterlegten Schlüssel des Herausgebers; dauerhaft aktivierte Updates gibt es nur damit. Auf Digest gepinnte Images, auf Commit-SHA gepinnte Actions, Installationsmanifest mit Hash, signierte Release-Tags mit unabhängig veröffentlichtem Fingerabdruck (geprüft wird der Hauptschlüssel der Signatur, Schlüsseldatei mit genau einem Schlüssel), Online-Update in der Voreinstellung nur nach Freigabe durch root je Update (genau ein Commit, einmalig, höchstens 24 h), bei dauerhaft aktivierten Updates nach Bestätigung durch einen Superadmin mit Passwort und zweitem Faktor, immer mit SHA-256-Prüfung aller Dateien gegen das Manifest, Build-Kontext als Positivliste (`.dockerignore`), Laufzeit-Image ohne Dev-Abhängigkeiten, keine Installationsskripte von npm-Paketen beim Bauen, `npm audit`, OSV-Scan und Scan des fertigen Images in der CI |
+| 4 | Widerrufbare, serverseitige Sitzungen mit Leerlauf- und Gesamtablauf, Zwei-Faktor-Pflicht wählbar für alle Konten, nur für Admins (Voreinstellung im Setup) oder gar nicht, Step-up für folgenreiche Aktionen, Hinweis per E-Mail bei Anmeldung in einem neuen Browser; geänderte Löschregeln greifen erst nach 24 Stunden, Protokolle haben Mindestfristen |
+| 5 | Feldverschlüsselung (AES-256-GCM, siehe [Kryptografie](CRYPTOGRAPHY.md)), Dateiverschlüsselung von MariaDB (Tabellen, Logs, temporäre Dateien), asymmetrisch und quantensicher verschlüsselte Datensicherungen ohne Schlüsselmaterial, Signatur jeder Datensicherung (ML-DSA-87) gegen Austausch am Ablageort, KEK nur im Wiederherstellungs-Kit |
+| 6 | Zwei Signaturen je Version, OpenPGP und ML-DSA-87, geprüft gegen die auf dem Server hinterlegten Schlüssel des Herausgebers; dauerhaft aktivierte Updates gibt es nur damit. Als signiert gilt nur ein Release-Tag, nie ein einzelner Commit. Auf Digest gepinnte Images, auf Commit-SHA gepinnte Actions, Installationsmanifest mit Hash, unabhängig veröffentlichter Fingerabdruck beider Schlüssel, Online-Update in der Voreinstellung nur nach Freigabe durch root je Update (genau ein Commit, einmalig, höchstens 24 h), bei dauerhaft aktivierten Updates nach Bestätigung durch einen Superadmin mit Passwort und zweitem Faktor, immer mit SHA-256-Prüfung aller Dateien gegen das Manifest, Build-Kontext als Positivliste (`.dockerignore`), Laufzeit-Image ohne Dev-Abhängigkeiten, keine Installationsskripte von npm-Paketen beim Bauen, `npm audit`, OSV-Scan und Scan des fertigen Images in der CI, Stücklisten (SBOM) und Herkunftsnachweis |
 | 7 | Sicherungen zusätzlich mit ML-KEM-1024, TLS 1.3 mit X25519MLKEM768, sonst AES-256; was sich noch nicht umstellen lässt, steht unter [Kryptografie](CRYPTOGRAPHY.md#schutz-vor-quantencomputern) |
 
 ## 4. Annahmen
 
 - TLS wird von Caddy im Container `app` beendet; es gibt nur HTTPS (kein Port 80). Auch Reverse Proxy und
-  Tunnel sprechen den Server per HTTPS an und sollen das Zertifikat prüfen. Zwischen App und MariaDB ist TLS Pflicht.
-  Angenommen wird nur TLS 1.3.
+  Tunnel sprechen den Server per HTTPS an und sollen das Zertifikat prüfen. Angenommen wird nur TLS 1.3. Die App
+  erreicht MariaDB über einen Unix-Socket; der Datenbank-Container hat kein Netz.
 - Genau eine App-Instanz läuft (In-Prozess-Wartungsjobs, globales Grob-Rate-Limit im Speicher).
 - Betreiber bewahren Wiederherstellungs-Kit und Passphrase getrennt und außerhalb des Servers auf.
 - Sicherungen aus der Oberfläche sind in jede Installation einspielbar: Wer Sicherungsdatei UND
@@ -53,6 +53,9 @@ Arbeitsspeicher der App lesen und damit entschlüsselte Daten sehen.
 - Das optionale Cloudflare-Token (Let’s Encrypt per DNS) kann die DNS-Einträge einer Domain ändern. Es ist mit der
   KEK verschlüsselt gespeichert; im Klartext liegt es nur in einem tmpfs, lesbar für App und Webserver. Weder
   Webserver-Konfiguration noch Protokoll oder Schnittstelle enthalten es. Betreiber beschränken es auf eine Domain.
+
+- Überträgt das Ticketsystem sein Protokoll an ein SIEM, verlassen Benutzernamen und IP-Adressen den Server. Der Empfang
+  muss mit einem gültigen Zertifikat nachgewiesen sein; unverschlüsselt wird nie übertragen.
 
 - Das optionale NAS-Konto für die externe Kopie darf nur seinen Ordner lesen und beschreiben. Sein Passwort liegt in
   einer nur für root lesbaren Datei auf dem Server; die App sieht es nur beim Einrichten und kann es danach nicht mehr
@@ -74,10 +77,13 @@ Arbeitsspeicher der App lesen und damit entschlüsselte Daten sehen.
 - Liegt einer Version kein Signaturschlüssel bei, stützt sich die Echtheit eines Updates auf die Freigabe durch
   root (Version und Commit werden vorher angezeigt) sowie auf GitHub und HTTPS; die Manifestprüfung erkennt
   Übertragungsfehler und am Manifest vorbei geänderte Dateien, nicht ein übernommenes GitHub-Konto.
-  Die Oberfläche weist darauf hin. Mit Schlüssel ist die Signatur Pflicht (`app/scripts/create-release.sh`).
-- Der Schlüssel des Herausgebers kommt bei einer Installation über den README-Befehl aus demselben Repository
+  Die Oberfläche weist darauf hin. Mit Schlüssel sind beide Signaturen Pflicht (`app/scripts/create-release.sh`).
+- Die Schlüssel des Herausgebers kommen bei einer Installation über den README-Befehl aus demselben Repository
   wie der Code. Davor, dass schon die erste Installation verfälscht ist, schützt nur der Vergleich des
-  Fingerabdrucks mit einer unabhängigen Stelle.
+  Fingerabdrucks mit einer unabhängigen Stelle oder der [Befehl für ein signiertes
+  Release](OPERATIONS.md#signiertes-release-installieren) von dort.
+- Die Signaturen belegen, dass der Herausgeber eine Version freigegeben hat, nicht dass sie fehlerfrei ist. Wer den
+  Rechner des Herausgebers samt beiden Passphrasen übernimmt, kann gültige Versionen veröffentlichen.
 - Ein Host-Dienst (systemd), der Updater, nimmt Aufträge der App über ein Austauschverzeichnis an.
   Er prüft jeden Wert erneut und akzeptiert keine Pfade, Befehle oder freien Text. Ob Updates aktiviert
   sind, steht in `/etc/ticket-system-updater/policy` (nur root schreibt). Die App darf diese Einstellung
@@ -85,32 +91,45 @@ Arbeitsspeicher der App lesen und damit entschlüsselte Daten sehen.
 - Webserver, Anwendung, Office-Vorschau und Virenscanner teilen sich einen Container. Getrennt sind sie
   durch eigene Benutzer, einzeln zugeordnete Sockets und eine Umgebung ohne Geheimnisse. Die Office-Vorschau
   hat zusätzlich kein Netzwerk und darf nur in ihr Arbeitsverzeichnis schreiben (Seccomp, Landlock); eine
-  Lücke im Linux-Kernel könnte diese Grenze überwinden. ClamAV braucht Internet für seine Signaturen: Eine
+  Lücke im Linux-Kernel könnte diese Grenze überwinden. Alle Container teilen sich den Kernel des Servers; wer das
+  ausschließen muss, betreibt das Ticketsystem auf einer eigenen virtuellen Maschine ohne weitere Dienste. ClamAV braucht Internet für seine Signaturen: Eine
   Schwachstelle dort könnte Verbindungen aufbauen, hätte aber weder Zugangsdaten noch Schlüssel.
 - Landlock braucht einen Kernel ab 5.13 (Debian 12, Ubuntu 22.04 oder neuer). Fehlt es, bleiben Netzsperre,
   eigener Benutzer und schreibgeschütztes Dateisystem; das Protokoll von `app` nennt das beim Start.
+- Wird die externe Kopie in der Oberfläche eingerichtet, installiert der Host-Updater einmalig das Paket `smbclient` aus
+  den Paketquellen des Servers. Der Paketname steht fest im Skript, und root kann das vermeiden, indem das Paket vorher
+  von Hand installiert wird.
 - Das Startprogramm im Container läuft als root mit genau vier Rechten (Verzeichnisse zuweisen, Benutzer
   wechseln, Dienste beenden). Es nimmt nur feste Befehle der App entgegen.
 - Die externe Kopie auf ein NAS überträgt ein eigener Prozess ohne Rechte (`smbclient` in einer abgeschotteten
   systemd-Unit, kurzlebiger Benutzer). Er erhält nur die schon verschlüsselte Sicherung und die Zugangsdaten des NAS.
-  SMB 3 mit Verschlüsselung ist Pflicht. Die Echtheit des NAS stützt sich auf die Anmeldung (NTLMv2), nicht auf ein
+  SMB 3 mit AES-256 ist Pflicht; ein NAS, das nur AES-128 kann, wird abgelehnt. Die Echtheit des NAS stützt sich auf die Anmeldung (NTLMv2), nicht auf ein
   Zertifikat; NAS und Ticketserver gehören deshalb in ein vertrauenswürdiges Netz.
 - Wer die App übernimmt, kann die externe Kopie abschalten oder die Zahl der Kopien auf 7 senken, aber keine
   bestimmten Kopien löschen. Wer root auf dem Server wird, kann alle Kopien löschen, die das NAS-Konto löschen darf.
   Dagegen helfen nur unveränderliche Schnappschüsse auf dem NAS.
 - Wer die App vollständig übernimmt, kann Adresse, Zertifikat und Virenscanner ändern, aber keinen Code als
   root auf dem Server ausführen und mit dem Stammzertifikat keine Zertifikate für fremde Webseiten ausstellen.
+- Der Schlüssel, der Datensicherungen signiert, liegt auf dem Server. Die Signatur schützt vor dem Austausch am Ablageort,
+  nicht vor jemandem mit root auf dem Server.
 - Sicherungen aus der Zeit vor der Umstellung auf ML-KEM sind nur klassisch verschlüsselt, auch ihre externen Kopien. Wer
   sie nicht mehr braucht, löscht sie.
+- Ohne Zwei-Faktor-Pflicht genügt ein gestohlenes Passwort für den Zugriff. Die Pflicht ist bewusst wählbar; das Setup nennt
+  diese Folge.
+- TOTP schützt nicht vor einer nachgebauten Anmeldeseite, die den Code sofort weiterreicht. Dagegen helfen nur Passkeys.
 - Ist die automatische Übernahme von Dependabot-Updates eingeschaltet, gelangen kleine Updates ohne menschliche Prüfung
   nach `main`. Davor stehen eine Wartezeit von 7 Tagen (npm, außer bei Sicherheitslücken), die komplette CI und feste
-  Regeln. Ein unauffällig manipuliertes Paket kann das überstehen; auf einen Server kommt es erst mit der Freigabe dort.
+  Regeln. Ein unauffällig manipuliertes Paket kann das überstehen. Auf Server mit hinterlegten Schlüsseln kommt es erst,
+  wenn der Herausgeber den Stand prüft und als Release signiert; ohne Schlüssel erst mit der Freigabe durch root.
 - Mehrmandantenfähigkeit mit strikter Trennung ist nicht vorgesehen.
 
 ## 6. Prüfungen
 
 Jede Änderung durchläuft in der CI: Typprüfung, Unit-Tests, Installer- und Sicherungstests,
-MariaDB-Integration (UTC und Europe/Berlin), Nachweis der Dateiverschlüsselung, Manifestprüfung.
+MariaDB-Integration (UTC und Europe/Berlin), Nachweis der Dateiverschlüsselung, Manifestprüfung. Danach installiert sie
+beide Container, scannt die Images und prüft die laufende Oberfläche von außen mit OWASP ZAP (`app/tests/dast.sh`, nur
+passiv und ohne Anmeldung). Statische Codeanalyse leistet CodeQL in der Standardeinrichtung von GitHub. Ein unabhängiger
+Penetrationstest hat nicht stattgefunden.
 
 ## 7. Abhängigkeiten
 
@@ -121,7 +140,8 @@ fehlschlagen, einschließlich Caddy. Der Caddy-Build ersetzt derzeit `golang.org
 Der Build prüft diese Ersatzversionen im erzeugten Binary. Das MariaDB-Image baut auf
 einem fixierten Upstream-Digest auf und installiert beim Build die offiziellen Ubuntu-Paketupdates.
 Installer und Updater bauen es ohne Cache neu; die Mindestversion für CVE-2026-136270 wird geprüft.
-Beide Images haben dieselbe Scan-Schwelle. Auch nach einem Fehler wird das zweite Image geprüft;
+Beide Images haben dieselbe Scan-Schwelle. Der vollständige Befund einschließlich der Lücken ohne verfügbare Korrektur
+liegt als Stückliste im CycloneDX-Format an jedem CI-Lauf ([Prüfstand](VERIFICATION.md#nachweise-herunterladen)). Auch nach einem Fehler wird das zweite Image geprüft;
 der Gesamtlauf schlägt bei behebbaren hohen/kritischen Befunden oder technischen Scannerfehlern fehl.
 Dependabot prüft npm, Docker-Images und GitHub Actions regelmäßig
 ([Automatische Updates der Abhängigkeiten](OPERATIONS.md#automatische-updates-der-abhängigkeiten-maintainer)).

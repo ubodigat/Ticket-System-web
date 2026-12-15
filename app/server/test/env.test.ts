@@ -37,7 +37,10 @@ describe('loadEnv', () => {
   it.each(['false', '0', 'no'])('verweigert DB_SSL_REJECT_UNAUTHORIZED=%s (Zertifikatspruefung nicht abschaltbar)', value => {
     expect(() => freshLoadEnv({ ...base, NODE_ENV: 'test', DB_SSL_REJECT_UNAUTHORIZED: value })).toThrow(/DB_SSL_REJECT_UNAUTHORIZED/);
   });
-  it('verweigert in Produktion eine Datenbankverbindung ohne TLS (DB_SSL_CA_PATH fehlt)', () => {
+  it('braucht eine Adresse der Datenbank', () => {
+    expect(() => freshLoadEnv({ ...base, DB_HOST: '', NODE_ENV: 'test' })).toThrow(/DB_SOCKET_PATH/);
+  });
+  it('verweigert in Produktion eine Datenbankverbindung ueber ein Netz ohne TLS (DB_SSL_CA_PATH fehlt)', () => {
     expect(() => freshLoadEnv({ ...base, NODE_ENV: 'production' })).toThrow(/DB_SSL_CA_PATH/);
   });
 

@@ -50,7 +50,7 @@ export function registerServerRoutes(app: FastifyInstance, deps: ServerRouteDeps
       }
       const { config, certificatePem, privateKeyPem, dnsToken } = parsed.data;
       const result = await server.setWeb({ config, certificatePem, privateKeyPem, dnsToken });
-      await audit(session, 'server.web', { address: config.address ?? null, certificate: config.certificate, proxy: config.proxy ?? null });
+      await audit(session, 'server.web', { address: config.address ?? null, certificate: config.certificate, proxy: config.proxy ?? null, pqOnly: config.pqOnly === true });
       return reply.send(result);
     } catch (error) { return routeError(app, reply, error); }
   });

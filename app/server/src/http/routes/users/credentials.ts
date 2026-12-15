@@ -18,7 +18,8 @@ import { routeError } from '../routeError.js';
 import { mysqlTimestamp } from '../../../db/date.js';
 import { loadSecurityPolicy } from '../../../domain/securityPolicy.js';
 import { isSourceLocked, recordSourceFailure, clearSourceFailures } from '../../../domain/loginThrottle.js';
-import { loadPasswordPolicy, passwordFailures } from '../../../domain/passwordPolicy.js';
+import { hashPassword } from '../../../domain/passwordHash.js';
+import { newPasswordFailures } from '../../../domain/passwordBlocklist.js';
 import type { UsersRouteDeps, UserHelpers } from './shared.js';
 
 const changePasswordSchema = z.object({
@@ -135,9 +136,10 @@ export function registerUserCredentialRoutes(app: FastifyInstance, deps: UsersRo
         await clearSourceFailures(app.db, session.uid);
       }
 
-      const failures = passwordFailures(parsed.data.new_password, await loadPasswordPolicy(app.db));
+      const account = await app.db.selectFrom('users').select('username').where('id', '=', id).executeTakeFirst();
+      const failures = await newPasswordFailures(app.db, parsed.data.new_password, [account?.username]);
       if (failures.length) return reply.code(400).send({ error: 'password_policy_failed', requirements: failures });
-      const password_hash = await argon2.hash(parsed.data.new_password, { type: argon2.argon2id });
+      const password_hash = await hashPassword(parsed.data.new_password);
       await app.db.updateTable('users').set({ password_hash, updated_at: mysqlTimestamp() }).where('id', '=', id).execute();
 
       // Alle Sessions des Users invalidieren (Sicherheit)

@@ -80,6 +80,17 @@ describe('Adresse & HTTPS: Webserver-Konfiguration', () => {
     expect(text).toMatch(/^192\.0\.2\.10, 10\.0\.0\.5, 127\.0\.0\.1, localhost \{\n\ttls "\/data\/server\/local-cert\.pem" "\/data\/server\/local-key\.pem"/m);
     expect(text).toContain('default_sni 192.0.2.10');
   });
+  it('laesst auf Wunsch nur quantensichere Verbindungen zu, ausser fuer die Pruefung auf dem Server selbst', () => {
+    for (const config of [{ certificate: 'internal' }, { certificate: 'letsencrypt', address: 'a.example.com', email: 'it@example.com' }, { certificate: 'custom', address: 'a.example.com' }] as WebConfig[]) {
+      expect(build(config)).not.toContain('curves');
+      const text = build({ ...config, pqOnly: true });
+      const sites = [...text.matchAll(/^([^\s{(][^{\n]*) \{\n((?:\t.*\n)+)\}/gm)].map(match => ({ name: match[1]!, pq: match[2]!.includes('\t\tcurves x25519mlkem768\n') }));
+      expect(sites.length).toBe(config.address ? 4 : 3);
+      for (const site of sites) expect(site.pq, site.name).toBe(site.name !== '127.0.0.1, localhost');
+      expect(text.match(/^\ttls .*$/m)?.[0]).toBe('\ttls "/data/server/local-cert.pem" "/data/server/local-key.pem" {');
+    }
+    expect(codes({ certificate: 'internal', pqOnly: 'ja' })).not.toEqual([]);
+  });
   it('nennt das selbst signierte Zertifikat immer zuerst, damit seine Nummer im Webserver gleich bleibt', () => {
     for (const config of [{ certificate: 'internal', address: 'a.example.test' }, { certificate: 'custom', address: 'a.example.test' }, { certificate: 'custom', address: '192.0.2.10' },
       { certificate: 'letsencrypt', address: 'a.example.com', email: 'it@example.com' }] as WebConfig[]) {

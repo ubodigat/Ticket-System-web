@@ -12,8 +12,9 @@ import { Kysely, MysqlDialect } from 'kysely';
 import type { Env } from '../config/env.js';
 import type { Database } from './types.js';
 
-// Verbindung zu MariaDB über den typisierten Query-Builder (Kysely). TLS ist verpflichtend, sobald
-// DB_SSL_CA_PATH gesetzt ist; die Zertifikatspruefung laesst sich nicht abschalten (siehe env.ts).
+// Verbindung zu MariaDB über den typisierten Query-Builder (Kysely). In der Installation ein Unix-Socket (Security-Audit
+// R-44): Die Daten verlassen den Server nie, es gibt also keine Uebertragung, die sich mitschneiden liesse. Ueber TCP
+// (Entwicklung, CI) ist TLS verpflichtend, sobald DB_SSL_CA_PATH gesetzt ist; die Zertifikatspruefung laesst sich nicht abschalten (siehe env.ts).
 // Security-Audit N9: "schema" (Abgleich in db/schemaSync.ts) nutzt IMMER das volle DB_USER/DB_PASSWORD-
 // Konto, weil Tabellen angelegt und erweitert werden. "runtime" (Standard) nutzt DB_RUNTIME_USER/
 // DB_RUNTIME_PASSWORD -- ein kompromittierter App-Prozess kann das Schema dann weder veraendern
@@ -38,8 +39,7 @@ export function createDb(env: Env, purpose: DbPurpose = 'runtime'): Kysely<Datab
     throw new Error(`Keine Datenbank-Zugangsdaten für Zweck "${purpose}" konfiguriert -- ${needed} wird benötigt.`);
   }
   const pool = createPool({
-    host: env.DB_HOST,
-    port: env.DB_PORT,
+    ...(env.DB_SOCKET_PATH ? { socketPath: env.DB_SOCKET_PATH } : { host: env.DB_HOST!, port: env.DB_PORT }),
     database: env.DB_NAME,
     user: credentials.user,
     password: credentials.password,
@@ -50,7 +50,7 @@ export function createDb(env: Env, purpose: DbPurpose = 'runtime'): Kysely<Datab
     jsonStrings: true,
     dateStrings: false,
     timezone: 'Z',
-    ...(env.DB_SSL_CA_PATH
+    ...(env.DB_SSL_CA_PATH && !env.DB_SOCKET_PATH
       ? { ssl: { ca: readFileSync(env.DB_SSL_CA_PATH, 'utf8'), rejectUnauthorized: env.DB_SSL_REJECT_UNAUTHORIZED, minVersion: 'TLSv1.3' } }
       : {})
   });

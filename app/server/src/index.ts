@@ -13,6 +13,7 @@ import { createFileKeyProvider } from './crypto/keyProvider.js';
 import { buildApp } from './http/app.js';
 import { startMaintenanceScheduler } from './jobs/maintenance.js';
 import { startMailQueue } from './mail/queue.js';
+import { startAuditForwarding } from './domain/auditForward.js';
 import { createServerRuntime } from './domain/serverRuntime.js';
 import { createServerControl } from './domain/serverControl.js';
 import { randomUUID } from 'node:crypto';
@@ -44,6 +45,7 @@ async function main(): Promise<void> {
   // genau eine laufende Instanz, nicht für horizontale Skalierung.
   const maintenanceTimer = startMaintenanceScheduler({ db, env, keyProvider });
   const stopMailQueue = startMailQueue({ db, env, keyProvider });
+  const stopAuditForwarding = startAuditForwarding(db, () => env.PUBLIC_BASE_URL ? new URL(env.PUBLIC_BASE_URL).hostname : 'localhost');
 
   const control = createServerControl({ server, onImported: detail => db.insertInto('global_audit_log').values({
     id: randomUUID(), actor_user_id: null, actor_username: 'cli:server', action: 'server.web', target_type: 'server', target_id: null,
@@ -57,6 +59,7 @@ async function main(): Promise<void> {
     control.close();
     await app.close();
     await stopMailQueue();
+    await stopAuditForwarding();
     await db.destroy();
     process.exit(0);
   };

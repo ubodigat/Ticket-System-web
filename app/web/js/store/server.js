@@ -101,8 +101,9 @@ Object.assign(Store, {
         if (!res) return { error: 'network' };
         if (res.status === 429) return { error: 'rate_limited' };
         if (!res.ok) return { error: (await res.json().catch(() => ({}))).error || 'failed' };
-        const name = /filename="([^"]+)"/.exec(res.headers.get('content-disposition') || '')?.[1] || 'ticketsystem-sicherung.tsbackup';
-        return { blob: await res.blob(), name, hash: res.headers.get('x-backup-sha256') || '', passphrase: res.headers.get('x-backup-passphrase') || '' };
+        const { id, name, sha256, passphrase } = await res.json().catch(() => ({}));
+        if (!id || !sha256 || !passphrase) return { error: 'failed' };
+        return { url: `/api/v2/system/backup/download/${encodeURIComponent(id)}`, name, hash: sha256, passphrase };
     },
     uploadBackup: async (file) => {
         const res = await fetch('/api/v2/system/backup/upload', {

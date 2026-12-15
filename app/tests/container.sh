@@ -103,6 +103,15 @@ for uid in 10002 10003 10004; do
   if compose exec -T --user "$uid:$uid" app cat /run/secrets/app.kek >/dev/null 2>&1; then fail "Benutzer $uid kann den Hauptschluessel lesen"; fi
 done
 
+step "Datenbank ohne Netz, nur fuer den App-Dienst erreichbar"
+[[ "$(docker inspect --format '{{.HostConfig.NetworkMode}}' "$(compose ps --quiet mariadb)")" == none ]] || fail "Die Datenbank haengt an einem Netz"
+probe_db() { compose exec -T --user "$1:$1" app node -e "require('net').connect('/run/mysqld/mysqld.sock').on('connect', () => process.exit(0)).on('error', error => { console.log(error.code); process.exit(1); })"; }
+probe_db 10001 || fail "Die App erreicht die Datenbank nicht"
+for uid in 10002 10003 10004; do
+  if probe_db "$uid" > "$WORK/probe.txt"; then fail "Benutzer $uid erreicht die Datenbank"; fi
+  grep -q EACCES "$WORK/probe.txt" || { cat "$WORK/probe.txt" >&2; fail "Benutzer $uid scheitert aus einem anderen Grund"; }
+done
+
 step "Webserver-Konfiguration aller Varianten mit dem echten Caddy"
 openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 30 -subj /CN=helpdesk.example.test \
   -addext subjectAltName=DNS:helpdesk.example.test -keyout "$WORK/key.pem" -out "$WORK/cert.pem" 2>/dev/null
@@ -137,6 +146,9 @@ done <<'CONFIGS'
 {"certificate":"letsencrypt_dns","address":"support.example.com","email":"it@example.com"}
 {"certificate":"custom","address":"helpdesk.example.test"}
 {"certificate":"custom","address":"helpdesk.example.test","proxy":"192.0.2.5"}
+{"certificate":"internal","pqOnly":true}
+{"certificate":"letsencrypt_dns","address":"support.example.com","email":"it@example.com","pqOnly":true}
+{"certificate":"custom","address":"helpdesk.example.test","pqOnly":true}
 CONFIGS
 compose exec -T --user 10001:10001 app rm -f /run/ticket/app/dns-token
 
@@ -192,6 +204,19 @@ store_settings '{"web":{"certificate":"custom","address":"helpdesk.example.test"
   || fail "Eigenes Zertifikat wird nicht ausgeliefert"
 address="$(sed -n 's/^SERVER_ADDRESSES=\([0-9.]*\).*/\1/p' "$APP/config/.env")"
 [[ -n "$address" && "$(status "https://$address:$PORT/index.html")" == 200 ]] || fail "Ueber die IP-Adresse $address nicht erreichbar"
+
+step "Auf Wunsch nur quantensichere Verbindungen"
+store_settings '{"web":{"certificate":"custom","address":"helpdesk.example.test","pqOnly":true}}'
+pq_client() { compose exec -T --user 10002:10002 app openssl s_client -connect 127.0.0.1:8443 "$@" </dev/null 2>&1 || true; }
+for name in '-servername helpdesk.example.test' '-noservername'; do
+  # shellcheck disable=SC2086 # bewusst in Optionen zerlegt
+  pq_client $name -groups X25519 > "$WORK/tls.txt"
+  if grep -q 'Negotiated TLS1.3 group: X25519$' "$WORK/tls.txt"; then cat "$WORK/tls.txt" >&2; fail "Klassischer Schluesselaustausch wird trotzdem angenommen ($name)"; fi
+  # shellcheck disable=SC2086
+  pq_client $name -groups X25519MLKEM768 > "$WORK/tls.txt"
+  grep -q 'Negotiated TLS1.3 group: X25519MLKEM768' "$WORK/tls.txt" || { cat "$WORK/tls.txt" >&2; fail "Quantensichere Verbindung scheitert ($name)"; }
+done
+store_settings '{"web":{"certificate":"custom","address":"helpdesk.example.test"}}'
 
 step "Zertifikat direkt vom Server uebernehmen, ohne Hochladen und ohne Neustart"
 served_with() { curl --silent --output /dev/null --write-out '%{http_code}' --cacert "$1" --resolve "helpdesk.example.test:$PORT:127.0.0.1" "https://helpdesk.example.test:$PORT/index.html" || true; }

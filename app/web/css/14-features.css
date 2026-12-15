@@ -321,3 +321,4 @@ button.todo-chip:hover { border-color: var(--primary-solid); }
 #ret-preview ul { margin: 6px 0 0; padding-left: 20px; }
 #ret-preview { margin: 14px 0; }
 .report-more, .archive-more { display: flex; margin: 12px auto; }
+.siem-ca { grid-column: 1 / -1; }

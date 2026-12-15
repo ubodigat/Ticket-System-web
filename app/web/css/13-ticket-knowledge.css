@@ -132,6 +132,7 @@
 .cpal-origin:hover, .cpal-origin:focus-within { opacity: 1; }
 .cpal-origin strong { color: var(--text); font-weight: 600; }
 .cpal-origin__meta { font-size: 10.5px; }
+.legal-links { display: flex; flex-wrap: wrap; justify-content: inherit; gap: 2px 12px; font-size: 12px; }
 .cpal-origin a { color: inherit; text-decoration: underline; text-underline-offset: 2px; overflow-wrap: anywhere; }
 .cpal-origin a:hover, .cpal-origin a:focus-visible { color: var(--primary); }
 .confirm-detail { margin-top: 12px; padding: 12px; background: var(--input-bg); border: 1px solid var(--border); border-radius: 6px; overflow-wrap: anywhere; font-weight: 600; }

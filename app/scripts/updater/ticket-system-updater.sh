@@ -12,14 +12,14 @@
 #   $BRIDGE/work      (nur root): Anfragen werden vor dem Lesen hierher verschoben (kein Symlink-/TOCTOU-Trick)
 # Die Anfragen koennen nichts Beliebiges ausloesen. Was sie duerfen, steht in $POLICY_FILE (nur root):
 #   always    Updates sind dauerhaft erlaubt; eingespielt wird immer nur ein Commit von origin/<branch>, den
-#             der hinterlegte Schluessel des Herausgebers signiert hat. Ohne Schluessel gilt approve.
+#             die hinterlegten Schluessel des Herausgebers signiert haben. Ohne Schluessel gilt approve.
 #   approve   jede Aenderung braucht eine FREIGABE von root (app/scripts/online-updates.sh enable) fuer genau
 #             einen Commit, genau einen Lauf und hoechstens 24 Stunden, auch wenn der Lauf scheitert
 #   setup     frisch installiert: die Ersteinrichtung im Browser entscheidet EINMAL (allow oder restrict)
 # Verschaerfen (restrict) geht jederzeit, lockern nur bei der Ersteinrichtung oder durch root.
 # Vor jedem Lauf werden alle Dateien des Ziel-Commits gegen install-manifest.sha256
-# (SHA-256) geprueft. Ist ein GPG-Schluessel hinterlegt, muss der Commit oder ein darauf zeigender
-# Release-Tag zusaetzlich damit signiert sein. Ohne Signatur geht es nur mit einer Einzelfreigabe durch
+# (SHA-256) geprueft. Sind die Schluessel des Herausgebers hinterlegt, muss ein auf den Commit zeigender
+# Release-Tag zusaetzlich mit beiden signiert sein (OpenPGP und ML-DSA-87). Ohne Signatur geht es nur mit einer Einzelfreigabe durch
 # root, und dieser Dienst selbst wird dann nicht ersetzt (Security-Audit R-32): Pruefsummen allein beweisen
 # nur, dass nichts beschaedigt ist -- nicht, wer die Version veroeffentlicht hat.
 #
@@ -32,6 +32,63 @@
 #   restart   App neu starten und auf den Healthcheck warten
 # Scheitert ein Schritt nach "download", wird automatisch auf den vorherigen Stand zurueckgesetzt
 # (Code, Image, Start). Die Daten bleiben dabei erhalten, weil das Schema nur erweitert wurde.
+
+# >>> Signatur einer Version -- gleichlautend in install/install.sh und app/scripts/updater/ticket-system-updater.sh
+# Eine Version ist signiert, wenn ein Release-Tag auf ihren Commit zeigt und BEIDE Signaturen darauf gueltig sind:
+# OpenPGP (Git) und ML-DSA-87 (FIPS 204, in der Nachricht des Tags). Wer eine Version unterschieben will, muesste beide
+# Verfahren brechen -- auch mit einem Quantencomputer genuegt das klassische allein nicht.
+# Beide Schluessel stehen in install/release-signing-key.asc: zuerst OpenPGP, dahinter "BEGIN PUBLIC KEY".
+release_pq_key() { tr -d '\r' < "$1" | sed -n '/^-----BEGIN PUBLIC KEY-----$/,/^-----END PUBLIC KEY-----$/p'; }
+
+# "<OpenPGP, 40 Hex>:<SHA-256 des ML-DSA-87-Schluessels, 64 Hex>"; leer, wenn einer fehlt oder mehrfach vorkommt.
+release_key_fingerprint() { # datei
+  local home pgp pq=""
+  home="$(mktemp -d)"; chmod 0700 "$home"
+  GNUPGHOME="$home" gpg --batch --quiet --import "$1" >/dev/null 2>&1 || true
+  pgp="$(GNUPGHOME="$home" gpg --batch --with-colons --fingerprint 2>/dev/null | awk -F: '$1 == "pub" { n++ } $1 == "fpr" && f == "" { f = $10 } END { if (n == 1) print toupper(f) }')" || pgp=""
+  if [[ "$(grep -c '^-----BEGIN PUBLIC KEY-----' "$1")" == 1 ]]; then
+    release_pq_key "$1" | sed '/^-----/d' | base64 -d > "$home/pq" 2>/dev/null || true
+    # 22 Byte Kennung und 2592 Byte Schluessel (SubjectPublicKeyInfo von ML-DSA-87).
+    if [[ "$(wc -c < "$home/pq" | tr -d ' ')" == 2614 ]]; then pq="$(sha256sum < "$home/pq" | cut -c1-64)"; fi
+  fi
+  rm -rf "$home"
+  if [[ "$pgp" =~ ^[0-9A-F]{40}$ && "$pq" =~ ^[0-9a-f]{64}$ ]]; then printf '%s:%s' "$pgp" "$pq"; fi
+}
+release_fingerprint_matches() { # fingerabdruck erwartet (Gross-/Kleinschreibung egal)
+  [[ "$2" =~ ^[A-Fa-f0-9]{40}:[A-Fa-f0-9]{64}$ && "${1^^}" == "${2^^}" ]]
+}
+
+release_statement() { # repo tag commit -> was mit ML-DSA-87 unterschrieben wird
+  local manifest
+  manifest="$(git -C "$1" -c safe.directory="$1" cat-file blob "$3:install/install-manifest.sha256" 2>/dev/null | sha256sum | cut -c1-64)" || return 1
+  printf 'ticket-system-release-v1 tag=%s commit=%s manifest=%s' "$2" "$3" "$manifest"
+}
+
+# Gerechnet wird mit OpenSSL ab 3.5, sonst mit Node.js in einem Container ohne Netz und ohne Rechte.
+pq_verify_release() { # repo tag commit schluesseldatei
+  local statement signature
+  signature="$(git -C "$1" -c safe.directory="$1" cat-file tag "refs/tags/$2" 2>/dev/null | tr -d '\r' \
+    | sed -n '/^-----BEGIN TICKET-SYSTEM ML-DSA-87 SIGNATURE-----$/,/^-----END TICKET-SYSTEM ML-DSA-87 SIGNATURE-----$/p' | sed '/^-----/d' | tr -d '\n')" || return 1
+  [[ ${#signature} == 6172 && "$signature" =~ ^[A-Za-z0-9+/]+=*$ ]] || return 1
+  statement="$(release_statement "$1" "$2" "$3")" || return 1
+  if [[ "$(openssl list -signature-algorithms 2>/dev/null)" == *ML-DSA-87* ]]; then
+    { printf '%s\n%s\n' "$statement" "$signature"; release_pq_key "$4"; } | sh -c 'set -eu; umask 077; d="$(mktemp -d)"; trap "rm -rf \"\$d\"" EXIT; cd "$d"
+      IFS= read -r m; printf "%s" "$m" > m; IFS= read -r s; printf "%s" "$s" | openssl base64 -d -A -out s; cat > p
+      openssl pkeyutl -verify -rawin -pubin -inkey p -in m -sigfile s' >/dev/null 2>&1
+  else
+    { printf '%s\n%s\n' "$statement" "$signature"; release_pq_key "$4"; } | release_docker run --rm -i --pull never --network none --read-only --cap-drop ALL \
+      --security-opt no-new-privileges --log-driver none --user 10001:10001 --entrypoint node "$RELEASE_VERIFY_IMAGE" -e 'const { createPublicKey, verify } = require("node:crypto");
+        const [statement, signature, ...pem] = require("node:fs").readFileSync(0, "utf8").split("\n"); const key = createPublicKey(pem.join("\n"));
+        process.exit(key.asymmetricKeyType === "ml-dsa-87" && verify(null, Buffer.from(statement), key, Buffer.from(signature, "base64")) ? 0 : 1);' >/dev/null 2>&1
+  fi
+}
+# <<< Signatur einer Version
+
+release_docker() { docker "$@"; }
+RELEASE_VERIFY_IMAGE=ticket-system-app
+# online-updates.sh, verify-and-pull.sh und create-release.sh binden die Datei ein und brauchen nur die Pruefung oben.
+[[ "${BASH_SOURCE[0]}" == "$0" ]] || return 0
+
 set -euo pipefail
 umask 022
 
@@ -41,7 +98,7 @@ CONF_FILE="${TICKET_SYSTEM_UPDATER_CONF:-/etc/ticket-system-updater.conf}"
 source "$CONF_FILE"
 : "${REPO_DIR:?REPO_DIR fehlt}" "${BRIDGE_DIR:=/var/lib/ticket-system-update}" "${UPDATE_BRANCH:=main}"
 : "${KEY_DIR:=/etc/ticket-system-updater/keys}" "${ARM_FILE:=/etc/ticket-system-updater/armed}" "${POLICY_FILE:=/etc/ticket-system-updater/policy}" "${MIN_FREE_MB:=2048}"
-REQ_DIR="$BRIDGE_DIR/requests"; STATE_DIR="$BRIDGE_DIR/state"; WORK_DIR="$BRIDGE_DIR/work"
+REQ_DIR="$BRIDGE_DIR/requests"; PQ_KEY="$KEY_DIR/release-signing-pq.pem"; STATE_DIR="$BRIDGE_DIR/state"; WORK_DIR="$BRIDGE_DIR/work"
 COMPOSE=(docker compose -f "$REPO_DIR/app/docker/docker-compose.yml" --env-file "$REPO_DIR/app/config/.env")
 HISTORY_FILE="$REPO_DIR/.git/ticket-system-update-history"
 LOCK_FILE="$BRIDGE_DIR/job.lock"
@@ -125,24 +182,46 @@ with_keyring() {
   rm -rf "$home"
   return "$rc"
 }
-has_signing_keys() { with_keyring sh -c 'gpg --batch --list-keys --with-colons 2>/dev/null | grep -q "^pub:"'; }
-# Ist ein Schluessel hinterlegt, ist eine Signatur Pflicht: auf dem Commit selbst ODER auf einem
-# Release-Tag, der genau darauf zeigt. Ohne Schluessel zaehlt nur die Einzelfreigabe durch root fuer genau
-# diesen Commit; SIGNATURE_VERIFIED bleibt dann 0.
+has_pgp_key() { with_keyring sh -c 'gpg --batch --list-keys --with-colons 2>/dev/null | grep -q "^pub:"'; }
+has_signing_keys() { [[ -s "$PQ_KEY" ]] && has_pgp_key; }
+# Sind die Schluessel hinterlegt, ist die Signatur Pflicht: ein Release-Tag, der genau auf den Commit zeigt und mit BEIDEN
+# signiert ist. Fehlt einer der Schluessel, gilt nichts als signiert. Ohne Schluessel zaehlt nur die Einzelfreigabe durch
+# root fuer genau diesen Commit; SIGNATURE_VERIFIED bleibt dann 0.
 SIGNATURE_VERIFIED=0
 verify_signature() { # commit
   local commit="$1" tag
   SIGNATURE_VERIFIED=0
-  if ! has_signing_keys; then log_line "NICHT SIGNIERT GEPRUEFT: Kein Schluessel des Herausgebers hinterlegt -- Grundlage ist allein die Einzelfreigabe durch root fuer diesen Commit."; return 0; fi
-  if with_keyring git -C "$REPO_DIR" -c safe.directory="$REPO_DIR" verify-commit "$commit" >>"$JOB_LOG" 2>&1; then log_line "Signatur OK."; SIGNATURE_VERIFIED=1; return 0; fi
+  if ! has_signing_keys; then
+    if [[ ! -e "$PQ_KEY" ]] && ! has_pgp_key; then log_line "NICHT SIGNIERT GEPRUEFT: Kein Schluessel des Herausgebers hinterlegt -- Grundlage ist allein die Einzelfreigabe durch root fuer diesen Commit."; return 0; fi
+    log_line "Vom Herausgeber ist nur einer der beiden Schluessel hinterlegt (OpenPGP und ML-DSA-87). Bitte auf dem Server \"bash install/install.sh\" ausfuehren."; return 1
+  fi
   while read -r tag; do
     [[ "$tag" =~ ^(v|release-)[0-9A-Za-z._-]+$ ]] || continue
-    if with_keyring git -C "$REPO_DIR" -c safe.directory="$REPO_DIR" verify-tag "$tag" >>"$JOB_LOG" 2>&1; then
-      log_line "Signierter Release-Tag: $tag"; SIGNATURE_VERIFIED=1; return 0
+    with_keyring git -C "$REPO_DIR" -c safe.directory="$REPO_DIR" verify-tag "$tag" >>"$JOB_LOG" 2>&1 || continue
+    if pq_verify_release "$REPO_DIR" "$tag" "$commit" "$PQ_KEY"; then
+      log_line "Signatur OK: Release-Tag $tag (OpenPGP und ML-DSA-87)."; SIGNATURE_VERIFIED=1; return 0
     fi
+    log_line "Release-Tag $tag: Die quantensichere Signatur (ML-DSA-87) fehlt oder ist ungueltig."
   done < <(git_repo tag --points-at "$commit")
-  log_line "Keine gueltige Signatur eines hinterlegten Schluessels."
+  log_line "Keine gueltige Signatur der hinterlegten Schluessel."
   return 1
+}
+
+# Was als neue Version gilt. Mit Schluesseln: die neueste signierte, die den installierten Stand fortsetzt. Spaetere
+# Commits ohne Release-Tag (z. B. ein automatisches Update der Abhaengigkeiten) halten Updates so nicht auf. Gibt es
+# keine signierte, der neueste Stand des Zweigs -- er wird angezeigt, aber nicht eingespielt.
+target_commit() {
+  local tag commit count=0
+  if has_signing_keys; then
+    while read -r tag; do
+      [[ "$tag" =~ ^(v|release-)[0-9A-Za-z._-]+$ ]] || continue
+      commit="$(git_repo rev-parse -q --verify "refs/tags/$tag^{commit}" 2>/dev/null)" || continue
+      git_repo merge-base --is-ancestor HEAD "$commit" || continue
+      count=$((count + 1)); [[ $count -le 5 ]] || break
+      if JOB_LOG=/dev/null verify_signature "$commit"; then printf '%s' "$commit"; return 0; fi
+    done < <(git_repo tag --merged "origin/$UPDATE_BRANCH" --sort=-creatordate 2>/dev/null)
+  fi
+  git_repo rev-parse "origin/$UPDATE_BRANCH" 2>/dev/null
 }
 verify_target() { verify_manifest "$1" && verify_signature "$1"; }
 backup_ready() { [[ -f "$REPO_DIR/app/config/secrets/backup-recipient.asc" ]]; }
@@ -153,16 +232,16 @@ do_status() {
   if read_arm; then armed=1; armed_until="$(date -u -d "@$ARM_EXPIRES" +%Y-%m-%dT%H:%M:%SZ)"; fi
   if ! timeout 20 git -C "$REPO_DIR" -c safe.directory="$REPO_DIR" fetch --quiet --tags origin "$UPDATE_BRANCH" 2>/dev/null; then error="${error:-github_unreachable}"; fi
   local_commit="$(git_repo rev-parse HEAD 2>/dev/null || true)"
-  remote_commit="$(git_repo rev-parse "origin/$UPDATE_BRANCH" 2>/dev/null || true)"
+  remote_commit="$(target_commit || true)"
   # Nur ein Hinweis fuer die Oberflaeche; verbindlich geprueft wird beim Einspielen.
   if [[ "$signed" == 1 && "$remote_commit" =~ ^[0-9a-f]{40}$ ]] && JOB_LOG=/dev/null verify_signature "$remote_commit"; then remote_signed=1; fi
-  behind="$(git_repo rev-list --count "HEAD..origin/$UPDATE_BRANCH" 2>/dev/null || echo 0)"
+  behind="$(git_repo rev-list --count "HEAD..${remote_commit:-HEAD}" 2>/dev/null || echo 0)"
   rollback="$(head -c 40 "$HISTORY_FILE" 2>/dev/null || true)"
   [[ "$rollback" =~ ^[0-9a-f]{40}$ ]] || rollback=""
   # Aenderungsliste fuer die Oberflaeche: Datum, Kurz-Hash und Betreff der neuen Commits.
   local tmp
   tmp="$(mktemp "$STATE_DIR/.tmp.XXXXXX")"
-  git_repo log --no-merges --max-count=30 --date=short --pretty='%ad %h %s' "HEAD..origin/$UPDATE_BRANCH" 2>/dev/null \
+  git_repo log --no-merges --max-count=30 --date=short --pretty='%ad %h %s' "HEAD..${remote_commit:-HEAD}" 2>/dev/null \
     | while IFS= read -r line; do clean "$line"; printf '\n'; done >"$tmp" || true
   chmod 0644 "$tmp"; mv -f "$tmp" "$STATE_DIR/changes.log"
   write_state status.env "nonce=$nonce" "policy=$(read_policy)" "armed=$armed" "armedCommit=$ARM_COMMIT" "armedUntil=$armed_until" "signingKeys=$signed" "remoteSigned=$remote_signed" \
@@ -170,9 +249,9 @@ do_status() {
     "recoveryKits=$(find "$REPO_DIR/app" -maxdepth 1 -type f -name 'recovery-kit-*' 2>/dev/null | wc -l | tr -d ' ')" \
     "branch=$UPDATE_BRANCH" "localCommit=$local_commit" "remoteCommit=$remote_commit" \
     "localSubject=$(git_repo log -1 --pretty=%s HEAD 2>/dev/null || true)" \
-    "remoteSubject=$(git_repo log -1 --pretty=%s "origin/$UPDATE_BRANCH" 2>/dev/null || true)" \
+    "remoteSubject=$(git_repo log -1 --pretty=%s "${remote_commit:-HEAD}" 2>/dev/null || true)" \
     "localDate=$(git_repo log -1 --pretty=%cI HEAD 2>/dev/null || true)" \
-    "remoteDate=$(git_repo log -1 --pretty=%cI "origin/$UPDATE_BRANCH" 2>/dev/null || true)" \
+    "remoteDate=$(git_repo log -1 --pretty=%cI "${remote_commit:-HEAD}" 2>/dev/null || true)" \
     "commitsBehind=$behind" "rollbackCommit=$rollback" "error=$error" "checkedAt=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 }
 
@@ -403,6 +482,8 @@ case "${1:-dispatch}" in
     JOB_LOG="$(mktemp)"; rc=0
     verify_target "$2" || rc=$?
     cat "$JOB_LOG"; rm -f "$JOB_LOG"; exit "$rc" ;;
+  # Fuer online-updates.sh und verify-and-pull.sh: Commit der neuen Version (siehe target_commit).
+  target) target_commit ;;
   job) [[ "${2:-}" =~ ^(run|repair|rollback)$ && "${3:-}" =~ ^[0-9a-f]{32}$ && "${4:-}" =~ ^([0-9a-f]{40}|-)$ ]] && run_job "$2" "$3" "$4" ;;
-  *) echo "Verwendung: $0 [dispatch|verify <commit>|job <aktion> <nonce> <commit>]" >&2; exit 2 ;;
+  *) echo "Verwendung: $0 [dispatch|verify <commit>|target|job <aktion> <nonce> <commit>]" >&2; exit 2 ;;
 esac

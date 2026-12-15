@@ -23,6 +23,9 @@ import { loadSecurityPolicy, force2faAppliesToRole, type SecurityPolicy } from '
 import { isAccountExpired } from '../../domain/accountValidity.js';
 import { beginAdvancedMfa, registerPasskeyRoutes } from './passkeys.js';
 import { isSourceLocked, recordSourceFailure, clearSourceFailures, accountBackoffSecondsRemaining } from '../../domain/loginThrottle.js';
+import { hashPassword } from '../../domain/passwordHash.js';
+import { legalLinksFromConfig } from '../../domain/legalLinks.js';
+import { notifyNewDevice } from '../../domain/signInNotice.js';
 import { secondFactorWait, noteSecondFactorFailure, clearSecondFactorFailures } from '../../domain/secondFactorThrottle.js';
 
 const PROD_SESSION_COOKIE = '__Host-ticket_session';
@@ -130,10 +133,16 @@ function deviceCookieName(req: FastifyRequest): string {
 // angemeldet war. Signiert (faelschungssicher) und httpOnly; ein Angreifer ohne gueltige Session
 // kann sich damit nicht selbst von der Sperre ausnehmen.
 function isKnownDevice(req: FastifyRequest, userId: string): boolean {
+  return deviceAccounts(req).includes(userId);
+}
+
+// Konten, die sich in diesem Browser schon angemeldet haben ("id~id.zufall"); mehrere, damit an gemeinsam genutzten
+// Rechnern nicht jeder Wechsel als neues Geraet gilt.
+const DEVICE_MAX_ACCOUNTS = 5;
+function deviceAccounts(req: FastifyRequest): string[] {
   const raw = req.cookies[deviceCookieName(req)] ?? req.cookies[PROD_DEVICE_COOKIE] ?? req.cookies[DEV_DEVICE_COOKIE];
-  if (!raw) return false;
-  const unsigned = req.unsignCookie(raw);
-  return !!unsigned.valid && typeof unsigned.value === 'string' && unsigned.value.startsWith(`${userId}.`);
+  const unsigned = raw ? req.unsignCookie(raw) : null;
+  return unsigned?.valid && typeof unsigned.value === 'string' ? unsigned.value.split('.')[0]!.split('~') : [];
 }
 
 function timestampMillis(value: Date | string | null | undefined): number {
@@ -243,7 +252,7 @@ async function currentUser(req: FastifyRequest, app: FastifyInstance, deps: Auth
 let dummyPasswordHashPromise: Promise<string> | null = null;
 function getDummyPasswordHash(): Promise<string> {
   if (!dummyPasswordHashPromise) {
-    dummyPasswordHashPromise = argon2.hash(randomUUID(), { type: argon2.argon2id });
+    dummyPasswordHashPromise = hashPassword(randomUUID());
   }
   return dummyPasswordHashPromise;
 }
@@ -269,7 +278,7 @@ async function resetFailedLogins(app: Pick<FastifyInstance, 'db'>, userId: strin
   await app.db.updateTable('users').set({ failed_login_count: 0, failed_login_last_at: null }).where('id', '=', userId).execute();
 }
 
-async function issueSession(app: Pick<FastifyInstance, 'db'>, req: FastifyRequest, reply: FastifyReply, user: { id: string; username: string; role: string }, policy: SecurityPolicy): Promise<void> {
+async function issueSession(app: Pick<FastifyInstance, 'db'>, deps: AuthRouteDeps, req: FastifyRequest, reply: FastifyReply, user: { id: string; username: string; role: string }, policy: SecurityPolicy): Promise<void> {
   const role = user.role === 'superadmin' ? 'superadmin' : user.role === 'admin' ? 'admin' : 'user';
   const sid = randomUUID();
   const expiresAt = new Date(Date.now() + policy.sessionTimeoutMinutes * 60 * 1000);
@@ -303,7 +312,9 @@ async function issueSession(app: Pick<FastifyInstance, 'db'>, req: FastifyReques
   // markiert diesen Browser fuer diese Person als "bereits erfolgreich angemeldet" (siehe
   // isKnownDevice), damit der kontoweite Backoff sie nach einem verteilten Angriff auf den
   // Benutzernamen nicht mit aussperrt.
-  reply.setCookie(deviceCookieName(req), `${user.id}.${randomBytes(16).toString('hex')}`, {
+  const newDevice = !isKnownDevice(req, user.id);
+  const accounts = [user.id, ...deviceAccounts(req).filter(id => id !== user.id)].slice(0, DEVICE_MAX_ACCOUNTS);
+  reply.setCookie(deviceCookieName(req), `${accounts.join('~')}.${randomBytes(16).toString('hex')}`, {
     path: '/',
     httpOnly: true,
     sameSite: 'lax',
@@ -313,8 +324,13 @@ async function issueSession(app: Pick<FastifyInstance, 'db'>, req: FastifyReques
   });
   await app.db.insertInto('global_audit_log').values({
     id: randomUUID(), actor_user_id: user.id, actor_username: user.username.slice(0, 64),
-    action: 'login.success', target_type: 'auth', target_id: null, detail_json: JSON.stringify({ ip: req.ip })
+    action: 'login.success', target_type: 'auth', target_id: null, detail_json: JSON.stringify({ ip: req.ip, ...(newDevice ? { newDevice: true } : {}) })
   }).execute();
+  // Ein Fehler beim Mailversand darf niemanden von der Anmeldung abhalten.
+  if (newDevice) {
+    await notifyNewDevice({ db: app.db, env: deps.env, keyProvider: deps.keyProvider }, user.id, { userAgent: req.headers['user-agent'], ip: req.ip })
+      .catch(err => req.log.warn({ err, userId: user.id }, 'Hinweis auf neue Anmeldung konnte nicht eingereiht werden'));
+  }
 }
 
 // Unzureichendes Security Logging (Anforderungsliste: Mittel) -- fehlgeschlagene Logins landen
@@ -347,7 +363,7 @@ function loginFailure(reply: FastifyReply) {
 export function registerAuthRoutes(app: FastifyInstance, deps: AuthRouteDeps): void {
   registerPasskeyRoutes(app, deps, async (req, reply, user, db) => {
     await resetFailedLogins({ db }, user.id);
-    await issueSession({ db }, req, reply, user, await loadSecurityPolicy(db));
+    await issueSession({ db }, deps, req, reply, user, await loadSecurityPolicy(db));
     return { success: true, user: await decryptUser(app, deps, user) };
   });
   app.get('/auth/auth.css', async (_req, reply) => reply.type('text/css; charset=utf-8').send(AUTH_CSS));
@@ -471,7 +487,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRouteDeps): v
     }
 
     await resetFailedLogins(app, user.id);
-    await issueSession(app, req, reply, user, policy);
+    await issueSession(app, deps, req, reply, user, policy);
     return reply.send({ success: true, user: await decryptUser(app, deps, user), mfaSetupRequired: false });
     } catch (err) {
       app.log.error({ err }, 'Login fehlgeschlagen');
@@ -530,7 +546,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRouteDeps): v
 
       const advancedMfa = await beginAdvancedMfa(app, user, true);
       if (advancedMfa) return reply.send(advancedMfa);
-      await issueSession(app, req, reply, user, policy);
+      await issueSession(app, deps, req, reply, user, policy);
       return reply.send({ success: true, user: await decryptUser(app, deps, user) });
     }
   );
@@ -578,7 +594,8 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRouteDeps): v
     return reply.send({
       companyName: settings.company_name,
       portalName: settings.portal_name,
-      defaultTheme: defaultThemeFromConfig(config)
+      defaultTheme: defaultThemeFromConfig(config),
+      ...legalLinksFromConfig(config)
     });
   });
 

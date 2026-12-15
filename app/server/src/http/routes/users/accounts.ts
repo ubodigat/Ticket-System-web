@@ -11,7 +11,6 @@ import type { FastifyInstance } from 'fastify';
 import { decryptUserProfile, encryptUserProfile, userProfileSchema } from '../../../domain/userProfile.js';
 import { z } from 'zod';
 import { randomUUID } from 'node:crypto';
-import * as argon2 from 'argon2';
 import { requireSession, requireAdmin } from '../session.js';
 import { ensureDek } from '../../../crypto/dekService.js';
 import { fieldCipher, computeBlindIndex, blindIndexCandidates } from '../../../crypto/fieldCrypto.js';
@@ -19,7 +18,8 @@ import { queueMailIfConfigured } from '../../../mail/queue.js';
 import { routeError } from '../routeError.js';
 import { mysqlTimestamp } from '../../../db/date.js';
 import { isAccountExpired, isValidAccountDate } from '../../../domain/accountValidity.js';
-import { loadPasswordPolicy, passwordFailures } from '../../../domain/passwordPolicy.js';
+import { hashPassword } from '../../../domain/passwordHash.js';
+import { newPasswordFailures } from '../../../domain/passwordBlocklist.js';
 import { SELF_SERVICE_PROFILE_KEYS, userPermissionsSchema } from '../../../domain/adminPermissions.js';
 import { type UsersRouteDeps, loadContactDeks, encryptContactField, parseJsonObject, type UserHelpers } from './shared.js';
 
@@ -135,14 +135,14 @@ export function registerUserAccountRoutes(app: FastifyInstance, deps: UsersRoute
       const parsed = createUserSchema.safeParse(req.body);
       if (!parsed.success) return reply.code(400).send({ error: 'invalid_body', details: parsed.error.flatten() });
       if (grantsPrivileges(session, parsed.data.role, parsed.data.permissions)) return reply.code(403).send({ error: 'privileged_account_superadmin_only' });
-      const failures = passwordFailures(parsed.data.password, await loadPasswordPolicy(app.db));
+      const failures = await newPasswordFailures(app.db, parsed.data.password, [parsed.data.username, parsed.data.name, parsed.data.email]);
       if (failures.length) return reply.code(400).send({ error: 'password_policy_failed', requirements: failures });
 
       // Doppelten Benutzernamen verhindern
       const existing = await app.db.selectFrom('users').select('id').where('username', '=', parsed.data.username).executeTakeFirst();
       if (existing) return reply.code(409).send({ error: 'username_taken' });
 
-      const password_hash = await argon2.hash(parsed.data.password, { type: argon2.argon2id });
+      const password_hash = await hashPassword(parsed.data.password);
       const newId = randomUUID();
 
       // Name/E-Mail serverseitig AES-256-GCM-verschlüsselt, kanonisches AAD wie im Setup-Wizard

@@ -12,6 +12,11 @@ git config --global init.defaultBranch main; git config --global commit.gpgsign 
 mkdir -p "$fixture/sys" "$fixture/gpg" "$fixture/src/app/scripts/updater" "$fixture/src/app/docker" "$fixture/src/install"
 chmod 0700 "$fixture/gpg"
 
+# Ohne OpenSSL 3.5 prueft der Updater die quantensichere Signatur mit Node.js aus dem Image; hier ohne Docker direkt.
+mkdir "$fixture/bin"
+printf '#!/usr/bin/env bash\nexec node -e "${*: -1}"\n' > "$fixture/bin/docker"; chmod +x "$fixture/bin/docker"
+export PATH="$fixture/bin:$PATH"
+
 # Quell-Repository wie auf GitHub: Skripte, Manifest (SHA-256 aller Dateien in app/ und install/).
 src="$fixture/src"
 cp "$root/app/scripts/online-updates.sh" "$root/app/scripts/verify-and-pull.sh" "$src/app/scripts/"
@@ -80,6 +85,24 @@ grep -qx 'signing=0' "$sys/var/lib/ticket-system-update/state/agent.env"
 key() { GNUPGHOME="$fixture/gpg" gpg --batch --quiet --passphrase '' --quick-gen-key "$1" ed25519 sign 1y; GNUPGHOME="$fixture/gpg" gpg --batch --with-colons --fingerprint "$1" | awk -F: '/^fpr:/ {print $10; exit}'; }
 fpr="$(key 'Release <release@example.invalid>')"
 other="$(key 'Other <other@example.invalid>')"
+# Quantensicherer Schluessel (ML-DSA-87) und Schluesseldatei wie von create-release.sh; Fingerabdruck beider Schluessel.
+pq_key() { node -e 'const k = require("node:crypto").generateKeyPairSync("ml-dsa-87"), f = require("node:fs"); f.writeFileSync(process.argv[1] + ".pem", k.privateKey.export({ format: "pem", type: "pkcs8" })); f.writeFileSync(process.argv[1] + ".pub", k.publicKey.export({ format: "pem", type: "spki" }));' "$fixture/$1"; }
+pq_key pq; pq_key pq-other
+key_file() { GNUPGHOME="$fixture/gpg" gpg --batch --armor --export "$1"; cat "$fixture/$2.pub"; } # openpgp-schluessel pq-schluessel
+source "$root/app/scripts/updater/ticket-system-updater.sh"
+key_file "$fpr" pq > "$fixture/release.asc"; both="$(release_key_fingerprint "$fixture/release.asc")"
+key_file "$other" pq-other > "$fixture/other.asc"
+[[ "$both" =~ ^$fpr:[0-9a-f]{64}$ ]]
+# Release-Tag auf den neuesten Stand, signiert mit beiden Schluesseln (ohne pq-schluessel nur mit OpenPGP), veroeffentlicht.
+release_tag() { # tag openpgp-schluessel [pq-schluessel]
+  local message="Release $1" signature
+  if [[ -n "${3:-}" ]]; then
+    signature="$(node -e 'const c = require("node:crypto"); process.stdout.write(c.sign(null, Buffer.from(process.argv[1]), c.createPrivateKey(require("node:fs").readFileSync(0))).toString("base64"))' "$(release_statement "$src" "$1" "$(git -C "$src" rev-parse HEAD)")" < "$fixture/$3.pem")"
+    message+=$'\n\n-----BEGIN TICKET-SYSTEM ML-DSA-87 SIGNATURE-----\n'"$signature"$'\n-----END TICKET-SYSTEM ML-DSA-87 SIGNATURE-----'
+  fi
+  GNUPGHOME="$fixture/gpg" git -C "$src" tag -s -u "$2" -F - "$1" <<<"$message"
+  git -C "$src" push -q origin "refs/tags/$1"
+}
 keys="$sys/etc/ticket-system-updater/keys"
 
 # Host-Updater: Freigabe gilt fuer genau den freigegebenen Commit und genau einen Lauf.
@@ -141,6 +164,11 @@ dispatch "run $nonce $v2"; grep -qx 'result=update_not_armed' "$bridge/state/acc
 printf 'setup\n' > "$policy"
 mkdir -p "$keys"; chmod 0700 "$keys"
 GNUPGHOME="$fixture/gpg" gpg --batch --export "$fpr" | GNUPGHOME="$keys" gpg --batch --quiet --import
+# Nur der klassische Schluessel reicht nicht (Security-Audit R-38).
+dispatch "allow $nonce -"
+grep -qx 'result=signing_key_missing' "$bridge/state/accepted.env"; grep -qx setup "$policy"
+dispatch "status $nonce -"; grep -qx 'signingKeys=0' "$bridge/state/status.env"
+cp "$fixture/pq.pub" "$keys/release-signing-pq.pem"
 dispatch "allow $nonce -"
 grep -qx 'result=always' "$bridge/state/accepted.env"; grep -qx always "$policy"
 [[ "$(stat -c %a "$policy")" == 600 ]]
@@ -190,28 +218,54 @@ expect_fail enable "--commit=$extra"
 grep -q 'Dateiliste' "$fixture/out"
 grep -qx "commit=$v2" "$arm"
 
-# GPG-Schluessel: falscher Fingerabdruck und Datei mit zwei Schluesseln werden abgelehnt;
-# mit hinterlegtem Schluessel muss die Version signiert sein.
-GNUPGHOME="$fixture/gpg" gpg --batch --armor --export "$fpr" > "$fixture/release.asc"
-GNUPGHOME="$fixture/gpg" gpg --batch --armor --export "$fpr" "$other" > "$fixture/two-keys.asc"
-expect_fail enable "--key=$fixture/release.asc" "--fingerprint=$other"
+# Signaturschluessel: falscher Fingerabdruck und Dateien mit fehlendem oder zusaetzlichem Schluessel werden abgelehnt;
+# mit hinterlegten Schluesseln muss die Version signiert sein.
+{ GNUPGHOME="$fixture/gpg" gpg --batch --armor --export "$fpr" "$other"; cat "$fixture/pq.pub"; } > "$fixture/two-keys.asc"
+cat "$fixture/release.asc" "$fixture/pq-other.pub" > "$fixture/two-pq-keys.asc"
+GNUPGHOME="$fixture/gpg" gpg --batch --armor --export "$fpr" > "$fixture/classic.asc"
+expect_fail enable "--key=$fixture/release.asc" "--fingerprint=$other:${both#*:}"
 grep -q 'passt NICHT' "$fixture/out"
-expect_fail enable "--key=$fixture/two-keys.asc" "--fingerprint=$fpr"
-grep -q 'genau einen' "$fixture/out"
-expect_fail enable "--fingerprint=$fpr"
+expect_fail enable "--key=$fixture/release.asc" "--fingerprint=$fpr:$(sha256sum < /dev/null | cut -c1-64)"
+grep -q 'passt NICHT' "$fixture/out"
+for file in two-keys two-pq-keys classic; do
+  expect_fail enable "--key=$fixture/$file.asc" "--fingerprint=$both"
+  grep -q 'genau einen' "$fixture/out"
+done
+expect_fail enable "--fingerprint=$both"
 grep -q 'nur zusammen mit --key' "$fixture/out"
 git -C "$src" rm -q app/extra.txt
 printf 'Version 4\n' > "$src/app/app.txt"
 unsigned="$(commit 'Version 4 unsigniert')"
-expect_fail enable "--key=$fixture/release.asc" "--fingerprint=${fpr,,}" "--commit=$unsigned"
+expect_fail enable "--key=$fixture/release.asc" "--fingerprint=${both,,}" "--commit=$unsigned"
 grep -q 'Keine gueltige Signatur' "$fixture/out"
 printf 'Version 5\n' > "$src/app/app.txt"
+# Ein signierter Commit, ein Tag nur mit OpenPGP und ein Tag mit fremder quantensicherer Signatur genuegen nicht.
 signed="$(GNUPGHOME="$fixture/gpg" commit 'Version 5 signiert' -S"$fpr")"
+expect_fail enable "--commit=$signed"; grep -q 'Keine gueltige Signatur' "$fixture/out"
+release_tag v2026.12.50 "$fpr"
+expect_fail enable "--commit=$signed"; grep -q 'ML-DSA-87) fehlt oder ist ungueltig' "$fixture/out"
+release_tag v2026.12.51 "$fpr" pq-other
+expect_fail enable "--commit=$signed"; grep -q 'ML-DSA-87) fehlt oder ist ungueltig' "$fixture/out"
+release_tag v2026.12.52 "$other" pq
+expect_fail enable "--commit=$signed"; grep -q 'Keine gueltige Signatur' "$fixture/out"
+release_tag v2026.12.53 "$fpr" pq
 run enable "--commit=$signed" > "$fixture/out"
-grep -q 'Signatur OK' "$fixture/out"
+grep -q 'Signatur OK: Release-Tag v2026.12.53' "$fixture/out"
 grep -qx "commit=$signed" "$arm"
 dispatch "status $nonce -"; grep -qx 'remoteSigned=1' "$bridge/state/status.env"
-run status > "$fixture/out"; grep -q "Signaturpruefung: $fpr" "$fixture/out"
+run status > "$fixture/out"; grep -q "Signaturpruefung: $both" "$fixture/out"
+# Spaetere Commits ohne Release-Tag halten Updates nicht auf: neue Version bleibt die neueste signierte.
+printf 'Abhaengigkeit\n' > "$src/app/dependency.txt"
+later="$(commit 'Abhaengigkeit aktualisiert')"
+dispatch "status $nonce -"; grep -qx "remoteCommit=$signed" "$bridge/state/status.env"; grep -qx 'remoteSigned=1' "$bridge/state/status.env"
+! grep -q 'Abhaengigkeit' "$bridge/state/changes.log"
+run enable "--commit=$signed" > /dev/null; grep -qx "commit=$signed" "$arm"
+expect_fail enable "--commit=$later"
+# Fehlt der quantensichere Schluessel auf dem Server, gilt nichts mehr als signiert.
+mv "$keys/release-signing-pq.pem" "$fixture/pinned-pq.pem"
+if updater verify "$signed" > "$fixture/out"; then echo 'Version ohne quantensicheren Schluessel angenommen' >&2; exit 1; fi
+grep -q 'nur einer der beiden Schluessel' "$fixture/out"
+mv "$fixture/pinned-pq.pem" "$keys/release-signing-pq.pem"
 
 # Manuelles Update (verify-and-pull.sh): gleiche Pruefung, Uebernahme nur nach Bestaetigung des Commits.
 pull() { TICKET_SYSTEM_UPDATE_KEYS="$sys/etc/ticket-system-updater/keys" bash "$repo/app/scripts/verify-and-pull.sh" "$@" </dev/null >"$fixture/out" 2>&1; }
@@ -223,27 +277,30 @@ pull "--commit=$signed"
 grep -q 'Signatur OK' "$fixture/out"
 [[ "$(git -C "$repo" rev-parse HEAD)" == "$signed" ]]
 printf 'Version 6\n' > "$src/app/app.txt"
-git -C "$src" commit -qam 'Version 6 ohne Manifest'; git -C "$src" push -q origin HEAD:main
+git -C "$src" commit -qam 'Version 6 ohne Manifest'; git -C "$src" push -q origin HEAD:main; release_tag v2026.12.60 "$fpr" pq
 if pull "--commit=$(git -C "$src" rev-parse HEAD)"; then echo 'verify-and-pull hat manipulierte Version uebernommen' >&2; exit 1; fi
 grep -q 'Pruefsumme passt nicht' "$fixture/out"
 [[ "$(git -C "$repo" rev-parse HEAD)" == "$signed" ]]
 
 # Liegt der Schluessel der installierten Version bei, wird er festgehalten -- auch beim manuellen Update ohne
 # Online-Updates. Ein im neuen Stand ausgetauschter Schluessel zaehlt nicht.
-GNUPGHOME="$fixture/gpg" gpg --batch --armor --export "$fpr" > "$src/install/release-signing-key.asc"
+cp "$fixture/release.asc" "$src/install/release-signing-key.asc"
 printf 'Version 7\n' > "$src/app/app.txt"
-pinned="$(GNUPGHOME="$fixture/gpg" commit 'Version 7 mit Schluessel' -S"$fpr")"
+pinned="$(commit 'Version 7 mit Schluessel')"; release_tag v2026.12.70 "$fpr" pq
 pull "--commit=$pinned"
-GNUPGHOME="$fixture/gpg" gpg --batch --armor --export "$other" > "$src/install/release-signing-key.asc"
+cp "$fixture/other.asc" "$src/install/release-signing-key.asc"
 printf 'Version 8\n' > "$src/app/app.txt"
-hijacked="$(GNUPGHOME="$fixture/gpg" commit 'Version 8 mit fremdem Schluessel' -S"$other")"
+hijacked="$(commit 'Version 8 mit fremdem Schluessel')"; release_tag v2026.12.80 "$other" pq-other
 rm -rf "$keys"
 if pull "--commit=$hijacked"; then echo 'verify-and-pull hat eine Version mit fremdem Schluessel uebernommen' >&2; exit 1; fi
-grep -q 'Keine gueltige Signatur' "$fixture/out"
+grep -q 'ohne gueltige Signatur' "$fixture/out"; grep -q 'passt NICHT' "$fixture/out"
+[[ "$(git -C "$repo" rev-parse HEAD)" == "$pinned" ]]
 expect_fail enable "--commit=$hijacked"
+grep -q 'ohne gueltige Signatur' "$fixture/out"; grep -q 'passt NICHT' "$fixture/out"
+if updater verify "$hijacked" > "$fixture/out"; then echo 'Version mit fremdem Schluessel angenommen' >&2; exit 1; fi
 grep -q 'Keine gueltige Signatur' "$fixture/out"
 run enable --always > "$fixture/out"; grep -q 'EINGESCHALTET' "$fixture/out"
-run status > "$fixture/out"; grep -q "Signaturpruefung: $fpr" "$fixture/out"
+run status > "$fixture/out"; grep -q "Signaturpruefung: $both" "$fixture/out"
 
 # Ausschalten entfernt Erlaubnis, Freigabe, Dienst, Konfiguration und Schluessel.
 run disable > "$fixture/out"

@@ -27,9 +27,30 @@ git_repo() { git -C "$REPO_DIR" -c safe.directory="$REPO_DIR" "$@"; }
 
 echo "==> Neuen Stand holen (noch keine Aenderung)"
 git_repo fetch --quiet --tags origin "$BRANCH"
-NEW_HEAD="$(git_repo rev-parse "origin/$BRANCH")"
 CURRENT_HEAD="$(git_repo rev-parse HEAD)"
+work="$(mktemp -d)"; chmod 0700 "$work"
+trap 'rm -rf "$work"' EXIT
+conf="$work/updater.conf"
+UPDATER="$REPO_DIR/app/scripts/updater/ticket-system-updater.sh"
+# release_key_fingerprint und release_pq_key
+# shellcheck source=updater/ticket-system-updater.sh
+source "$UPDATER"
+if ! GNUPGHOME="$KEY_DIR" gpg --batch --list-keys --with-colons 2>/dev/null | grep -q '^pub:'; then
+  KEY_DIR="$work/keys"; mkdir "$KEY_DIR"; chmod 0700 "$KEY_DIR"
+  if git_repo cat-file -e "$CURRENT_HEAD:install/release-signing-key.asc" 2>/dev/null; then
+    git_repo show "$CURRENT_HEAD:install/release-signing-key.asc" > "$work/release.asc"
+    [[ -n "$(release_key_fingerprint "$work/release.asc")" ]] || { echo "Die Signaturschluessel der installierten Version sind unvollstaendig oder unlesbar." >&2; exit 1; }
+    GNUPGHOME="$KEY_DIR" gpg --batch --quiet --import "$work/release.asc" >/dev/null 2>&1 || true
+    release_pq_key "$work/release.asc" > "$KEY_DIR/release-signing-pq.pem"
+  else
+    echo "WARNUNG: Keine Signaturschluessel vorhanden. Geprueft wird nur, dass die Dateien unbeschaedigt sind, nicht von wem sie stammen." >&2
+  fi
+fi
+printf 'REPO_DIR=%q\nBRIDGE_DIR=%q\nKEY_DIR=%q\nARM_FILE=%q\n' "$REPO_DIR" /nonexistent "$KEY_DIR" /nonexistent > "$conf"
+NEW_HEAD="$(TICKET_SYSTEM_UPDATER_CONF="$conf" bash "$UPDATER" target)"
+[[ "$(git_repo rev-parse "origin/$BRANCH")" == "$NEW_HEAD" ]] || echo "Hinweis: Auf GitHub gibt es neuere Commits ohne gueltige Signatur des Herausgebers. Sie werden uebergangen."
 if [[ "$NEW_HEAD" == "$CURRENT_HEAD" ]]; then
+  [[ -z "$confirm" || "$confirm" == "$NEW_HEAD" ]] || { echo "--commit passt NICHT zur neuen Version. Nichts uebernommen." >&2; exit 1; }
   echo "Bereits auf dem neuesten Stand."
   exit 0
 fi
@@ -40,20 +61,7 @@ printf '\nInstalliert:   %s\nNeue Version:  %s\nCommit:        %s\n\nAenderungen
   "$(git_repo log -1 --date=short --pretty='%h  %ad  %s' "$NEW_HEAD")" "$NEW_HEAD"
 git_repo log --no-merges --max-count=30 --date=short --pretty='  %ad %h %s' "$CURRENT_HEAD..$NEW_HEAD"
 printf '\n==> Pruefsummen und Signatur\n'
-work="$(mktemp -d)"; chmod 0700 "$work"
-trap 'rm -rf "$work"' EXIT
-conf="$work/updater.conf"
-if ! GNUPGHOME="$KEY_DIR" gpg --batch --list-keys --with-colons 2>/dev/null | grep -q '^pub:'; then
-  KEY_DIR="$work/keys"; mkdir -m 0700 "$KEY_DIR"
-  if git_repo cat-file -e "$CURRENT_HEAD:install/release-signing-key.asc" 2>/dev/null; then
-    git_repo show "$CURRENT_HEAD:install/release-signing-key.asc" | GNUPGHOME="$KEY_DIR" gpg --batch --quiet --import \
-      || { echo "Der Signaturschluessel der installierten Version ist unlesbar." >&2; exit 1; }
-  else
-    echo "WARNUNG: Kein Signaturschluessel vorhanden. Geprueft wird nur, dass die Dateien unbeschaedigt sind, nicht von wem sie stammen." >&2
-  fi
-fi
-printf 'REPO_DIR=%q\nBRIDGE_DIR=%q\nKEY_DIR=%q\nARM_FILE=%q\n' "$REPO_DIR" /nonexistent "$KEY_DIR" /nonexistent > "$conf"
-TICKET_SYSTEM_UPDATER_CONF="$conf" bash "$REPO_DIR/app/scripts/updater/ticket-system-updater.sh" verify "$NEW_HEAD" \
+TICKET_SYSTEM_UPDATER_CONF="$conf" bash "$UPDATER" verify "$NEW_HEAD" \
   || { echo "Pruefung fehlgeschlagen -- nichts uebernommen." >&2; exit 1; }
 
 if [[ -n "$confirm" ]]; then

@@ -13,11 +13,15 @@
 #                              Sicherungsschluesseln verschluesselt: klassisch (OpenPGP) UND quantensicher
 #                              (ML-KEM-1024, post-quantum.sh). Die privaten Schluessel liegen NICHT
 #                              auf dem Server -- ein Angreifer mit Serverzugriff kann alte Sicherungen
-#                              nicht lesen. Laeuft automatisch vor jedem Update und taeglich (Timer).
+#                              nicht lesen. Danach quantensicher signiert (ML-DSA-87): Eine ausgetauschte
+#                              Datei faellt beim Wiederherstellen auf. Laeuft automatisch vor jedem Update
+#                              und taeglich (Timer).
 #   backup.sh --init-keys      Einmalig: erzeugt das Sicherungs-Schluesselpaar und das
 #                              Wiederherstellungs-Kit. Nur die oeffentlichen Schluessel bleiben hier.
 #   backup.sh --renew-keys     Neue Schluessel und neues Kit, zum Beispiel wenn der quantensichere noch fehlt.
 #                              Das bisherige Kit bleibt fuer die bisherigen Sicherungen noetig.
+#   backup.sh --signing-key    Nur den Signaturschluessel ergaenzen, wenn du eigene Sicherungsschluessel benutzt
+#                              (install.sh --backup-public-key).
 #   backup.sh --recovery-kit   Wiederherstellungs-Kit neu erzeugen (nach einer KEK-Rotation): KEK,
 #                              .env-Geheimnisse und TLS-Material, symmetrisch mit einer Passphrase.
 #
@@ -42,6 +46,10 @@ SECRETS_DIR="$APP_DIR/config/secrets"
 TLS_DIR="$APP_DIR/config/tls/mariadb"
 RECIPIENT_KEY="$SECRETS_DIR/backup-recipient.asc"
 RECIPIENT_PQ_KEY="$SECRETS_DIR/backup-recipient-pq.pem"
+SIGNING_KEY="$SECRETS_DIR/backup-signing-pq.key"
+SIGNING_PUBLIC_KEY="$SECRETS_DIR/backup-signing-pq.pem"
+# Pruefsummen aller Sicherungen, nur fuer root: zweiter, vom Ablageort unabhaengiger Vergleich.
+CHECKSUM_LOG="$APP_DIR/config/backup-checksums.log"
 BACKUP_DIR="${BACKUP_DIR:-$APP_DIR/backups}"
 STATE_DIR="${UPDATE_BRIDGE_HOST_DIR:-/var/lib/ticket-system-update}/state"
 
@@ -97,6 +105,8 @@ write_recovery_kit() {
   [[ -d "$SECRETS_DIR/mariadb-encryption" ]] && cp -r "$SECRETS_DIR/mariadb-encryption" "$WORK_DIR/kit/mariadb-encryption"
   [[ -f "$RECIPIENT_KEY" ]] && cp "$RECIPIENT_KEY" "$WORK_DIR/kit/backup-recipient.asc"
   [[ -f "$RECIPIENT_PQ_KEY" ]] && cp "$RECIPIENT_PQ_KEY" "$WORK_DIR/kit/backup-recipient-pq.pem"
+  [[ -f "$SIGNING_PUBLIC_KEY" ]] && cp "$SIGNING_PUBLIC_KEY" "$WORK_DIR/kit/backup-signing-pq.pem"
+  [[ -f "$SIGNING_KEY" ]] && cp "$SIGNING_KEY" "$WORK_DIR/kit/backup-signing-pq.key"
   [[ -n "$new_keys" ]] && cp "$new_keys"/* "$WORK_DIR/kit/"
   tar -C "$WORK_DIR/kit" -czf - . | gpg --batch --yes --pinentry-mode loopback --passphrase-fd 3 \
     --symmetric --cipher-algo AES256 --s2k-mode 3 --s2k-count 65011712 --output "$kit" 3<<<"$passphrase"
@@ -105,12 +115,20 @@ write_recovery_kit() {
   echo "$kit"
 }
 
+install_signing_key() { # verzeichnis
+  install -m 0600 "$1/backup-signing-pq.key" "$SIGNING_KEY.new"
+  install -m 0644 "$1/backup-signing-pq.pem" "$SIGNING_PUBLIC_KEY.new"
+  mv -f "$SIGNING_KEY.new" "$SIGNING_KEY"; mv -f "$SIGNING_PUBLIC_KEY.new" "$SIGNING_PUBLIC_KEY"
+}
+
 init_keys() {
   local passphrase new="$WORK_DIR/keys"
   passphrase="$(read_passphrase)"
   mkdir -m 0700 "$new"
   pq_generate "$new/backup-private-pq.pem" "$new/backup-recipient-pq.pem" \
     || die "Der quantensichere Schlüssel konnte nicht erzeugt werden (nötig: OpenSSL 3.5 oder das gebaute Image des Ticketsystems)."
+  pq_generate_signing "$new/backup-signing-pq.key" "$new/backup-signing-pq.pem" \
+    || die "Der Signaturschlüssel konnte nicht erzeugt werden (nötig: OpenSSL 3.5 oder das gebaute Image des Ticketsystems)."
   gpg --batch --pinentry-mode loopback --passphrase '' --quick-generate-key \
     "Ticket-System Datensicherung <backup@ticket-system.invalid>" rsa4096 encr never >/dev/null 2>&1 \
     || die "Der klassische Sicherungsschlüssel (RSA-4096) konnte nicht erzeugt werden."
@@ -122,6 +140,7 @@ init_keys() {
   mkdir -p "$SECRETS_DIR"
   install -m 0644 "$new/backup-recipient-pq.pem" "$RECIPIENT_PQ_KEY.new"
   install -m 0644 "$new/backup-recipient.asc" "$RECIPIENT_KEY.new"
+  install_signing_key "$new"
   mv -f "$RECIPIENT_PQ_KEY.new" "$RECIPIENT_PQ_KEY"; mv -f "$RECIPIENT_KEY.new" "$RECIPIENT_KEY"
   rm -rf "$new"
   echo "==> Wiederherstellungs-Kit: $kit"
@@ -129,9 +148,17 @@ init_keys() {
   echo "    getrennt von der Passphrase aufbewahren und danach hier löschen."
 }
 
+log_checksum() { # datei
+  local digest
+  digest="$(sha256sum < "$1")"
+  { tail -n 999 "$CHECKSUM_LOG" 2>/dev/null || true; printf '%s  %s  %s\n' "${digest%% *}" "$(basename "$1")" "$(date -u +%Y-%m-%dT%H:%M:%SZ)"; } > "$CHECKSUM_LOG.new"
+  chmod 600 "$CHECKSUM_LOG.new"
+  mv -f "$CHECKSUM_LOG.new" "$CHECKSUM_LOG"
+}
+
 data_backup() {
   [[ -f "$RECIPIENT_KEY" ]] || die "Kein Sicherungsschlüssel vorhanden -- einmalig 'bash app/scripts/backup.sh --init-keys' ausführen."
-  local stamp archive tmp db_name db_user db_password post_quantum=0
+  local stamp archive tmp db_name db_user db_password post_quantum=0 signed=0
   stamp="$(date +%Y%m%d-%H%M%S)"
   archive="$BACKUP_DIR/ticket-system-data-$stamp.sql.gz.gpg"
   tmp="$archive.partial"
@@ -166,8 +193,15 @@ data_backup() {
     --encrypt --recipient "$fingerprint" --output "$tmp"
   unset PQ_SECRET
   chmod 600 "$tmp"
+  if [[ -f "$SIGNING_KEY" ]]; then
+    pq_sign_backup "$SIGNING_KEY" "$tmp" "$stamp" || die "Die Sicherung konnte nicht signiert werden -- keine Sicherung angelegt."
+    signed=1
+  else
+    echo "WARNUNG: Es fehlt der Signaturschlüssel; ein Austausch dieser Sicherung fiele nicht auf. Einmalig 'bash app/scripts/backup.sh --renew-keys' ausführen." >&2
+  fi
   mv -f "$tmp" "$archive"
   PARTIAL=""
+  log_checksum "$archive"
   echo "==> Gesichert: $archive"
 
   # Alte lokale Datensicherungen entfernen (die neuesten KEEP_LOCAL bleiben).
@@ -195,7 +229,7 @@ data_backup() {
     else error="offsite_failed"; fi
   fi
   write_state "lastBackupAt=$(date -u +%Y-%m-%dT%H:%M:%SZ)" "lastBackupFile=$(basename "$archive")" \
-    "offsite=$offsite" "lastOffsiteAt=$offsite_at" "error=$error" "postQuantum=$post_quantum"
+    "offsite=$offsite" "lastOffsiteAt=$offsite_at" "error=$error" "postQuantum=$post_quantum" "signed=$signed"
   if [[ "$offsite" == none ]]; then
     echo "HINWEIS: Keine externe Kopie eingerichtet (Systemeinstellungen > Datensicherung oder app/scripts/backup-target.sh)."
     echo "         Eine Sicherung nur auf diesem Server schützt nicht vor Ausfall oder Kompromittierung."
@@ -213,8 +247,16 @@ case "${1:-}" in
   --renew-keys)
     init_keys
     echo "    Das bisherige Kit weiter aufbewahren: Nur damit lassen sich ältere Sicherungen lesen." ;;
+  --signing-key)
+    [[ ! -f "$SIGNING_KEY" ]] || die "Signaturschlüssel existiert bereits ($SIGNING_KEY)."
+    mkdir -m 0700 "$WORK_DIR/keys"
+    pq_generate_signing "$WORK_DIR/keys/backup-signing-pq.key" "$WORK_DIR/keys/backup-signing-pq.pem" \
+      || die "Der Signaturschlüssel konnte nicht erzeugt werden (nötig: OpenSSL 3.5 oder das gebaute Image des Ticketsystems)."
+    install_signing_key "$WORK_DIR/keys"
+    echo "==> Öffentlicher Signaturschlüssel: $SIGNING_PUBLIC_KEY"
+    echo "    Eine Kopie zusammen mit deinen eigenen Sicherungsschlüsseln aufbewahren: Damit prüfst du später die Herkunft." ;;
   --recovery-kit)
     kit="$(write_recovery_kit "$(read_passphrase)")"
     echo "==> Wiederherstellungs-Kit: $kit (vom Server herunterladen und hier löschen)" ;;
-  *) die "Verwendung: $0 [--init-keys | --renew-keys | --recovery-kit]" ;;
+  *) die "Verwendung: $0 [--init-keys | --renew-keys | --signing-key | --recovery-kit]" ;;
 esac

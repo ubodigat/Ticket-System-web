@@ -46,7 +46,9 @@ export const webConfigSchema = z.object({
   // Genau eine Adresse oder ein Netz von /16 bis /32: breitere Netze wuerden zu vielen Geraeten erlauben,
   // Client-Adressen vorzutaeuschen. 127.0.0.1 = Proxy auf demselben Server.
   proxy: z.preprocess(emptyToUndefined, z.string().trim().regex(PROXY_RE, 'invalid_proxy')
-    .refine(value => value === '127.0.0.1' || !/^(0|127|255)\./.test(value), 'invalid_proxy').optional())
+    .refine(value => value === '127.0.0.1' || !/^(0|127|255)\./.test(value), 'invalid_proxy').optional()),
+  // Nur Geraete mit quantensicherem Schluesselaustausch zulassen; ohne Angabe aus.
+  pqOnly: z.boolean().optional()
 }).strict().superRefine((value, ctx) => {
   const issue = (message: string, path: string) => ctx.addIssue({ code: 'custom', message, path: [path] });
   if (isAcme(value.certificate)) {
@@ -150,11 +152,12 @@ export function buildCaddyfile(config: WebConfig, facts: ServerFacts, paths: Web
   const dns = config.certificate === 'letsencrypt_dns';
   if (dns && !/^\/[^"`\\{}\r\n]+$/.test(paths.dnsTokenFile)) throw new Error('invalid_dns_token_file');
   // Nur TLS 1.3: Den quantensicheren Schluesselaustausch (X25519MLKEM768, in Caddy voreingestellt und bevorzugt) gibt
-  // es nur dort. Aeltere Geraete ohne ihn bekommen X25519, aber nie TLS 1.2 oder aelter.
-  const files = (cert: string, key: string) => [`\ttls "${cert}" "${key}" {`, '\t\tprotocols tls1.3', '\t}'];
+  // es nur dort. Aeltere Geraete ohne ihn bekommen X25519, aber nie TLS 1.2 oder aelter -- mit pqOnly gar keine Verbindung.
+  const limits = ['\t\tprotocols tls1.3', ...(config.pqOnly ? ['\t\tcurves x25519mlkem768'] : [])];
+  const files = (cert: string, key: string, rules = limits) => [`\ttls "${cert}" "${key}" {`, ...rules, '\t}'];
   const local = files(paths.localCertFile, paths.localKeyFile);
   const tls = isAcme(config.certificate) ? ['\ttls {', '\t\tissuer acme {', `\t\t\temail ${config.email}`, '\t\t\tdisable_http_challenge',
-      ...(dns ? ['\t\t\tdisable_tlsalpn_challenge', `\t\t\tdns cloudflare "{file.${paths.dnsTokenFile}}"`, `\t\t\tresolvers ${DNS_RESOLVERS.join(' ')}`] : []), '\t\t}', '\t\tprotocols tls1.3', '\t}']
+      ...(dns ? ['\t\t\tdisable_tlsalpn_challenge', `\t\t\tdns cloudflare "{file.${paths.dnsTokenFile}}"`, `\t\t\tresolvers ${DNS_RESOLVERS.join(' ')}`] : []), '\t\t}', ...limits, '\t}']
     : config.certificate === 'custom' ? files(paths.certFile, paths.keyFile) : local;
 
   const lines = [
@@ -204,7 +207,15 @@ export function buildCaddyfile(config: WebConfig, facts: ServerFacts, paths: Web
   // die Nummer ueber ein Neuladen hinweg. Das selbst signierte steht in jeder Variante und deshalb immer zuerst.
   // Sonst bekaeme ein neu hochgeladenes Zertifikat dessen bisherige Nummer, und fuer den eigenen Namen wuerde
   // bis zum naechsten Neustart weiter das selbst signierte ausgeliefert.
-  lines.push(`${addresses.join(', ')} {`, ...local, '\timport app', '}', '');
+  // "localhost" bleibt auch bei pqOnly ohne diese Einschraenkung: Dort prueft der Installer mit dem curl des Servers, ob alles
+  // laeuft, und das kann den neuen Schluesselaustausch je nach Betriebssystem noch nicht. Aufrufe ueber eine IP-Adresse nennen
+  // keinen Namen und zaehlen deshalb zur ersten Adresse des Servers (default_sni oben).
+  const loopback = ['127.0.0.1', 'localhost'];
+  const remote = addresses.filter(address => !loopback.includes(address));
+  if (config.pqOnly) {
+    lines.push(`${loopback.join(', ')} {`, ...files(paths.localCertFile, paths.localKeyFile, ['\t\tprotocols tls1.3']), '\timport app', '}', '');
+    if (remote.length) lines.push(`${remote.join(', ')} {`, ...local, '\timport app', '}', '');
+  } else lines.push(`${addresses.join(', ')} {`, ...local, '\timport app', '}', '');
   if (ownSite) lines.push(`${config.address} {`, ...tls, '\timport app', '}', '');
   // Alles andere: der Server kennt diesen Namen nicht. Nur reine IP-Adressen (z. B. nach einem
   // Adresswechsel des Servers) kommen noch durch, fremde Namen nie (Schutz vor DNS-Rebinding).

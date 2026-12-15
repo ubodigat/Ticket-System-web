@@ -112,11 +112,13 @@ own_folder() {
 # Laeuft in der abgeschotteten Unit. Kein ${...} und kein $$ verwenden: das wuerde systemd ersetzen.
 # Argumente: probe | put NAME | size NAME | list | delete NAME
 # shellcheck disable=SC2016
+# Nur AES-256: ohne gemeinsames Verfahren kommt keine Verbindung zustande (Windows Server ab 2022, Samba ab 4.15).
 SMB_SCRIPT='
 dir=$CREDENTIALS_DIRECTORY
 service=$(sed -n 1p "$dir/target"); parent=$(sed -n 2p "$dir/target"); own=$(sed -n 3p "$dir/target")
 smb() {
   smbclient "$service" --configfile=/dev/null -A "$dir/auth" --max-protocol=SMB3 --option="client min protocol=SMB3" \
+    --option="client smb3 encryption algorithms=AES-256-GCM AES-256-CCM" \
     --client-protection=encrypt --use-kerberos=off -t 60 -D "$1" -c "$2" 2>&1
 }
 case "$1" in
@@ -155,7 +157,7 @@ smb_run() { # argumente fuer SMB_SCRIPT; stdin wird durchgereicht, Ausgabe nach 
 smb_error() {
   case "$1" in
     *LOGON_FAILURE*|*WRONG_PASSWORD*|*ACCOUNT_*|*PASSWORD_EXPIRED*|*PASSWORD_MUST_CHANGE*|*NO_SUCH_USER*) echo login_failed ;;
-    *"nvalid option"*|*"nknown option"*|*"nknown assignment"*) echo client_outdated ;;
+    *"nvalid option"*|*"nknown option"*|*"nknown assignment"*|*"nknown parameter"*|*"rror setting option"*) echo client_outdated ;;
     *BAD_NETWORK_NAME*) echo share_not_found ;;
     *DISK_FULL*|*QUOTA*) echo target_full ;;
     *HOST_UNREACHABLE*|*NETWORK_UNREACHABLE*|*IO_TIMEOUT*|*CONNECTION_*|*NT_STATUS_NOT_FOUND*|*NT_STATUS_UNSUCCESSFUL*|*BAD_NETWORK_PATH*) echo unreachable ;;

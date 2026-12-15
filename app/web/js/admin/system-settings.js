@@ -13,6 +13,7 @@ import { Store } from '../store.js';
 import { UI } from '../ui.js';
 import { ServerSettings } from '../server-settings.js';
 import { RetentionSettings } from '../retention-settings.js';
+import { AuditForwardSettings } from '../audit-forward-settings.js';
 import { ticketNumberFormatProblem, buildTicketNumberPreview } from '../ticket-helpers.js';
 import { AdminBoard } from './core.js';
 import { settingsMarkup } from './settings-markup.js';
@@ -115,7 +116,7 @@ async function bindSystemSettings(modal, { isSuper, allowedTabs, can }) {
             else clearTimeout(AdminBoard.updatePollTimer);
             if (btn.dataset.tab === 'sys-backup') AdminBoard.renderBackupStatus();
             if (btn.dataset.tab === 'sys-categories') AdminBoard.renderCategorySettings();
-            if (btn.dataset.tab === 'sys-retention') RetentionSettings.open(AdminBoard.confirmStepUp);
+            if (btn.dataset.tab === 'sys-retention') { RetentionSettings.open(AdminBoard.confirmStepUp); AuditForwardSettings.open(AdminBoard.confirmStepUp); }
             if (btn.dataset.tab === 'sys-domain') ServerSettings.open(AdminBoard.confirmStepUp);
             else ServerSettings.stop();
             if (window.lucide) lucide.createIcons();
@@ -298,6 +299,7 @@ Object.assign(AdminBoard, {
         if (error.error === 'padding_too_low') return Lang.format('ticketPaddingTooLow', { min: error.minRequired || '' });
         if (error.error === 'passkey_policy_requires_configured_https_domain') return Lang.t('passkeyPolicyNeedsAddress');
         if (error.error === 'invalid_company_logo') return Lang.t('companyLogoInvalid');
+        if (raw?.includes('https_url_required')) return Lang.t('legalUrlInvalid');
         const fields = error.details?.fieldErrors || {};
         const ticketField = ['ticketNumberFormat', 'ticketNumberCategoryFormats', 'ticketNumberCategoryCodes'].find(key => fields[key]);
         if (ticketField) {

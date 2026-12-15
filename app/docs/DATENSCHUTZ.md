@@ -1,6 +1,6 @@
 # Datenschutz und Verschlüsselungsumfang
 
-Stand: 13.12.2026. Ausgangspunkt ist eine Neuinstallation mit dem ausgelieferten Docker-Compose-Stack.
+Stand: 14.12.2026. Ausgangspunkt ist eine Neuinstallation mit dem ausgelieferten Docker-Compose-Stack.
 Dieses Dokument beschreibt technische Maßnahmen und offene Betreiberentscheidungen. Es ist keine
 Zertifizierung und keine Zusicherung einer weltweit oder branchenübergreifend zulässigen Verarbeitung.
 
@@ -12,8 +12,8 @@ Zertifizierung und keine Zusicherung einer weltweit oder branchenübergreifend z
 | Datenbank-Metadaten, nicht einzeln verschlüsselte Felder und Indizes | MariaDB-Dateiverschlüsselung für Anwendungsdaten mit `innodb_encrypt_tables=FORCE`, verschlüsselten Logs und temporären Daten; `app/docker/mariadb/encryption.cnf` | Kein Schutz vor Root auf dem laufenden Server oder Zugriff auf Schlüssel und Daten zusammen |
 | Eigene Todo-Tätigkeitsnotizen | Verschlüsselte Zeiteinträge; Schlüsselrotation und persönlicher Datenexport umfassen die neue Tabelle | Zugeordnete Teilaufgaben buchen weiterhin in das Ticket |
 | Kennwörter | Argon2id-Hash statt wiederherstellbarer Speicherung | Für selbst gewählte Kennwörter gelten die konfigurierten Anforderungen |
-| Browser, Datenbank, SMTP, LDAP | HTTPS; Datenbank-TLS mit Zertifikatsprüfung; SMTP-TLS verpflichtend; LDAP nur über LDAPS | Interne CA muss auf Endgeräten vertrauenswürdig eingerichtet werden; Anbieter/Netzkonfiguration bleiben Betreiberaufgabe |
-| Datensicherungen | OpenPGP-verschlüsselte Sicherungen; standardmäßig 14 lokale Sicherungen, über `BACKUP_KEEP_LOCAL` anpassbar. Sicherungen aus der Oberfläche mit zufälliger, einmal angezeigter Passphrase | Kopien auf einem NAS löscht das Ticketsystem nach der eingestellten Anzahl; Papierkorb, Schnappschüsse, andere externe Kopien und Herausgabe sind getrennt zu verwalten |
+| Browser, Datenbank, SMTP, LDAP, Protokollserver | HTTPS; Datenbank nur über einen Unix-Socket auf demselben Server, ohne Netz; SMTP-TLS verpflichtend; LDAP nur über LDAPS; Protokollübertragung nur über TLS mit Zertifikatsprüfung | Interne CA muss auf Endgeräten vertrauenswürdig eingerichtet werden; Anbieter/Netzkonfiguration bleiben Betreiberaufgabe |
+| Datensicherungen | Klassisch und quantensicher verschlüsselte, signierte Sicherungen; standardmäßig 14 lokale Sicherungen, über `BACKUP_KEEP_LOCAL` anpassbar. Sicherungen aus der Oberfläche mit zufälliger, einmal angezeigter Passphrase | Kopien auf einem NAS löscht das Ticketsystem nach der eingestellten Anzahl; Papierkorb, Schnappschüsse, andere externe Kopien und Herausgabe sind getrennt zu verwalten |
 | Diagnoseprotokolle | Keine Query-Strings, Cookies oder Auth-Header im Request-Serializer; Fehlertexte/SQL werden durch Fehlerklasse, Code und Aufrufstellen ersetzt; Kontoidentifikatoren redigiert | Kein Vollverschlüsselungsversprechen für sämtliche Host-, Docker- oder Fremddienstprotokolle |
 | Docker-Diagnosen | Lokaler Logging-Treiber mit Rotation: je Dienst maximal drei Dateien à 10 MB | Größenrotation ist keine zeitgesteuerte Löschfrist |
 
@@ -37,6 +37,31 @@ und E-Mails unterliegen der Schutzverantwortung ihrer Empfänger. Dies ist keine
 - Kontaktdaten: Admins sehen von anderen Personen zunächst nur E-Mail, Telefon und Abteilung. Weitere Angaben
   gibt ein Superadmin bei Bedarf frei, allgemein, je Gruppe oder je Person.
 
+### Cookies und Speicher im Browser
+
+Es gibt nur technisch notwendige Cookies, keine Analyse und keine Einbindung fremder Dienste. Alle gelten nur für das
+Ticketsystem und werden nur über HTTPS gesendet:
+
+| Cookie | Zweck | Dauer |
+| --- | --- | --- |
+| `__Host-ticket_session` | Anmeldung | bis zur Abmeldung oder zum Ablauf der Sitzung |
+| `__Host-csrf_token` | Schutz vor untergeschobenen Anfragen | wie die Sitzung |
+| `__Host-ticket_device` | erkennt bekannte Browser: lockert die Anmeldesperre und verhindert Hinweise auf „neue“ Browser | 180 Tage |
+| `__Host-ticket_mfa_device` | merkt sich bei TOTP + Passkey das freigegebene Gerät; nur wenn diese Regel eingestellt ist | 365 Tage; die Freigabe endet nach der eingestellten Frist |
+
+Im lokalen Speicher des Browsers stehen nur Ansichten wie Sortierung und eingeklappte Bereiche.
+
+### Impressum und Datenschutzhinweise
+
+Unter **Systemeinstellungen › Unternehmen & Branding** trägt man die Adressen von Impressum und Datenschutzhinweisen ein.
+Beide sind dann schon auf der Anmeldeseite und danach auf jeder Seite unten verlinkt. Den Inhalt der beiden Seiten liefert
+der Betreiber.
+
+### Hinweis bei neuem Browser
+
+Meldet sich ein Konto in einem bisher unbekannten Browser an, bekommt die Person eine E-Mail mit Zeitpunkt, Browser,
+Betriebssystem und gekürztem Netz (z. B. `192.0.2.x`). Voraussetzung ist eingerichteter Mailversand.
+
 ### Verbindungen nach außen
 
 Das Ticketsystem sendet keine Nutzungsdaten. Verbindungen nach außen gibt es nur hier; übertragen
@@ -51,6 +76,7 @@ wird dabei die IP-Adresse des Servers, Inhalte gehen nur an eigene, selbst einge
 | ClamAV | nur bei eingeschaltetem Virenscanner | Abruf der Signaturen; Dateien werden lokal geprüft |
 | Eigenes NAS, Windows-Freigabe, restic- oder S3-Speicher | nur wenn für Sicherungen eingerichtet | Verschlüsselte Datensicherungen |
 | Eigener Mail- bzw. LDAP-Server | nur wenn eingerichtet | Benachrichtigungen bzw. Anmeldung und Profildaten |
+| Eigener Protokollserver (SIEM) | nur wenn eingerichtet | Systemprotokoll mit Benutzernamen und IP-Adressen. Die Löschfristen des Ticketsystems gelten dort nicht |
 
 ### Löschregeln
 

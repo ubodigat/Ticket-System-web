@@ -281,7 +281,7 @@ export function createServerRuntime(options: RuntimeOptions) {
         ? Promise.race([resolve4(address).catch(() => [] as string[]), new Promise<string[]>(resolve => setTimeout(() => resolve([]), 3000).unref())]) : null]);
       return {
         available: managed,
-        web: { address, certificate: state.web.certificate, email: state.web.email ?? null, proxy: state.web.proxy ?? null,
+        web: { address, certificate: state.web.certificate, email: state.web.email ?? null, proxy: state.web.proxy ?? null, pqOnly: state.web.pqOnly === true,
           url: managed ? publicUrl(state.web, facts) : env.PUBLIC_BASE_URL ?? null, httpsPort: facts.httpsPort, serverAddresses: facts.addresses,
           served, delivery: delivered, dns: dns?.slice(0, 8) ?? null, error: served && isAcme(state.web.certificate) ? null : webError,
           // Nur ob eins gespeichert ist -- das Token selbst verlaesst den Server nie wieder.
@@ -352,7 +352,7 @@ export function createServerRuntime(options: RuntimeOptions) {
       if (!managed) throw failure(503, 'server_settings_unavailable');
       const renewal = input.address === undefined;
       if (renewal && state.web.certificate !== 'custom') return { skipped: 'not_in_use' };
-      const config = webConfigSchema.safeParse({ certificate: 'custom', address: input.address ?? state.web.address, proxy: state.web.proxy });
+      const config = webConfigSchema.safeParse({ certificate: 'custom', address: input.address ?? state.web.address, proxy: state.web.proxy, pqOnly: state.web.pqOnly });
       if (!config.success) throw failure(400, 'invalid_address');
       try { return await this.setWeb({ config: config.data, certificatePem: input.certificatePem || '-', privateKeyPem: input.privateKeyPem || '-' }); } catch (error) {
         if (renewal && (error as { message?: string }).message === 'certificate_host_mismatch') return { skipped: 'other_certificate' };

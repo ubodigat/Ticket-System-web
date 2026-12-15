@@ -212,11 +212,11 @@ describe('Punkt 15: eigener abgeleiteter Schluessel je Zweck', () => {
 
 describe('Punkt 1 (Online-Update): Sicherungsstatus fuer die Oberflaeche', () => {
   it('liest backup.env robust und meldet fehlende externe Kopien', () => {
-    expect(backupStateFrom({ lastBackupAt: '2026-11-04T02:30:00Z', offsite: 'none', lastOffsiteAt: '', error: '', postQuantum: '1' }))
-      .toEqual({ lastBackupAt: '2026-11-04T02:30:00Z', offsite: 'none', lastOffsiteAt: null, error: null, postQuantum: true });
+    expect(backupStateFrom({ lastBackupAt: '2026-11-04T02:30:00Z', offsite: 'none', lastOffsiteAt: '', error: '', postQuantum: '1', signed: '1' }))
+      .toEqual({ lastBackupAt: '2026-11-04T02:30:00Z', offsite: 'none', lastOffsiteAt: null, error: null, postQuantum: true, signed: true });
     expect(backupStateFrom({ lastBackupAt: '<script>', offsite: 'ftp', error: 'offsite_failed' }))
-      .toEqual({ lastBackupAt: null, offsite: 'none', lastOffsiteAt: null, error: 'offsite_failed', postQuantum: null });
-    expect(backupStateFrom({ postQuantum: '0' })).toMatchObject({ postQuantum: false });
+      .toEqual({ lastBackupAt: null, offsite: 'none', lastOffsiteAt: null, error: 'offsite_failed', postQuantum: null, signed: null });
+    expect(backupStateFrom({ postQuantum: '0', signed: '0' })).toMatchObject({ postQuantum: false, signed: false });
     expect(backupStateFrom(null)).toBeNull();
   });
 });

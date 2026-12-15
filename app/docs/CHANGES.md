@@ -1,5 +1,34 @@
 # Änderungen
 
+## 14.12.2026 – Signierte Versionen und Sicherungen, SIEM, wählbare 2FA-Pflicht
+
+**Nach dem Update `bash install/install.sh` ausführen** und das neue Wiederherstellungs-Kit samt Passphrase sicher
+verwahren. Das bisherige Kit für ältere Sicherungen behalten.
+
+- **Versionen mit zwei Signaturen:** OpenPGP und quantensicher ML-DSA-87. Server mit hinterlegten Schlüsseln nehmen nur noch
+  Release-Tags an, die beide tragen; ein signierter Commit genügt nicht mehr. Spätere Änderungen ohne Tag werden übergangen.
+  `create-release.sh` erzeugt beide Schlüssel, signiert, prüft und gibt den fertigen Installationsbefehl aus
+  ([Release erstellen](OPERATIONS.md#release-erstellen-maintainer)).
+- **Signierte Datensicherungen:** Eine veränderte oder ausgetauschte Sicherung lehnt die Wiederherstellung ab. Ältere,
+  unsignierte Sicherungen gehen nur noch mit `--allow-unsigned`.
+- **Zwei-Faktor-Pflicht wählbar:** Im Setup für alle Konten, nur für Admins (Voreinstellung) oder keine, später änderbar.
+  Eine Abschwächung steht eigens im Systemprotokoll.
+- **Häufige Passwörter** werden abgelehnt, ebenso solche aus Benutzername oder Firmenname. Geprüft wird auf dem Server.
+- **Hinweis per E-Mail** bei einer Anmeldung in einem neuen Browser.
+- **Protokoll an ein SIEM:** laufend per Syslog über TLS ([Einrichtung](OPERATIONS.md#protokoll-an-ein-siem-übertragen)).
+- **Impressum und Datenschutzhinweise** lassen sich hinterlegen und sind schon auf der Anmeldeseite verlinkt.
+- **Datenbank ohne Netz:** Die App erreicht sie über einen Unix-Socket, das interne Docker-Netz entfällt.
+- **Nur quantensichere Verbindungen** lassen sich unter Adresse & HTTPS erzwingen (voreingestellt aus).
+- **Kopie auf ein NAS nur mit AES-256:** Nötig sind Windows Server 2022 oder Samba 4.15. Ältere Geräte werden abgelehnt.
+- **Sicherung aus der Oberfläche:** Die Passphrase steht nicht mehr in einer Kopfzeile der Antwort. Der Download ist einmalig,
+  fünf Minuten gültig und an das Konto gebunden.
+- **CI:** Stücklisten (SBOM) mit vollständigem Befund, Herkunftsnachweis und Prüfung der laufenden Oberfläche mit OWASP ZAP.
+- **Neue Dokumente:** [Sicherheitsvorgaben](SECURITY_TARGET.md) und [Entwicklungsprozess mit
+  Nachweismatrix](SECURE_DEVELOPMENT.md), beides ohne Anspruch auf Konformität oder Zertifizierung.
+- **Doku korrigiert:** Eine Anmeldung über Microsoft Entra war erwähnt, ist aber nicht enthalten.
+- Tests: `security-audit-2026-12`, `audit-forward`, `backup`, `app/tests/release-signature.sh`, `online-updates.sh`,
+  `backup-roundtrip.sh`, `backup-target-samba.sh`, `dast.sh`.
+
 ## 14.12.2026 – Sicherung und Wiederherstellung bei langem Installationspfad
 
 - **Langer Installationspfad:** Schlüssel erzeugen und Datensicherungen lesen scheiterte mit „failed to start gpg-agent“.

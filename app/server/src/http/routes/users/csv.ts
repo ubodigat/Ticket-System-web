@@ -10,7 +10,7 @@ Contributors: see CONTRIBUTORS.md and CHANGES.md.
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { randomUUID } from 'node:crypto';
-import * as argon2 from 'argon2';
+import { hashPassword } from '../../../domain/passwordHash.js';
 import { requireAdmin } from '../session.js';
 import { ensureDek } from '../../../crypto/dekService.js';
 import { fieldCipher, computeBlindIndex, blindIndexCandidates } from '../../../crypto/fieldCrypto.js';
@@ -112,7 +112,7 @@ export function registerUserCsvRoutes(app: FastifyInstance, deps: UsersRouteDeps
 
         const newId = randomUUID();
         const tempPassword = generatePolicyPassword(await loadPasswordPolicy(app.db));
-        const password_hash = await argon2.hash(tempPassword, { type: argon2.argon2id });
+        const password_hash = await hashPassword(tempPassword);
         const nameDek = await ensureDek(app.db, deps.keyProvider, 'users.name');
         const emailDek = await ensureDek(app.db, deps.keyProvider, 'users.email');
         const blindIndexDek = await ensureDek(app.db, deps.keyProvider, 'blind-index.users.email');

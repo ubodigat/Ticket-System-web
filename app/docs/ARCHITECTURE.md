@@ -1,10 +1,10 @@
 # Architektur
 
 ```
-                 ┌──────────────── Container "app" ────────────────┐      ┌── Container "mariadb" ─┐
-Browser ─HTTPS──▶│ Caddy ─Socket─▶ App (Fastify, Node 26) ──────────┼─TLS─▶│ MariaDB 12             │
-                 │                  ├─Socket─▶ LibreOffice (PDF)    │      │ (Dateiverschlüsselung) │
-                 │                  └─Socket─▶ ClamAV (zuschaltbar) │      └────────────────────────┘
+                 ┌──────────────── Container "app" ────────────────┐         ┌── Container "mariadb" ─┐
+Browser ─HTTPS──▶│ Caddy ─Socket─▶ App (Fastify, Node 26) ──────────┼─Socket─▶│ MariaDB 12, ohne Netz  │
+                 │                  ├─Socket─▶ LibreOffice (PDF)    │         │ (Dateiverschlüsselung) │
+                 │                  └─Socket─▶ ClamAV (zuschaltbar) │         └────────────────────────┘
                  └──────────────────┬───────────────────────────────┘
                                     └─▶ Austauschverzeichnis ◀── Host-Updater (systemd)
 ```
@@ -12,7 +12,8 @@ Browser ─HTTPS──▶│ Caddy ─Socket─▶ App (Fastify, Node 26) ──
 Es gibt genau zwei Container. Im Container `app` startet `supervisor/main.ts` die vier Dienste unter je
 einem eigenen Benutzer; Einzelheiten unter [Container-Härtung](OPERATIONS.md#container-härtung). Adresse und
 Zertifikat prüft die App und übergibt sie Caddy zur Laufzeit (`domain/serverConfig.ts`,
-`domain/serverRuntime.ts`). Selbst signierte Zertifikate stellt die App aus (`domain/localCertificates.ts`).
+`domain/serverRuntime.ts`). Die Datenbank liegt hinter einem Unix-Socket im gemeinsamen Volume `db-socket`; ihr Container hat
+keine Netzverbindung (`network_mode: none`). Selbst signierte Zertifikate stellt die App aus (`domain/localCertificates.ts`).
 
 ## Bausteine
 
@@ -23,7 +24,7 @@ Zertifikat prüft die App und übergibt sie Caddy zur Laufzeit (`domain/serverCo
 | Domäne | `app/server/src/domain/` | Ticketzugriff, SLA, Genehmigungen, MFA, Sicherung |
 | Kryptografie | `app/server/src/crypto/` | Feldverschlüsselung, DEKs, KEK, Rotation, abgeleitete Schlüssel |
 | Datenbank | `app/server/src/db/` | Schema (`schema.ts`), Abgleich (`schemaSync.ts`), Kysely-Typen |
-| Wartung | `app/server/src/jobs/` | In-Prozess-Timer: Abwesenheiten, Archiv, Wiederholungen, Löschfristen, Neuverschlüsselung |
+| Wartung | `app/server/src/jobs/` | In-Prozess-Timer: Abwesenheiten, Archiv, Wiederholungen, Löschfristen, Neuverschlüsselung; Protokollübertragung an ein SIEM in `domain/auditForward.ts` |
 | Startprogramm | `app/server/src/supervisor/` | Dienste im Container starten, überwachen und abschotten, Office-Umwandlung |
 | Betrieb | `install/`, `app/docker/`, `app/scripts/` | Installer, Compose-Stack, Sicherung, Updater |
 

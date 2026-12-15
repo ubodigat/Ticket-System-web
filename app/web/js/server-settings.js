@@ -109,6 +109,7 @@ function renderForm(web) {
         <div class="field" id="srv-proxy-field"><label for="srv-proxy">${t('serverProxy')}</label>
             <input id="srv-proxy" type="text" maxlength="20" autocomplete="off" spellcheck="false" placeholder="127.0.0.1" value="${Utils.esc(web.proxy || '')}">
             <p class="hint">${t('serverProxyHint', { port: web.httpsPort })}</p></div>
+        <label class="check-row"><input type="checkbox" id="srv-pq-only"${web.pqOnly ? ' checked' : ''}><span><strong>${t('serverPqOnly')}</strong><small>${t('serverPqOnlyHint')}</small></span></label>
         <p class="callout callout-danger" id="srv-error" role="alert" hidden></p>`;
     const update = () => {
         const kind = q('#srv-certificate').value;
@@ -181,6 +182,7 @@ async function save() {
         config.proxy = q('#srv-proxy').value.trim();
         if (!config.proxy) return showError(Lang.t('serverFieldProxy'));
     }
+    if (q('#srv-pq-only').checked) config.pqOnly = true;
     const body = { config };
     if (certificate === 'letsencrypt_dns') body.dnsToken = q('#srv-dns-token').value.trim() || undefined;
     if (certificate === 'custom') {
@@ -189,7 +191,7 @@ async function save() {
         if (cert && (cert.size > 65536 || key.size > 16384)) return showError(Lang.t('serverErrorCertInvalid'));
         if (cert) { body.certificatePem = await cert.text(); body.privateKeyPem = await key.text(); }
     }
-    const stepUp = await confirmStepUp(Lang.t('serverConfirm'));
+    const stepUp = await confirmStepUp([Lang.t('serverConfirm'), ...(config.pqOnly ? [Lang.t('serverPqOnlyConfirm')] : [])].join(' '));
     if (!stepUp) return;
     const button = q('#sys-domain-apply');
     button.disabled = true;

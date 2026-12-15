@@ -136,7 +136,7 @@ Object.assign(AdminBoard, {
         const canUsers = canManageUsers || canManage2FA;
         const canReqs = isSuper || (user && user.canManageRequests);
 
-        if (isSuper) AdminBoard.showMfaPolicyHint().catch(() => {});
+        if (isSuper) AdminBoard.showOperatorHints().catch(() => {});
         const linkedTicket = new URLSearchParams(location.search).get('ticket');
         if (linkedTicket && /^[0-9a-f-]{36}$/i.test(linkedTicket)) {
             history.replaceState(null, '', location.pathname);
@@ -661,29 +661,38 @@ Object.assign(AdminBoard, {
         });
     },
 
-    // Review 11/2026, Punkt 2: brauchen Admin-Konten keinen zweiten Faktor, sieht jeder Superadmin
-    // einen Hinweis mit Direktlink in die Sicherheitseinstellungen (je Person ausblendbar).
-    showMfaPolicyHint: async () => {
-        const security = (await Store.getSettings()).securityConfig || {};
+    // Hinweise fuer Superadmins mit Direktlink in die passende Einstellung (je Person ausblendbar): Admin-Konten ohne
+    // zweiten Faktor (Review 11/2026, Punkt 2) und fehlende Datenschutzhinweise.
+    showOperatorHints: async () => {
+        const settings = await Store.getSettings();
+        const security = settings.securityConfig || {};
         const viaMode = ['totp', 'passkey', 'either', 'both'].includes(security.mfaMode) && ['all', 'admin', undefined].includes(security.mfaRoles);
         const viaForce = ['all', 'admin'].includes(security.force2FA);
         const prefs = await Store.getPersonalPreferences().catch(() => ({}));
-        if (viaMode || viaForce || prefs.mfaHintDismissed || q('#mfa-policy-hint')) return;
+        if (!settings.companyBrandingConfig?.privacyUrl && !prefs.privacyHintDismissed) {
+            AdminBoard.showOperatorHint({ id: 'privacy-hint', icon: 'file-text', text: 'privacyHint', tab: 'sys-company', preference: 'privacyHintDismissed' });
+        }
+        if (!viaMode && !viaForce && !prefs.mfaHintDismissed) {
+            AdminBoard.showOperatorHint({ id: 'mfa-policy-hint', icon: 'shield-alert', text: 'mfaHint', tab: 'sys-security', preference: 'mfaHintDismissed' });
+        }
+    },
+    showOperatorHint: ({ id, icon, text, tab, preference }) => {
+        if (q(`#${id}`)) return;
         const hint = document.createElement('div');
-        hint.id = 'mfa-policy-hint';
+        hint.id = id;
         hint.className = 'callout callout-warning mfa-policy-hint';
         hint.setAttribute('role', 'status');
-        hint.innerHTML = `${Icon('shield-alert', 18)}<div><strong>${Lang.t('mfaHintTitle')}</strong><p>${Lang.t('mfaHintText')}</p></div>
-            <div class="mfa-policy-hint-actions"><button type="button" class="btn-primary btn-sm" data-act="open">${Lang.t('mfaHintOpen')}</button>
+        hint.innerHTML = `${Icon(icon, 18)}<div><strong>${Lang.t(`${text}Title`)}</strong><p>${Lang.t(`${text}Text`)}</p></div>
+            <div class="mfa-policy-hint-actions"><button type="button" class="btn-primary btn-sm" data-act="open">${Lang.t(`${text}Open`)}</button>
             <button type="button" class="btn-ghost btn-sm" data-act="dismiss">${Lang.t('mfaHintLater')}</button></div>`;
         q('main.container')?.prepend(hint);
         hint.querySelector('[data-act="open"]').onclick = async () => {
             await AdminBoard.openSystemSettings();
-            q('.sys-settings-nav [data-tab="sys-security"]')?.click();
+            q(`.sys-settings-nav [data-tab="${tab}"]`)?.click();
         };
         hint.querySelector('[data-act="dismiss"]').onclick = () => {
             hint.remove();
-            Store.patchPersonalPreferences({ mfaHintDismissed: true }).catch(error => UI.toast(error.message));
+            Store.patchPersonalPreferences({ [preference]: true }).catch(error => UI.toast(error.message));
         };
         if (window.lucide) lucide.createIcons();
     },

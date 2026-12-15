@@ -10,7 +10,7 @@ Wer als normaler Benutzer angemeldet ist, stellt `sudo` voran.
 Bei der Ersteinrichtung wird gewählt, ob Updates aktiviert sind:
 
 - **Aktiviert:** Superadmins spielen Updates direkt in der Oberfläche ein. Das gibt es nur für signierte
-  Versionen, also wenn der Signaturschlüssel des Herausgebers hinterlegt ist (siehe unten).
+  Versionen, also wenn die Signaturschlüssel des Herausgebers hinterlegt sind (siehe unten).
 - **Deaktiviert** (Voreinstellung): root gibt jedes Update auf dem Server frei. Die Freigabe gilt für genau
   einen Commit, einen Lauf und höchstens 24 Stunden.
 
@@ -27,7 +27,7 @@ Updater beim Start und ist danach wieder gesperrt. In der Oberfläche lassen sic
 ausschalten, aber nicht wieder einschalten; das geht nur auf dem Server. Ablauf eines Updates:
 
 1. **Prüfung**: Commit auf `origin/main` als Fast-Forward, alle Dateien per SHA-256
-   gegen `install/install-manifest.sha256`, bei hinterlegtem Schlüssel die Signatur, keine lokalen
+   gegen `install/install-manifest.sha256`, bei hinterlegten Schlüsseln beide Signaturen, keine lokalen
    Änderungen, freier Speicher.
 2. **Sicherung**: verschlüsselte Datensicherung der Datenbank.
 3. **Herunterladen**: Code auf den geprüften Stand bringen.
@@ -45,38 +45,43 @@ braucht beides ebenfalls eine Freigabe (`enable` ohne neue Version gibt dafür f
 
 Prüfsummen zeigen nur, dass nichts beschädigt wurde. Von wem eine Version stammt, zeigt erst die Signatur.
 
-- Liegt der installierten Version `install/release-signing-key.asc` bei, hinterlegt der Installer diesen
-  Schlüssel unter `/etc/ticket-system-updater/keys` (nur root). Ab dann muss jede neue Version damit signiert
-  sein; ein Update kann den hinterlegten Schlüssel nicht austauschen.
+Jede Version trägt dafür zwei, eine klassische (OpenPGP) und eine quantensichere (ML-DSA-87).
+
+- Liegt der installierten Version `install/release-signing-key.asc` bei, hinterlegt der Installer beide
+  Schlüssel unter `/etc/ticket-system-updater/keys` (nur root). Ab dann nimmt der Server nur Versionen mit einem
+  Release-Tag an, der beide Signaturen trägt; ein Update kann die hinterlegten Schlüssel nicht austauschen.
+- Angeboten wird die neueste signierte Version. Spätere Änderungen ohne Tag, zum Beispiel von Dependabot, übergeht der
+  Updater, bis der Herausgeber sie als Version signiert.
+- Liegt auf dem Server nur einer der beiden Schlüssel, wird jede Version abgelehnt. `bash install/install.sh` ergänzt den
+  fehlenden, sofern der vorhandene zur installierten Version passt.
 - Den Fingerabdruck mit der Angabe auf der Website des Herausgebers vergleichen:
   `bash app/scripts/online-updates.sh status`.
-- Ohne Schlüssel weist die Oberfläche darauf hin, dass Versionen nicht signiert sind. Dauerhaft aktivierte
+- Ohne hinterlegte Schlüssel weist die Oberfläche darauf hin, dass Versionen nicht signiert sind. Dauerhaft aktivierte
   Updates sind dann nicht möglich, jedes Update braucht eine Freigabe durch root.
-- Von Hand hinterlegen: `bash app/scripts/online-updates.sh enable --key=<schluessel.asc> --fingerprint=<FPR>`.
+- Von Hand hinterlegen: `bash app/scripts/online-updates.sh enable --key=<schluessel.asc> --fingerprint=<FPR>`. Der
+  Fingerabdruck umfasst beide Schlüssel: `<OpenPGP, 40 Zeichen>:<ML-DSA-87, 64 Zeichen>`.
 
 ### Manuell
 
 ```bash
 bash app/scripts/backup.sh
-bash app/scripts/verify-and-pull.sh     # zeigt Änderungen, prüft Prüfsummen und Signatur, übernimmt nach Bestätigung
+bash app/scripts/verify-and-pull.sh     # zeigt Änderungen, prüft Prüfsummen und Signaturen, übernimmt nach Bestätigung
 bash install/install.sh
 ```
 
 ## Signiertes Release installieren
 
-Der Installationsbefehl im README prüft gegen Hashes aus dem README – das schützt vor
-Übertragungsfehlern, nicht vor einem kompromittierten Repository. Für den Produktivbetrieb daher ein
-signiertes Release verwenden. `TAG` ist die aktuelle Version von der Releases-Seite, `FPR` der
-Fingerabdruck des Signaturschlüssels von einer **zweiten, unabhängigen Stelle** (Website des
-Herausgebers):
+Der Installationsbefehl im README prüft gegen Hashes aus dem README. Das schützt vor Übertragungsfehlern, nicht vor einem
+kompromittierten Repository. Für den Produktivbetrieb deshalb den Befehl von einer **zweiten, unabhängigen Stelle** nehmen:
+Der Herausgeber veröffentlicht ihn zu jedem Release fertig ausgefüllt auf seiner Website. Er hat diese Form:
 
 ```bash
-TAG=vJJJJ.MM.N FPR=<40-stelliger-Fingerabdruck> bash -c 'set -euo pipefail; apt-get update -qq && apt-get install -y -qq curl gnupg ca-certificates >/dev/null; d=$(mktemp -d); trap "rm -rf \"$d\"" EXIT; export GNUPGHOME="$d/gpg"; mkdir -m 700 "$GNUPGHOME"; gpg --batch --keyserver hkps://keys.openpgp.org --recv-keys "$FPR"; u=https://github.com/ubodigat/Ticket-System-web/releases/download/$TAG; curl -fsSL "$u/install.sh" -o "$d/install.sh"; curl -fsSL "$u/install.sh.asc" -o "$d/install.sh.asc"; curl -fsSL "$u/install-manifest.sha256.txt" -o "$d/manifest-hash"; gpg --batch --status-fd 1 --verify "$d/install.sh.asc" "$d/install.sh" | grep -q "VALIDSIG $FPR"; INSTALL_REF=$TAG INSTALL_SIGNER_FINGERPRINT=$FPR INSTALL_MANIFEST_SHA256=$(cat "$d/manifest-hash") bash "$d/install.sh"'
+bash -c 'set -euo pipefail; d=$(mktemp -d); trap "rm -rf \"$d\"" EXIT; curl -fsSL https://github.com/ubodigat/Ticket-System-web/releases/download/<TAG>/install.sh -o "$d/install.sh"; echo "<SHA-256>  $d/install.sh" | sha256sum -c -; INSTALL_REF=<TAG> INSTALL_SIGNER_FINGERPRINT=<FINGERABDRUCK> bash "$d/install.sh"'
 ```
 
-Geprüft wird in dieser Reihenfolge: Schlüssel über den vollständigen Fingerabdruck, Signatur von
-`install.sh` vor der Ausführung, danach im Installer die Signatur des Release-Tags und das
-Installationsmanifest. Danach geht es wie gewohnt im Setup im Browser weiter.
+Geprüft wird in dieser Reihenfolge: das Installationsskript gegen den SHA-256-Wert vor der Ausführung, danach die Schlüssel
+im Release gegen den Fingerabdruck, beide Signaturen des Release-Tags und alle Dateien gegen das signierte Manifest.
+Beide Schlüssel hinterlegt der Installer gleich für spätere Updates. Danach geht es wie gewohnt im Setup im Browser weiter.
 
 ## Installer-Optionen
 
@@ -114,6 +119,10 @@ Eingestellt wird alles unter **Systemeinstellungen › Adresse & HTTPS** (nur Su
   signierten Zertifikat. Andere Namen weist es ab (Antwort 421).
 - **Nur TLS 1.3:** Alle aktuellen Browser können das. Geräte und Programme ohne TLS 1.3 (z. B. Windows 10 mit alten
   Programmen, Java 8 ohne Updates) erreichen das Ticketsystem nicht.
+- **Nur quantensichere Verbindungen** (voreingestellt aus): lehnt Geräte ohne X25519MLKEM768 ab. Nötig sind Chrome oder Edge
+  ab 131, Firefox ab 132, Safari ab 26, bei einem Proxy davor auch dieser. Sperrt man sich aus:
+  `bash install/install.sh --reset-address`. Hintergrund:
+  [Kryptografie](CRYPTOGRAPHY.md#nur-quantensichere-verbindungen).
 - **Nur HTTPS:** Port 80 wird nicht geöffnet. Let’s Encrypt prüft über Port 443 (TLS-ALPN-01). Der Name
   muss im öffentlichen DNS auf den Anschluss zeigen; Status und Fehlermeldung stehen in der Oberfläche.
 - **Let’s Encrypt nur intern:** siehe [Gültiges Zertifikat ohne Zugriff aus dem Internet](#gültiges-zertifikat-ohne-zugriff-aus-dem-internet).
@@ -131,8 +140,7 @@ Eingestellt wird alles unter **Systemeinstellungen › Adresse & HTTPS** (nur Su
   von den Arbeitsplätzen entfernen.
 - **Passkeys** funktionieren nur unter der eingestellten Adresse, nicht über die IP-Adresse des Servers.
 - **Nach einem Wechsel der Adresse** Passkeys neu registrieren (auch bei der Anmeldung mit Authenticator-Code
-  möglich) und in Microsoft Entra die Redirect-URI
-  anpassen.
+  möglich).
 
 ### Gültiges Zertifikat ohne Zugriff aus dem Internet
 
@@ -284,8 +292,8 @@ Unter **Systemeinstellungen › Datensicherung** erstellen und spielen Superadmi
 
 | Teil | Inhalt | Wo |
 | --- | --- | --- |
-| Datensicherung | Datenbank-Dump, asymmetrisch und quantensicher verschlüsselt | `app/backups/` + externe Kopie |
-| Wiederherstellungs-Kit | KEK, `.env`, TLS, Schlüssel der Dateiverschlüsselung, private Sicherungsschlüssel | **nicht auf dem Server** |
+| Datensicherung | Datenbank-Dump, asymmetrisch und quantensicher verschlüsselt, quantensicher signiert | `app/backups/` + externe Kopie |
+| Wiederherstellungs-Kit | KEK, `.env`, TLS, Schlüssel der Dateiverschlüsselung, private Sicherungsschlüssel, Schlüssel zum Prüfen der Signatur | **nicht auf dem Server** |
 
 - Einmalig: `bash app/scripts/backup.sh --init-keys` (macht der Installer bei der Ersteinrichtung und
   zeigt Kit-Pfad und Passphrase einmal an).
@@ -293,8 +301,9 @@ Unter **Systemeinstellungen › Datensicherung** erstellen und spielen Superadmi
 - Nach einer KEK-Rotation: `bash app/scripts/backup.sh --recovery-kit`.
 - Neue Sicherungsschlüssel: `bash app/scripts/backup.sh --renew-keys` fragt nach einer neuen Passphrase und schreibt ein
   neues Kit. **Das bisherige Kit aufbewahren**, solange es ältere Sicherungen gibt: Nur damit lassen sie sich lesen.
-- Fehlt noch der quantensichere Schlüssel, weist die Oberfläche darauf hin. `bash install/install.sh` stellt um und zeigt
-  das neue Kit und seine Passphrase einmal an; `--renew-keys` bewirkt dasselbe.
+- Fehlt noch der quantensichere Schlüssel oder der Signaturschlüssel, ergänzt ihn `bash install/install.sh` und zeigt das
+  neue Kit und seine Passphrase einmal an. **Dieses Kit herunterladen:** Nur mit dem passenden Kit lässt sich die Signatur
+  neuer Sicherungen prüfen.
 
 #### Eigene Sicherungsschlüssel
 
@@ -310,7 +319,8 @@ bash install/install.sh --backup-public-key=backup-public.asc   # auf dem Server
 
 Das Wiederherstellungs-Kit enthält dann keine privaten Schlüssel. Für eine Wiederherstellung gehören sie als
 `backup-private.asc` und `backup-private-pq.pem` in das Kit. Ohne den ML-KEM-Teil warnt der Installer, und Sicherungen
-sind nur klassisch verschlüsselt.
+sind nur klassisch verschlüsselt. Signiert wird trotzdem auf dem Server; einen fehlenden Signaturschlüssel ergänzt
+`bash app/scripts/backup.sh --signing-key`.
 
 ### Externe Kopie
 
@@ -327,7 +337,8 @@ Das Ticketsystem kopiert jede neue Sicherung selbst auf die Freigabe.
 2. Ein eigenes Konto mit langem, zufälligem Passwort anlegen. Es darf nur diesen Ordner lesen und beschreiben
    und sich nicht an der Weboberfläche des NAS anmelden. SMB kennt keine Zwei-Faktor-Anmeldung: Auch bei einem Konto
    mit 2FA genügt dort das Passwort. Deshalb nie das eigene Konto oder ein Administratorkonto verwenden.
-3. SMB 3 mit Verschlüsselung erlauben. Port 445 muss vom Ticketserver zum NAS offen sein, nie aus dem Internet.
+3. SMB 3.1.1 mit Verschlüsselung erlauben. Das Ticketsystem überträgt nur mit AES-256; das können Windows Server ab 2022 und
+   NAS-Geräte mit Samba ab 4.15. Port 445 muss vom Ticketserver zum NAS offen sein, nie aus dem Internet.
 4. Im Ticketsystem Adresse, Freigabe, Benutzer und Passwort eintragen und **Verbindung testen und speichern**.
 
 Oder auf dem Server als root (das Passwort wird abgefragt):
@@ -511,6 +522,11 @@ Liegt die Sicherung auf einem NAS oder im Backup-Programm, die Datei `ticket-sys
 Server kopieren, zum Beispiel nach `app/backups/`. Zusätzlich braucht man immer das Wiederherstellungs-Kit und
 dessen Passphrase. Ohne gebautes Image des Ticketsystems ist dafür OpenSSL ab 3.5 nötig.
 
+Vor allem anderen prüft `restore.sh` die Signatur der Sicherung und zeigt, wann sie entstanden ist. Den Zeitpunkt kurz
+gegenprüfen: Auch eine echte, aber alte Sicherung könnte jemand untergeschoben haben. Ist die Datei verändert, bricht das
+Skript ab. Eine Sicherung aus der Zeit vor den Signaturen nimmt es nur mit `--allow-unsigned` als erster Option an; das nur
+verwenden, wenn die Herkunft der Datei sicher ist.
+
 Eine ältere Sicherung lässt sich nach einem Update einspielen; der anschließende Installer-Lauf bringt
 das Schema auf den aktuellen Stand, ohne Daten zu verlieren. Restore-Test mindestens vierteljährlich
 durchführen und dokumentieren.
@@ -531,35 +547,36 @@ Details: [Kryptografie](CRYPTOGRAPHY.md).
 Vertrauensanker der Installation ist ein Signaturschlüssel, dessen Fingerabdruck an einer vom
 Repository unabhängigen Stelle veröffentlicht ist (z. B. eigene Website).
 
-1. Einmalig: `bash app/scripts/create-release.sh init` (Windows: in Git Bash, mit Gpg4win). Das Skript erzeugt
-   einen Signaturschlüssel, schreibt den öffentlichen Teil nach `install/release-signing-key.asc`, zeigt den
-   Fingerabdruck und lässt Git Commits in diesem Repository signieren. Mit `init <SCHLÜSSEL-ID>` wird ein
-   vorhandener Schlüssel verwendet. Danach:
-   - Manifest neu erzeugen und beides committen.
-   - Fingerabdruck auf der eigenen Website veröffentlichen, Schlüssel bei GitHub hinterlegen und auf
-     keys.openpgp.org hochladen.
-   - Privaten Schlüssel sichern und getrennt aufbewahren. Geht er verloren, muss jeder Server den neuen
-     Schlüssel von Hand hinterlegen.
-2. Je Release: `node app/scripts/create-install-manifest.mjs`, Commit, dann
-   `bash app/scripts/create-release.sh tag vJJJJ.MM.N`. Das Skript prüft sauberen Stand, Manifest und
-   Schlüssel, legt den signierten Tag an und erzeugt unter `release-assets/<version>/` die Assets
-   `install.sh`, `install.sh.asc` und `install-manifest.sha256.txt`. Gepusht wird nichts.
-3. `git push origin main vJJJJ.MM.N`, GitHub-Release anlegen, die drei Dateien anhängen.
+1. Einmalig: `bash app/scripts/create-release.sh init`. Unter Windows in der Git Bash ausführen, nicht in PowerShell; GnuPG ist
+   dort enthalten, dazu kommt nur Node.js ab 24.6. Das Skript
+   erzeugt zwei Schlüssel, OpenPGP und ML-DSA-87, jeder mit eigener Passphrase. Beide liegen unter
+   `~/.ticket-system-release`, getrennt vom übrigen GnuPG-Schlüsselbund. Die öffentlichen Teile schreibt es nach
+   `install/release-signing-key.asc` und zeigt den gemeinsamen Fingerabdruck. Nach einem Abbruch einfach neu starten.
+   Einen vorhandenen OpenPGP-Schlüssel verwendet `GNUPGHOME=~/.gnupg … init <SCHLÜSSEL-ID>` (dann auch bei `tag`). Danach:
+   - Alles committen. Die Prüfsummen hat das Skript schon erneuert.
+   - Fingerabdruck auf der eigenen Website veröffentlichen.
+   - **Den ganzen Ordner** sichern, getrennt von diesem Rechner und von den Passphrasen. Geht er verloren, muss jeder Server
+     neue Schlüssel von Hand hinterlegen. Er kann auch auf einem eigenen Datenträger liegen:
+     `TICKET_SYSTEM_RELEASE_HOME` nennt das Verzeichnis.
+2. Je Release: `APP_RELEASE` in `app/server/src/version.ts` und den Änderungsverlauf anpassen,
+   `bash app/scripts/create-release.sh manifest`, Commit, CI abwarten, dann `bash app/scripts/create-release.sh tag`. Das
+   Skript prüft sauberen Stand, Manifest und Schlüssel, legt den Tag zu `APP_RELEASE` mit beiden Signaturen an, prüft ihn wie
+   ein Server und erzeugt unter `release-assets/<version>/` die Dateien `install.sh`, `install.sh.asc` und
+   `install-manifest.sha256.txt`. Gepusht wird nichts.
+3. `git push origin main <version>`. Für Updates genügt das. Damit schon die Erstinstallation die Signatur prüft, zusätzlich
+   ein GitHub-Release anlegen, die drei Dateien anhängen und den ausgegebenen Installationsbefehl auf der eigenen Website
+   veröffentlichen.
 
-Server nehmen nur Versionen an, deren neuester Commit oder Tag mit diesem Schlüssel signiert ist. Nach einem
-Merge auf GitHub (z. B. Dependabot) ist der neueste Commit von GitHub signiert; danach einen eigenen Commit oder
-einen Tag anlegen, zum Beispiel einmal im Monat gesammelt. Das GitHub-Konto mit Zwei-Faktor-Anmeldung und `main` mit Branch-Schutz absichern.
-
-Installation eines Releases: `INSTALL_REF=vJJJJ.MM.N INSTALL_SIGNER_FINGERPRINT=<FPR> bash install/install.sh`.
-Der Installer akzeptiert nur einen Tag, dessen Signatur vom veröffentlichten Hauptschlüssel stammt
-(VALIDSIG), und nur eine Schlüsseldatei mit genau diesem einen Schlüssel. Derselbe Schlüssel wird
-automatisch für Online-Updates hinterlegt. Ab dann muss jede freigegebene Version mit diesem Schlüssel
-signiert sein.
+**Server mit hinterlegten Schlüsseln bekommen nur getaggte Versionen.** Commits allein genügen nicht, auch keine signierten.
+Deshalb auch nach übernommenen Dependabot-Updates ein Release anlegen, bei Sicherheitslücken sofort, sonst zum Beispiel
+einmal im Monat. Das GitHub-Konto mit Zwei-Faktor-Anmeldung absichern. Für `main` die Jobs der CI und CodeQL als
+Pflichtprüfungen einstellen.
 
 ## Automatische Updates der Abhängigkeiten (Maintainer)
 
-Dependabot schlägt neue Versionen als Pull Request vor. Auf Wunsch übernimmt GitHub die kleinen davon selbst. Eine neue
-Version oder ein Tag ist dafür nicht nötig: Server erkennen jeden neuen Stand von `main` als Update.
+Dependabot schlägt neue Versionen als Pull Request vor. Auf Wunsch übernimmt GitHub die kleinen davon selbst nach `main`.
+Server mit hinterlegten Signaturschlüsseln bekommen sie mit dem nächsten [Release](#release-erstellen-maintainer). Server
+ohne Schlüssel erkennen jeden neuen Stand von `main` als Update, brauchen aber je Update eine Freigabe durch root.
 
 | Vorschlag | Was passiert |
 | --- | --- |
@@ -586,8 +603,8 @@ darf ihre eigenen Pakete nicht austauschen, sonst könnte jede Lücke in der App
 ## Container-Härtung
 
 Es gibt zwei Container, beide mit `no-new-privileges`, Speichergrenze und nur den nötigsten
-Linux-Rechten. Nach außen ist nur der HTTPS-Port von `app` offen; `mariadb` hat keine Verbindung ins
-Internet.
+Linux-Rechten. Nach außen ist nur der HTTPS-Port von `app` offen. `mariadb` hat gar keine Netzverbindung
+(`network_mode: none`); die App erreicht sie über einen Unix-Socket im Volume `db-socket`.
 
 Im Container `app` startet ein kleines Startprogramm jeden Dienst unter einem eigenen Benutzer ohne
 Sonderrechte. Sie sprechen nur über Sockets miteinander, auf die genau ein anderer Dienst Zugriff hat:
@@ -616,6 +633,28 @@ erreichen den Docker-Daemon nie.
 Grenzen: `app` 4 GB, `mariadb` 2 GB. Ohne Virenscanner genügen 4 GB RAM auf dem Server, mit
 Virenscanner 6 GB. Upload-Abschluss, Typprüfung und Virenscan arbeiten in Teilstücken von höchstens 8 MB;
 Sicherung, Wiederherstellung und persönlicher Datenexport arbeiten ebenfalls stückweise.
+
+## Protokoll an ein SIEM übertragen
+
+Unter **Systemeinstellungen › Aufbewahrung & Löschung** überträgt ein Superadmin (Passwort und 2FA-Code) jeden neuen Eintrag
+des Systemprotokolls an ein zentrales Protokollsystem. Dort bleiben die Einträge erhalten, auch wenn dieser Server
+angegriffen wird.
+
+| Eigenschaft | Wert |
+| --- | --- |
+| Protokoll | Syslog nach RFC 5424 über TLS nach RFC 5425, Standardport 6514, Nachrichten mit vorangestellter Länge |
+| Inhalt | JSON mit `id`, `time`, `action`, `actor`, `actorId`, `targetType`, `targetId`, `detail`; Anwendung `ticket-system`, Facility 13, Severity 5 |
+| Zertifikat | Pflicht und immer geprüft. Stammt es von einer eigenen Zertifizierungsstelle, deren Stammzertifikat eintragen |
+| Takt | alle 30 Sekunden, ab dem Einschalten; ältere Einträge werden nicht nachgereicht |
+
+- Vor dem Speichern geht eine Testnachricht an den Server. Kommt sie nicht durch, wird nichts gespeichert.
+- Fällt der Protokollserver aus, holt das Ticketsystem die Einträge nach, solange sie hier noch nicht gelöscht sind. Einzelne
+  können dabei doppelt ankommen; `id` ist eindeutig. Beginn und Ende eines Ausfalls stehen im Systemprotokoll
+  (`audit.forward_failed`, `audit.forward_restored`).
+- Wird die Übertragung abgeschaltet oder das Ziel geändert, erfährt das bisherige Ziel davon (`audit.forward_changed`). Im
+  SIEM darauf einen Alarm legen, ebenso auf das Ausbleiben von Nachrichten.
+- Vom Ticketverlauf wird nichts übertragen. Die Einträge enthalten Benutzernamen und IP-Adressen: Empfänger und
+  Aufbewahrung ins Verzeichnis der Verarbeitungstätigkeiten aufnehmen.
 
 ## Rate-Limits
 

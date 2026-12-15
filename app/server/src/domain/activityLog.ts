@@ -21,7 +21,8 @@ const AUDITED_ON_SUCCESS = new Set([
   'PATCH /api/v2/settings', 'PATCH /api/v2/settings/smtp', 'PATCH /api/v2/settings/ldap',
   'POST /api/v2/categories', 'PATCH /api/v2/categories/:id', 'POST /api/v2/mfa/disable',
   'POST /api/v2/update/run', 'POST /api/v2/update/repair', 'POST /api/v2/update/rollback', 'PUT /api/v2/retention',
-  'PUT /api/v2/system/backup-target', 'POST /api/v2/system/backup-target/copy'
+  'PUT /api/v2/system/backup-target', 'POST /api/v2/system/backup-target/copy',
+  'PUT /api/v2/system/audit-forward'
 ]);
 // Technische Zwischenschritte: Erfolg ohne eigenen Eintrag (der Abschluss wird protokolliert).
 const QUIET_ON_SUCCESS = new Set([

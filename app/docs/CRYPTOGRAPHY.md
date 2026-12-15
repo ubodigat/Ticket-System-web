@@ -27,14 +27,24 @@ Netz so geschützt sind:
 | Felder, Schlüssel, Sicherung aus der Oberfläche | AES-256-GCM, scrypt, HMAC-SHA256 | ja, wirksame Schlüssellänge bleibt mindestens 128 Bit |
 | Passwörter | Argon2id | ja |
 | Datensicherung auf dem Server und jede externe Kopie | ML-KEM-1024 (FIPS 203) und zusätzlich RSA-4096, Inhalt AES-256 | ja |
-| Browser ↔ Ticketsystem | TLS 1.3 mit X25519MLKEM768 | ja, wenn der Browser es anbietet; sonst X25519 |
-| Ticketsystem ↔ Datenbank | TLS 1.3 mit X25519 | nein; die Verbindung verlässt den Server nicht |
-| Mailserver, LDAP, NAS | TLS bzw. SMB 3 | hängt von der Gegenstelle ab |
-| Zertifikate, Passkeys, Signaturen von Versionen | ECDSA, RSA, EdDSA | nein, noch nicht möglich |
+| Herkunft von Datensicherungen | ML-DSA-87 (FIPS 204) | ja |
+| Signaturen von Versionen | ML-DSA-87 und zusätzlich OpenPGP (Ed25519), beide müssen stimmen | ja |
+| Browser ↔ Ticketsystem | TLS 1.3 mit X25519MLKEM768 | ja, wenn der Browser es anbietet; sonst X25519. [Erzwingbar](#nur-quantensichere-verbindungen) |
+| Ticketsystem ↔ Datenbank | Unix-Socket im Arbeitsspeicher des Servers | entfällt: keine Übertragung über ein Netz |
+| Externe Kopie auf ein NAS | SMB 3.1.1 mit AES-256, Inhalt bereits wie oben verschlüsselt | ja, für den Inhalt |
+| Mailserver, LDAP, Protokollserver | TLS | hängt von der Gegenstelle ab |
+| Zertifikate, Passkeys | ECDSA, RSA, EdDSA | nein, noch nicht möglich |
 
-Zur letzten Zeile: Browser und Zertifizierungsstellen unterstützen noch keine quantensicheren Zertifikate, bei Passkeys
-bestimmt das Gerät das Verfahren, und GnuPG kann nicht quantensicher signieren. Nachträglich lässt sich damit nichts
-entschlüsseln: Eine Signatur müsste gefälscht werden, solange sie gilt. Umgestellt wird, sobald es Unterstützung gibt.
+Zur letzten Zeile: Browser und Zertifizierungsstellen unterstützen noch keine quantensicheren Zertifikate, und bei Passkeys
+bestimmt das Gerät das Verfahren. Nachträglich lässt sich damit nichts entschlüsseln: Eine Signatur müsste gefälscht
+werden, solange sie gilt. Umgestellt wird, sobald es Unterstützung gibt.
+
+### Nur quantensichere Verbindungen
+
+Unter **Systemeinstellungen › Adresse & HTTPS** lässt sich einschalten, dass der Server nur noch X25519MLKEM768 annimmt.
+Nötig sind Chrome oder Edge ab 131, Firefox ab 132, Safari ab 26. Ein vorgeschalteter Proxy muss das Verfahren ebenfalls
+beherrschen. Wählt man zusätzlich Let’s Encrypt über Port 443, muss dessen Prüfserver es auch anbieten; zugesichert ist das
+nicht. Sicherer ist dann die Prüfung per DNS. Voreingestellt ist die Option aus.
 
 ## Feldformat (Version 1)
 
@@ -63,6 +73,20 @@ Das Token für die DNS-Bestätigung von Let’s Encrypt gehört zum Server und s
 wird direkt mit der KEK verschlüsselt (AES-256-GCM, eigener AAD-Zweck) in `dns-token.json` gespeichert
 (`domain/dnsToken.ts`). `rotate-keys.sh kek` verschlüsselt es mit der neuen KEK, bevor die alte entfernt wird.
 
+## Passwörter
+
+Argon2id mit 64 MiB Arbeitsspeicher, 3 Durchläufen, 4 parallelen Bahnen und 32 Byte Ausgabe (`domain/passwordHash.ts`).
+Die Werte entsprechen der zweiten Empfehlung aus RFC 9106 und stehen fest im Code, damit ein Update der Bibliothek sie nicht
+unbemerkt ändert. Neue Passwörter werden außerdem gegen eine mitgelieferte Liste häufiger Passwörter geprüft
+(`domain/passwordBlocklist.ts`), ohne Anfrage nach außen.
+
+## Einmalcodes (TOTP)
+
+Authenticator-Apps rechnen nach RFC 6238 mit HMAC-SHA-1, 6 Stellen und 30 Sekunden. Das ist Absicht: Viele Apps
+ignorieren andere Angaben und zeigen dann falsche Codes. Die bekannten Schwächen von SHA-1 betreffen Kollisionen. HMAC ist
+davon nicht betroffen, NIST lässt HMAC-SHA-1 dafür weiterhin zu. Gegen Phishing hilft TOTP unabhängig vom Verfahren nicht;
+dafür sind Passkeys da.
+
 ## Rotation
 
 | Anlass | Befehl (im App-Container, siehe [Betrieb](OPERATIONS.md)) |
@@ -80,6 +104,11 @@ MariaDB verschlüsselt Tabellen, Redo-/Undo-Logs, temporäre Dateien, Aria-Tabel
 (`file_key_management`, Schlüssel in `app/config/secrets/mariadb-encryption`). Nachweis:
 `app/tests/mariadb-encryption-at-rest.sh`.
 
+Die Schlüssel dafür und die KEK liegen als Dateien auf demselben Server, nur für root lesbar. Das schützt kopierte
+Datenbankdateien, nicht eine gestohlene Festplatte: Auf ihr liegen Schlüssel und Daten zusammen. Dagegen hilft die
+Verschlüsselung des ganzen Datenträgers (LUKS), am besten mit Freischaltung über TPM und PIN oder von Hand beim Start. Eine
+Anbindung an einen externen Schlüsseldienst (KMS, HSM) gibt es nicht.
+
 ## Sicherungen
 
 Datensicherungen auf dem Server (`app/scripts/backup.sh`) sind doppelt und asymmetrisch verschlüsselt. Beide privaten
@@ -96,7 +125,18 @@ Jede Sicherung hat ein eigenes Geheimnis. Gerechnet wird mit OpenSSL ab 3.5; feh
 Image des Ticketsystems in einem Container ohne Netz und Rechte (`app/scripts/post-quantum.sh`). Schlägt der
 quantensichere Teil fehl, entsteht keine Sicherung statt einer schwächeren. Sicherungen ohne diese Schicht bleiben lesbar.
 
-Die Sicherungen enthalten weder KEK noch `.env`. Das Kit selbst ist symmetrisch mit AES-256 verschlüsselt. Auf ein NAS werden genau diese Dateien kopiert, zusätzlich über SMB 3 mit erzwungener Verschlüsselung.
+**Herkunft:** Verschlüsseln kann jeder, der den öffentlichen Schlüssel hat. Deshalb ist jede Sicherung zusätzlich mit
+ML-DSA-87 signiert. Die Signatur steht am Ende der Datei (`TICKET-SYSTEM-SIG1`, 6208 Byte). Geprüft wird beim
+Wiederherstellen mit dem öffentlichen Schlüssel aus dem Wiederherstellungs-Kit, bevor etwas entschlüsselt oder geändert
+wird; eine falsche oder fehlende Signatur bricht ab. Sicherungen aus der Zeit vor den Signaturen nimmt `restore.sh` nur
+mit `--allow-unsigned` an, eine falsche Signatur nie. Der private Signaturschlüssel liegt auf dem Server (nur root): Wer
+dort root ist, kann auch gültige Sicherungen erzeugen. Die Signatur schützt vor dem Austausch auf dem NAS oder unterwegs.
+Als zweiter Vergleich stehen die Prüfsummen der letzten 1000 Sicherungen in `app/config/backup-checksums.log`.
+
+Wer eine Datei ohne `restore.sh` entschlüsselt, schneidet die Signatur vorher ab: `head -c -6208 DATEI | gpg --decrypt`.
+
+Die Sicherungen enthalten weder KEK noch `.env`. Das Kit selbst ist symmetrisch mit AES-256 verschlüsselt. Auf ein NAS werden genau diese Dateien kopiert, zusätzlich über SMB 3 mit erzwungener Verschlüsselung (nur AES-256-GCM
+oder AES-256-CCM).
 
 Sicherungen aus der Oberfläche (`domain/backup.ts`, Format 2) sind mit AES-256-GCM verschlüsselt;
 der Schlüssel entsteht per scrypt (N = 2^18, r = 8, p = 1) aus der Sicherungs-Passphrase. Der
@@ -112,12 +152,27 @@ enthielt die DEKs KEK-umhüllt und ist nur in derselben Installation einspielbar
 Schlüssel gespeichert und bleiben so beim Einspielen in eine andere Installation gültig; ältere,
 mit `COOKIE_SECRET` verknüpfte Codes werden weiterhin angenommen.
 
+## Signaturen von Versionen
+
+Als signiert gilt eine Version nur mit einem Release-Tag, der auf genau diesen Commit zeigt und beide Signaturen trägt:
+
+- **OpenPGP** (Ed25519) über den Tag, geprüft mit GnuPG.
+- **ML-DSA-87** über die Zeile `ticket-system-release-v1 tag=<Tag> commit=<Commit> manifest=<SHA-256 des Manifests>`. Sie
+  steht in der Beschreibung des Tags und ist damit zugleich von OpenPGP erfasst.
+
+Eine gefälschte Version müsste beide Verfahren brechen. Da auch der Hash des Manifests signiert ist, hängt die Echtheit der
+Dateien nicht an SHA-1 (Git). Beide öffentlichen Schlüssel stehen in `install/release-signing-key.asc`, der gemeinsame
+Fingerabdruck hat die Form `<OpenPGP-Fingerabdruck>:<SHA-256 des ML-DSA-87-Schlüssels>`. Auf dem Server liegen sie unter
+`/etc/ticket-system-updater/keys`; fehlt dort einer von beiden, wird jede Version abgelehnt.
+
 ## Transport
 
 Nur HTTPS über Caddy, ausschließlich TLS 1.3 (HSTS ohne `preload`, kein Port 80, keine Weiterleitung von HTTP, ACME nur
 per TLS-ALPN-01); hinter Reverse Proxy oder Tunnel ebenfalls HTTPS bis Caddy. Zwischen Caddy und App
-liegt ein Unix-Socket im selben Container, auf den nur diese beiden Dienste Zugriff haben. Zwischen App und
-MariaDB TLS 1.3 mit Zertifikatsprüfung.
+liegt ein Unix-Socket im selben Container, auf den nur diese beiden Dienste Zugriff haben. Auch MariaDB wird über einen
+Unix-Socket angesprochen, ihr Container hat kein Netz (`network_mode: none`). Über TCP antwortet sie nur innerhalb ihres
+eigenen Containers und auch dort nur mit TLS 1.3. Wer die App für die Entwicklung mit einer Datenbank im Netz verbindet,
+braucht in der Betriebsart `production` TLS mit Zertifikatsprüfung.
 
 Die Zertifikate für „Selbst signiert“ stellt die App selbst aus (`domain/localCertificates.ts`, ECDSA P-256):
 

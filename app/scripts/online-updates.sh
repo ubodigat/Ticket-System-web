@@ -21,9 +21,9 @@
 #         Update, hoechstens 24 Stunden. Der Updater verbraucht die Freigabe beim Start -- danach ist
 #         er wieder gesperrt, auch wenn das Update scheitert.
 #         Ohne Terminal (Automatisierung) den Commit mit --commit=<hash> bestaetigen.
-# Signaturschluessel: Ist noch keiner hinterlegt, wird der aus der installierten Version uebernommen
-#         (install/release-signing-key.asc). Ab dann muss jede Version damit signiert sein (Commit oder
-#         Release-Tag). Mit --key laesst sich ein anderer hinterlegen, z. B. nach einem Schluesselwechsel.
+# Signaturschluessel: Sind noch keine hinterlegt, werden die aus der installierten Version uebernommen
+#         (install/release-signing-key.asc: OpenPGP und ML-DSA-87). Ab dann muss jede Version einen Release-Tag
+#         mit beiden Signaturen tragen. Mit --key lassen sich andere hinterlegen, z. B. nach einem Schluesselwechsel.
 # disable zieht eine Freigabe zurueck und entfernt Update-Dienst, Konfiguration und Schluessel.
 #         Daten und laufende Anwendung bleiben unberuehrt.
 set -euo pipefail
@@ -45,6 +45,7 @@ CONF_FILE="$ROOT_PREFIX/etc/ticket-system-updater.conf"
 BIN_FILE="$ROOT_PREFIX/usr/local/libexec/ticket-system-updater"
 UNIT_DIR="$ROOT_PREFIX/etc/systemd/system"
 UPDATER="$REPO_DIR/app/scripts/updater/ticket-system-updater.sh"
+PQ_KEY="$KEY_DIR/release-signing-pq.pem"
 BRANCH=main
 APP_UID=10001
 ARM_HOURS=24
@@ -78,21 +79,20 @@ set_env_var() {
   rm -f "$tmp"
 }
 
-# Fingerabdruck des einzigen Hauptschluessels einer Datei; leer bei 0 oder mehreren Schluesseln.
-key_fingerprint() {
-  local key="$1" home pubs fpr
-  home="$(mktemp -d)"; chmod 0700 "$home"
-  if ! GNUPGHOME="$home" gpg --batch --quiet --import "$key" 2>/dev/null; then rm -rf "$home"; return 0; fi
-  pubs="$(GNUPGHOME="$home" gpg --batch --with-colons --list-keys 2>/dev/null | awk -F: '$1=="pub" {n++} END {print n+0}')"
-  fpr="$(GNUPGHOME="$home" gpg --batch --with-colons --fingerprint 2>/dev/null | awk -F: '/^fpr:/ {print $10; exit}')"
-  rm -rf "$home"
-  [[ "$pubs" == 1 ]] && printf '%s' "${fpr^^}"
-  return 0
-}
+# release_key_fingerprint, release_fingerprint_matches und release_pq_key
+# shellcheck source=updater/ticket-system-updater.sh
+source "$UPDATER"
 
-stored_fingerprints() {
+stored_pgp() {
   [[ -d "$KEY_DIR" ]] || return 0
-  GNUPGHOME="$KEY_DIR" gpg --batch --with-colons --fingerprint 2>/dev/null | awk -F: '/^fpr:/ {print $10}' | paste -sd, - || true
+  GNUPGHOME="$KEY_DIR" gpg --batch --with-colons --fingerprint 2>/dev/null | awk -F: '$1 == "pub" { want = 1 } $1 == "fpr" && want { print toupper($10); want = 0 }' | paste -sd, - || true
+}
+# Beide Schluessel wie in --fingerprint; leer, solange einer fehlt.
+stored_fingerprints() {
+  local pgp
+  [[ -s "$PQ_KEY" ]] || return 0
+  pgp="$(stored_pgp)"
+  [[ -z "$pgp" ]] || printf '%s:%s' "$pgp" "$(sed '/^-----/d' "$PQ_KEY" | base64 -d | sha256sum | cut -c1-64)"
 }
 
 systemd_call() {
@@ -100,36 +100,41 @@ systemd_call() {
   systemctl "$@"
 }
 
-# Optional: GPG-Schluessel des Herausgebers hinterlegen (Fingerabdruck per Option oder Rueckfrage).
+# Schluessel des Herausgebers hinterlegen (Fingerabdruck per Option oder Rueckfrage).
 store_key() { # datei erwarteter_fingerabdruck
   local key="$1" expected="$2" fpr answer
   command -v gpg >/dev/null 2>&1 || die "gpg fehlt (z. B. apt install gnupg)."
   [[ -f "$key" && ! -L "$key" ]] || die "Schluesseldatei $key fehlt oder ist ein Symlink."
-  fpr="$(key_fingerprint "$key")"
-  [[ -n "$fpr" ]] || die "$key muss genau einen oeffentlichen Schluessel enthalten."
+  fpr="$(release_key_fingerprint "$key")"
+  [[ -n "$fpr" ]] || die "$key muss genau einen OpenPGP- und genau einen ML-DSA-87-Schluessel enthalten."
   if [[ -n "$expected" ]]; then
-    [[ "$expected" =~ ^[A-Fa-f0-9]{40}$ ]] || die "--fingerprint erwartet 40 Hex-Zeichen."
-    [[ "${expected^^}" == "$fpr" ]] || die "Fingerabdruck passt NICHT: Schluessel $fpr, erwartet ${expected^^}. Abbruch."
+    [[ "$expected" =~ ^[A-Fa-f0-9]{40}:[A-Fa-f0-9]{64}$ ]] || die "--fingerprint erwartet 40 Hex-Zeichen, Doppelpunkt, 64 Hex-Zeichen."
+    release_fingerprint_matches "$fpr" "$expected" || die "Fingerabdruck passt NICHT: Schluessel $fpr, erwartet $expected. Abbruch."
   elif [[ -t 0 ]]; then
     printf '\nSignaturschluessel: %s\nFingerabdruck:      %s\n' "$key" "$fpr"
     printf 'Stimmt der Fingerabdruck mit dem vom Herausgeber veroeffentlichten ueberein? Zum Bestaetigen "ja" eingeben: '
     read -r answer
     [[ "$answer" == "ja" || "$answer" == "yes" ]] || die "Nicht bestaetigt -- nichts geaendert."
   else
-    die "Ohne Terminal bitte --fingerprint=<40 Hex-Zeichen> angeben (Fingerabdruck aus unabhaengiger Quelle)."
+    die "Ohne Terminal bitte --fingerprint=<Fingerabdruck beider Schluessel> angeben (Fingerabdruck aus unabhaengiger Quelle)."
   fi
   info "Signaturschluessel $fpr hinterlegen -- ab jetzt muss jede Version damit signiert sein"
   rm -rf "$KEY_DIR"
   install -d -m 0700 "$CONF_DIR" "$KEY_DIR"
-  GNUPGHOME="$KEY_DIR" gpg --batch --quiet --import "$key"
+  GNUPGHOME="$KEY_DIR" gpg --batch --quiet --import "$key" >/dev/null 2>&1 || true
+  release_pq_key "$key" > "$PQ_KEY"
+  [[ "${fpr%%:*}" == "$(stored_pgp)" ]] || die "Der OpenPGP-Schluessel liess sich nicht hinterlegen."
 }
 
 # Ohne hinterlegten Schluessel den der installierten Version festhalten. Er kommt aus demselben, bereits als
 # root ausgefuehrten Stand -- spaetere Versionen koennen ihn nicht mehr austauschen.
+# Fehlt nur der quantensichere, kommt er dazu, wenn der OpenPGP-Schluessel daneben genau der hinterlegte ist.
 pin_release_key() {
-  local key="$REPO_DIR/install/release-signing-key.asc"
+  local key="$REPO_DIR/install/release-signing-key.asc" fpr pgp
   [[ -z "$(stored_fingerprints)" && -f "$key" && ! -L "$key" ]] || return 0
-  store_key "$key" "$(key_fingerprint "$key")"
+  fpr="$(release_key_fingerprint "$key")"; pgp="$(stored_pgp)"
+  [[ -n "$fpr" && ( -z "$pgp" || "$pgp" == "${fpr%%:*}" ) ]] || return 0
+  store_key "$key" "$fpr"
 }
 
 write_policy() { # always | approve
@@ -169,12 +174,12 @@ install_service() {
   set_env_var HOST_INSTALL_DIR "$REPO_DIR"
 }
 
-# Pruefsummen (und ggf. Signatur) mit genau der Logik des Updaters pruefen.
-verify_commit() { # commit
+# Pruefsummen (und ggf. Signatur) und die Wahl der neuen Version mit genau der Logik des Updaters.
+updater() { # verify <commit> | target
   local conf rc=0
   conf="$(mktemp)"
   printf 'REPO_DIR=%q\nBRIDGE_DIR=%q\nKEY_DIR=%q\nARM_FILE=%q\n' "$REPO_DIR" "$BRIDGE_DIR" "$KEY_DIR" "$ARM_FILE" > "$conf"
-  TICKET_SYSTEM_UPDATER_CONF="$conf" bash "$UPDATER" verify "$1" || rc=$?
+  TICKET_SYSTEM_UPDATER_CONF="$conf" bash "$UPDATER" "$@" || rc=$?
   rm -f "$conf"
   return "$rc"
 }
@@ -231,15 +236,16 @@ EOF
   info "Neuen Stand von GitHub holen"
   git_repo fetch --quiet --tags origin "$BRANCH" || die "GitHub nicht erreichbar -- bitte Netzwerk pruefen und erneut versuchen."
   current="$(git_repo rev-parse HEAD)"
-  target="$(git_repo rev-parse "origin/$BRANCH")"
+  target="$(updater target)"
   [[ "$target" =~ ^[0-9a-f]{40}$ ]] || die "origin/$BRANCH nicht gefunden."
+  [[ "$(git_repo rev-parse "origin/$BRANCH")" == "$target" ]] || echo "Hinweis: Auf GitHub gibt es neuere Commits ohne gueltige Signatur des Herausgebers. Sie werden uebergangen."
   git_repo merge-base --is-ancestor "$current" "$target" || die "Der installierte Stand ist kein Vorgaenger von origin/$BRANCH -- bitte manuell pruefen."
 
   printf '\nInstalliert:   %s\n' "$(git_repo log -1 --date=short --pretty='%h  %ad  %s' "$current")"
   if [[ "$target" == "$current" ]]; then
     printf 'Neue Version:  keine -- der Server ist aktuell.\n\n'
     info "Pruefsummen des installierten Stands"
-    verify_commit "$current" || die "Pruefung fehlgeschlagen -- nichts freigegeben."
+    updater verify "$current" || die "Pruefung fehlgeschlagen -- nichts freigegeben."
   else
     printf 'Neue Version:  %s\n' "$(git_repo log -1 --date=short --pretty='%h  %ad  %s' "$target")"
     printf 'Commit:        %s\n\nAenderungen:\n' "$target"
@@ -247,12 +253,12 @@ EOF
     printf '%s\n' "${changes:-  (nur Merge-Commits)}"
     printf '\n'
     info "Pruefsummen der neuen Version"
-    verify_commit "$target" || die "Pruefung fehlgeschlagen -- nichts freigegeben."
+    updater verify "$target" || die "Pruefung fehlgeschlagen -- nichts freigegeben."
   fi
   printf '\n'
 
   if [[ -n "$confirm" ]]; then
-    [[ "$confirm" == "$target" ]] || die "--commit passt NICHT zum aktuellen Stand auf GitHub ($target). Nichts freigegeben."
+    [[ "$confirm" == "$target" ]] || die "--commit passt NICHT zur neuen Version ($target). Nichts freigegeben."
   elif [[ -t 0 ]]; then
     if [[ "$target" == "$current" ]]; then
       printf 'Freigabe fuer "Erneut ausrollen" oder "Zuruecksetzen" erteilen? Zum Bestaetigen "ja" eingeben: '

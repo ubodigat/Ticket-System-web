@@ -23,6 +23,7 @@ import { pipeline } from 'node:stream/promises';
 import { sql, type Kysely } from 'kysely';
 import { z } from 'zod';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { createPendingDownloads } from '../../domain/pendingDownloads.js';
 import { requireSuperadmin } from './session.js';
 import { routeError } from './routeError.js';
 import { requireStepUp } from './stepUp.js';
@@ -56,6 +57,7 @@ export const BACKUP_EXCLUDED_TABLES = new Set(['schema_state', 'crypto_jobs', 's
 // eingespielten Daten noch brauchen, koennten entfernt werden.
 const CLEARED_AFTER_RESTORE = ['sessions', 'mfa_flows', 'mfa_devices', 'jobs', 'crypto_jobs'] as const;
 const STAGE_TTL_MS = 15 * 60 * 1000;
+const DOWNLOAD_TTL_MS = 5 * 60 * 1000;
 const INSERT_BATCH_ROWS = 200;
 const INSERT_BATCH_BYTES = 2 * 1024 * 1024;
 
@@ -148,6 +150,7 @@ export function registerBackupRoutes(app: FastifyInstance, deps: BackupRouteDeps
   };
   const newFile = async () => join(await (workDir ??= prepareDir()), `${randomUUID()}.tsbackup`);
   const removeFile = (path: string) => rm(path, { force: true }).catch(err => app.log.error({ err }, 'Sicherungsdatei konnte nicht geloescht werden'));
+  const downloads = createPendingDownloads(removeFile, DOWNLOAD_TTL_MS);
   if (deps.env.DATA_DIR) app.addHook('onReady', async () => { await (workDir ??= prepareDir()); });
   app.addHook('onClose', async () => { if (workDir) await rm(await workDir, { recursive: true, force: true }); });
 
@@ -183,8 +186,8 @@ export function registerBackupRoutes(app: FastifyInstance, deps: BackupRouteDeps
     }
   };
 
-  // Sicherung erstellen: verschluesselte Datei als Download. Hash und Passphrase stehen im Kopf der Antwort
-  // (X-Backup-Sha256, X-Backup-Passphrase) und werden nur dieses eine Mal angezeigt.
+  // Sicherung erstellen. Hash und Passphrase stehen nur in dieser Antwort und werden nur dieses eine Mal angezeigt -- im Inhalt,
+  // nicht in Kopfzeilen (Security-Audit I-10). Die verschluesselte Datei holt der Browser danach einmal ab.
   app.post('/api/v2/system/backup', { config: { rateLimit: { max: 5, timeWindow: '1 hour', keyGenerator: req => req.ticketSession?.uid ?? req.ip } } }, async (req, reply) => {
     try {
       const session = requireSuperadmin(req);
@@ -235,17 +238,29 @@ export function registerBackupRoutes(app: FastifyInstance, deps: BackupRouteDeps
       const hash = result.file.sha256;
       await audit(app, session, 'system.backup_created', { sha256: hash, size: result.file.size, tables: result.tableCount, rows: result.rowCount, release: APP_RELEASE });
       const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-      return reply
-        .header('content-type', 'application/octet-stream')
-        .header('content-disposition', `attachment; filename="ticketsystem-sicherung-${stamp}.tsbackup"`)
-        .header('cache-control', 'no-store')
-        .header('x-backup-sha256', hash)
-        .header('x-backup-passphrase', passphrase)
-        .header('content-length', result.file.size)
-        // Fertig heruntergeladen oder abgebrochen: die Datei wird nicht mehr gebraucht.
-        .send(createReadStream(path).on('close', () => void removeFile(path)));
+      const name = `ticketsystem-sicherung-${stamp}.tsbackup`;
+      const id = downloads.add({ uid: session.uid, path, name, size: result.file.size });
+      return reply.header('cache-control', 'no-store').send({ id, name, size: result.file.size, sha256: hash, passphrase });
     } catch (error) {
       if (error instanceof BackupError) return reply.code(error.code === 'backup_too_large' ? 413 : error.code === 'backup_storage_full' ? 507 : 400).send({ error: error.code });
+      return routeError(app, reply, error);
+    }
+  });
+
+  // Ohne HEAD-Route: sie wuerde die Datei verbrauchen, ohne sie auszuliefern.
+  app.get<{ Params: { id: string } }>('/api/v2/system/backup/download/:id', { exposeHeadRoute: false }, async (req, reply) => {
+    try {
+      const session = requireSuperadmin(req);
+      const file = downloads.take(req.params.id, session.uid);
+      if (!file) return reply.code(404).send({ error: 'backup_download_expired' });
+      return reply
+        .header('content-type', 'application/octet-stream')
+        .header('content-disposition', `attachment; filename="${file.name}"`)
+        .header('cache-control', 'no-store')
+        .header('content-length', file.size)
+        // Fertig heruntergeladen oder abgebrochen: die Datei wird nicht mehr gebraucht.
+        .send(createReadStream(file.path).on('close', () => void removeFile(file.path)));
+    } catch (error) {
       return routeError(app, reply, error);
     }
   });

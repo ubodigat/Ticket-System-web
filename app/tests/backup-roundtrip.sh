@@ -41,12 +41,19 @@ fi
 exit 0
 EOF
 cat > "$work/kem.mjs" <<'EOF'
-import { createPrivateKey, createPublicKey, decapsulate, encapsulate, generateKeyPairSync } from 'node:crypto';
+import { createPrivateKey, createPublicKey, decapsulate, encapsulate, generateKeyPairSync, sign, verify } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 const args = process.argv[2];
-const input = args.includes('genpkey') ? '' : readFileSync(0, 'utf8');
-if (args.includes('genpkey')) {
-  const pair = generateKeyPairSync('ml-kem-1024');
+const input = /genpkey|openssl version/.test(args) ? '' : readFileSync(0, 'utf8');
+const lines = input.split('\n');
+if (args.includes('openssl version')) {
+  console.log('OpenSSL 3.5');
+} else if (args.includes('pkeyutl -sign')) {
+  console.log(sign(null, Buffer.from(lines[0]), createPrivateKey(lines.slice(1).join('\n'))).toString('base64'));
+} else if (args.includes('pkeyutl -verify')) {
+  process.exit(verify(null, Buffer.from(lines[0]), createPublicKey(lines.slice(2).join('\n')), Buffer.from(lines[1], 'base64')) ? 0 : 1);
+} else if (args.includes('genpkey')) {
+  const pair = generateKeyPairSync(args.includes('ML-DSA-87') ? 'ml-dsa-87' : 'ml-kem-1024');
   process.stdout.write(pair.privateKey.export({ type: 'pkcs8', format: 'pem' }) + pair.publicKey.export({ type: 'spki', format: 'pem' }));
 } else if (args.includes('-encap')) {
   const result = encapsulate(createPublicKey(input));
@@ -66,7 +73,8 @@ kit="$(sed -n 's/^==> Wiederherstellungs-Kit: //p' "$work/init.log")"
 [[ -f "$kit" && -f "$fake/app/config/secrets/backup-recipient.asc" ]]
 grep -q 'BEGIN PGP PUBLIC KEY BLOCK' "$fake/app/config/secrets/backup-recipient.asc"
 grep -q 'BEGIN PUBLIC KEY' "$fake/app/config/secrets/backup-recipient-pq.pem"
-refute grep -rlE --exclude='*.sh' --exclude="$(basename "$kit")" 'PRIVATE KEY( BLOCK)?-----' "$fake/app"
+# Auf dem Server bleibt nur der Schluessel zum Signieren, keiner zum Lesen.
+[[ "$(grep -rlE --exclude='*.sh' --exclude="$(basename "$kit")" 'PRIVATE KEY( BLOCK)?-----' "$fake/app")" == "$fake/app/config/secrets/backup-signing-pq.key" ]]
 refute grep -a -q "$kek" "$kit"
 
 # 2. Datensicherung: verschluesselt, ohne KEK/.env, kein Klartext-Rest, Status fuer die Oberflaeche.
@@ -77,12 +85,13 @@ refute gpg --batch --quiet --decrypt "$data"   # ohne privaten Schluessel nicht 
 [[ -z "$(find "$fake/app/backups" -name '.work.*' -o -name '*.partial')" ]]
 grep -q '^offsite=none$' "$work/state/backup.env"
 grep -q '^lastBackupAt=20' "$work/state/backup.env"
-grep -q '^postQuantum=1$' "$work/state/backup.env"
+grep -q '^postQuantum=1$' "$work/state/backup.env"; grep -q '^signed=1$' "$work/state/backup.env"
+grep -q "^$(sha256sum < "$data" | cut -d' ' -f1)  $(basename "$data")  20" "$fake/app/config/backup-checksums.log"
 grep -q 'Keine externe Kopie' "$work/backup.log"
 
 # 3. Restore-Test mit Kit: entschluesseln und Inhalt pruefen, ohne etwas zu veraendern.
 BACKUP_KIT_PASSPHRASE='kit-passphrase-1234567890' bash "$fake/app/scripts/restore.sh" --verify "$kit" "$data" > "$work/verify.log"
-grep -q 'Restore-Test erfolgreich' "$work/verify.log"
+grep -q 'Restore-Test erfolgreich' "$work/verify.log"; grep -q 'Signatur gültig' "$work/verify.log"; grep -q 'Prüfsumme steht im Verzeichnis' "$work/verify.log"
 refute env BACKUP_KIT_PASSPHRASE='falsche-passphrase-123456' bash "$fake/app/scripts/restore.sh" --verify "$kit" "$data"
 # Abgeschnittene Sicherung faellt auf, obwohl alle Tabellen vorne stehen.
 head -c "$(($(wc -c < "$data") - 2000))" "$data" > "$work/cut.sql.gz.gpg"
@@ -105,12 +114,34 @@ rm "$target"
 # 4. Das Kit enthaelt KEK, .env und den privaten Sicherungsschluessel.
 mkdir "$work/kit"
 gpg --batch --quiet --pinentry-mode loopback --passphrase 'kit-passphrase-1234567890' --decrypt "$kit" | tar -C "$work/kit" -xzf -
-[[ -f "$work/kit/secrets/app.kek" && -f "$work/kit/env" && -f "$work/kit/backup-private.asc" && -f "$work/kit/backup-private-pq.pem" ]]
+[[ -f "$work/kit/secrets/app.kek" && -f "$work/kit/env" && -f "$work/kit/backup-private.asc" && -f "$work/kit/backup-private-pq.pem" && -f "$work/kit/backup-signing-pq.key" && -f "$work/kit/backup-signing-pq.pem" ]]
+
+# Herkunft: Wer nur die oeffentlichen Schluessel oder den Ablageort hat, kann keine Sicherung unterschieben.
+restore_fails() { # erwartete meldung, dann die argumente fuer restore.sh
+  local expected="$1"; shift
+  if BACKUP_KIT_PASSPHRASE='kit-passphrase-1234567890' bash "$fake/app/scripts/restore.sh" "$@" > "$work/refused.log" 2>&1; then echo "Angenommen trotz: $expected" >&2; exit 1; fi
+  grep -q "$expected" "$work/refused.log" || { cat "$work/refused.log" >&2; exit 1; }
+}
+signature_bytes=6208
+body=$(($(wc -c < "$data") - signature_bytes))
+head -c "$body" "$data" > "$work/stripped"
+restore_fails 'nicht signiert' --verify "$kit" "$work/stripped"
+BACKUP_KIT_PASSPHRASE='kit-passphrase-1234567890' bash "$fake/app/scripts/restore.sh" --allow-unsigned --verify "$kit" "$work/stripped" > "$work/unsigned.log" 2>&1
+grep -q 'nicht nachgewiesen' "$work/unsigned.log"; grep -q 'Restore-Test erfolgreich' "$work/unsigned.log"
+# Anderer Inhalt, anderer Zeitpunkt oder die Signatur eines fremden Servers: abgelehnt, auch mit --allow-unsigned.
+{ head -c $((body - 1)) "$data"; printf 'X'; tail -c "$signature_bytes" "$data"; } > "$work/changed"
+{ head -c "$body" "$data"; tail -c "$signature_bytes" "$data" | sed 's/^TICKET-SYSTEM-SIG1 20/TICKET-SYSTEM-SIG1 21/'; } > "$work/redated"
+cp "$work/stripped" "$work/foreign"
+( export WORK_DIR="$work"; source "$fake/app/scripts/post-quantum.sh"; pq_generate_signing "$work/foreign.key" "$work/foreign.pem"; pq_sign_backup "$work/foreign.key" "$work/foreign" 20260101-000000 )
+for file in changed redated foreign; do
+  restore_fails 'Signatur ist ungültig' --verify "$kit" "$work/$file"
+  restore_fails 'Signatur ist ungültig' --allow-unsigned --verify "$kit" "$work/$file"
+done
 
 # 5. Beide Schichten wirken: Mit dem klassischen Schluessel allein (Annahme: gebrochen) bleibt der Inhalt zu.
 broken="$work/broken"; (umask 077; mkdir "$broken")
 GNUPGHOME="$broken" gpg --batch --quiet --import "$work/kit/backup-private.asc"
-outer() { GNUPGHOME="$broken" gpg --batch --quiet --decrypt "$1" 2>/dev/null; }
+outer() { head -c -"$signature_bytes" "$1" | GNUPGHOME="$broken" gpg --batch --quiet --decrypt 2>/dev/null; }
 outer "$data" > "$work/outer"
 [[ "$(head -c 18 "$work/outer")" == 'TICKET-SYSTEM-PQ1 ' ]]
 tail -n +2 "$work/outer" > "$work/inner"
@@ -132,15 +163,16 @@ verify kit-passphrase-1234567890 "$kit" "$data"
 
 # 7. Aeltere Installation ohne quantensicheren Schluessel: Die Sicherung laeuft mit Warnung weiter. Nach dem Erneuern gilt
 # das neue Kit, das alte liest weiter die alten Sicherungen.
-rm "$fake/app/config/secrets/backup-recipient-pq.pem"; sleep 1
+rm "$fake/app/config/secrets/backup-recipient-pq.pem" "$fake/app/config/secrets/backup-signing-pq.key"; sleep 1
 bash "$fake/app/scripts/backup.sh" > /dev/null 2> "$work/classic.log"
-grep -q 'renew-keys' "$work/classic.log"; grep -q '^postQuantum=0$' "$work/state/backup.env"
+grep -q 'renew-keys' "$work/classic.log"; grep -q '^postQuantum=0$' "$work/state/backup.env"; grep -q '^signed=0$' "$work/state/backup.env"
 classic="$(newest)"
 refute env BACKUP_KIT_PASSPHRASE='kit-passphrase-1234567890' bash "$fake/app/scripts/backup.sh" --init-keys
 sleep 1; BACKUP_KIT_PASSPHRASE='kit-passphrase-0987654321' bash "$fake/app/scripts/backup.sh" --renew-keys > "$work/renew.log"
 new_kit="$(sed -n 's/^==> Wiederherstellungs-Kit: //p' "$work/renew.log")"
 sleep 1; bash "$fake/app/scripts/backup.sh" > /dev/null
-verify kit-passphrase-1234567890 "$kit" "$classic"
+restore_fails 'nicht signiert' --verify "$kit" "$classic"
+BACKUP_KIT_PASSPHRASE='kit-passphrase-1234567890' bash "$fake/app/scripts/restore.sh" --allow-unsigned --verify "$kit" "$classic" > /dev/null 2>&1
 verify kit-passphrase-0987654321 "$new_kit" "$(newest)"
 refute verify kit-passphrase-1234567890 "$kit" "$(newest)"
 
@@ -148,4 +180,10 @@ refute verify kit-passphrase-1234567890 "$kit" "$(newest)"
 before="$(ls "$fake/app/backups" | wc -l)"; printf 'kaputt\n' > "$fake/app/config/secrets/backup-recipient-pq.pem"; sleep 1
 refute bash "$fake/app/scripts/backup.sh"
 [[ "$(ls "$fake/app/backups" | wc -l)" == "$before" ]]
-echo "Backup: hybrid post-quantum data backups, separate recovery kit, no secrets or plaintext left on the server, restore test: OK"
+
+# 9. Eigene Sicherungsschluessel (install.sh --backup-public-key): nur den Signaturschluessel ergaenzen, nie ueberschreiben.
+rm "$fake/app/config/secrets/backup-signing-pq.key" "$fake/app/config/secrets/backup-signing-pq.pem"
+bash "$fake/app/scripts/backup.sh" --signing-key > "$work/signing.log"
+grep -q 'BEGIN PUBLIC KEY' "$fake/app/config/secrets/backup-signing-pq.pem"
+refute bash "$fake/app/scripts/backup.sh" --signing-key
+echo "Backup: hybrid post-quantum data backups, ML-DSA-87 signatures, separate recovery kit, no secrets or plaintext left on the server, restore test: OK"
