@@ -14,7 +14,7 @@ import type { Env } from '../src/config/env.js';
 const routesDir = new URL('../src/http/routes/', import.meta.url);
 const routes = readdirSync(routesDir, { recursive: true, encoding: 'utf8' }).filter(file => file.endsWith('.ts')).flatMap(file =>
   [...readFileSync(new URL(file.replaceAll('\\', '/'), routesDir), 'utf8').matchAll(/\b(?:app|scoped)\.(get|post|put|patch|delete)\(\s*'(\/api\/v2\/[^']+)'/g)]
-    .map(match => ({ method: match[1]!.toUpperCase() as 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', url: match[2]!.replace(/:([A-Za-z]+)/g, 'probe-$1') })));
+    .map(match => ({ method: match[1]!.toUpperCase() as 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', url: match[2]!.replace(':part', '0').replace(/:([A-Za-z]+)/g, 'probe-$1') })));
 
 function fakeDb(): Kysely<Database> {
   return new Kysely<Database>({ dialect: {

@@ -10,6 +10,7 @@ Contributors: see CONTRIBUTORS.md and CHANGES.md.
 import type { FastifyInstance } from 'fastify';
 import { decryptUserProfile, encryptUserProfile, userProfileSchema } from '../../../domain/userProfile.js';
 import { z } from 'zod';
+import { optionalIdField, singleLine } from '../../../domain/inputFields.js';
 import { randomUUID } from 'node:crypto';
 import { requireSession, requireAdmin } from '../session.js';
 import { ensureDek } from '../../../crypto/dekService.js';
@@ -26,12 +27,12 @@ import { type UsersRouteDeps, loadContactDeks, encryptContactField, parseJsonObj
 // Granulare Zusatzrechte fuer Admin-Konten: Katalog mit Oberbegriffen in domain/adminPermissions.ts.
 
 const createUserSchema = z.object({
-  account_valid_until: z.string().refine(isValidAccountDate, 'invalid_date').nullable().optional(),
+  account_valid_until: z.string().max(40).refine(isValidAccountDate, 'invalid_date').nullable().optional(),
   username: z.string().trim().min(1).max(64).regex(/^[\p{L}\p{N}_.-]+$/u, 'Nur Buchstaben, Zahlen, _, ., - erlaubt'),
   // Security-Audit N4: einheitlich 14 Zeichen wie beim Setup-Assistenten (setup.ts) -- vorher
   // galten für Admin-angelegte Konten/Passwortänderungen abweichend nur 12 Zeichen.
   password: z.string().min(14).max(512),
-  name: z.string().trim().min(1).max(255),
+  name: singleLine(255).min(1),
   email: z.string().email().max(255),
   role: z.enum(['user', 'admin', 'superadmin']),
   // Gruppenzugehoerigkeiten (beliebig viele, siehe Tabelle user_groups).
@@ -44,7 +45,7 @@ const createUserSchema = z.object({
   mobile: z.string().trim().max(64).nullable().optional(),
   job_title: z.string().trim().max(255).nullable().optional(),
   office_location: z.string().trim().max(255).nullable().optional(),
-  supervisor_user_id: z.string().nullable().optional(),
+  supervisor_user_id: optionalIdField.nullable().optional(),
   permissions: userPermissionsSchema.optional(),
   // Security-Audit N7: LDAP-Login ist Opt-in je Konto, Standard false (siehe migration 0033).
   ldap_login_enabled: z.boolean().optional(),
@@ -53,8 +54,8 @@ const createUserSchema = z.object({
 });
 
 const updateUserSchema = z.object({
-  account_valid_until: z.string().refine(isValidAccountDate, 'invalid_date').nullable().optional(),
-  name: z.string().trim().min(1).max(255).optional(),
+  account_valid_until: z.string().max(40).refine(isValidAccountDate, 'invalid_date').nullable().optional(),
+  name: singleLine(255).min(1).optional(),
   email: z.string().email().max(255).optional(),
   role: z.enum(['user', 'admin']).optional(),
   // Gruppenzugehoerigkeiten (beliebig viele, siehe Tabelle user_groups).
@@ -68,7 +69,7 @@ const updateUserSchema = z.object({
   mobile: z.string().trim().max(64).nullable().optional(),
   job_title: z.string().trim().max(255).nullable().optional(),
   office_location: z.string().trim().max(255).nullable().optional(),
-  supervisor_user_id: z.string().nullable().optional(),
+  supervisor_user_id: optionalIdField.nullable().optional(),
   account_archived: z.boolean().optional(),
   locked_permanent: z.boolean().optional(),
   // Security-Audit N7: LDAP-Login ist Opt-in je Konto, nur eine Superadmin-Person darf es
@@ -76,10 +77,10 @@ const updateUserSchema = z.object({
   ldap_login_enabled: z.boolean().optional(),
   permissions: userPermissionsSchema.optional(),
   profile: userProfileSchema.optional(),
-  notif_prefs: z.record(z.string(), z.object({
+  notif_prefs: z.record(z.string().regex(/^[A-Za-z0-9_-]{1,64}$/), z.object({
     app: z.boolean().optional(),
     email: z.boolean().optional()
-  })).optional()
+  })).refine(value => Object.keys(value).length <= 100, 'too_many_entries').optional()
 });
 
 const deleteUserQuerySchema = z.object({

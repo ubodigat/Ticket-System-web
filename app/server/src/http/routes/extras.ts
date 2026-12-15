@@ -9,6 +9,7 @@ Contributors: see CONTRIBUTORS.md and CHANGES.md.
 // V2 Notifications, Account-Requests, Attachments, Audit-Log API
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
+import { idField, optionalIdField, singleLine } from '../../domain/inputFields.js';
 import { randomUUID } from 'node:crypto';
 import { requireSession, requireAdmin } from './session.js';
 import { routeError } from './routeError.js';
@@ -33,16 +34,16 @@ export interface ExtrasRouteDeps {
 const MAX_PENDING_ACCOUNT_REQUESTS = 500;
 
 const accountRequestSchema = z.object({
-  name: z.string().trim().min(1).max(255),
+  name: singleLine(255).min(1),
   email: z.string().email().max(255),
-  company: z.string().trim().max(255).optional(),
+  company: singleLine(255).optional(),
   reason: z.string().trim().max(5000).optional()
 });
 
 const createNotificationSchema = z.object({
-  recipient_user_ids: z.array(z.string().min(1)).min(1).max(200),
-  type: z.string().trim().min(1).max(64),
-  ticket_id: z.string().optional(),
+  recipient_user_ids: z.array(idField).min(1).max(200),
+  type: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/),
+  ticket_id: idField.optional(),
   message: z.string().trim().min(1).max(2000)
 });
 
@@ -53,9 +54,9 @@ const sendPreview = (reply: FastifyReply, pdf: Buffer) => reply.header('cache-co
   .header('content-security-policy', "default-src 'none'; frame-ancestors 'self'").type('application/pdf').send(pdf);
 
 const attachmentSchema = z.object({
-  ticket_id: z.string().min(1),
-  message_id: z.string().optional(),
-  note_id: z.string().optional(),
+  ticket_id: idField,
+  message_id: optionalIdField.optional(),
+  note_id: optionalIdField.optional(),
   filename: z.string().trim().min(1).max(255).refine(
     name => !/[<>:"/\\|?*\x00-\x1F]/.test(name),
     'Ungültiger Dateiname'
@@ -426,7 +427,7 @@ export function registerExtrasV2Routes(app: FastifyInstance, deps: ExtrasRouteDe
     scoped.post('/api/v2/previews/office', {
       bodyLimit: 15 * 1024 * 1024,
       onRequest: async (req, reply) => { try { requireSession(req); } catch (error) { return routeError(app, reply, error); } },
-      config: { rateLimit: { max: 20, timeWindow: '10 minutes', keyGenerator: req => req.ticketSession?.uid ?? req.ip } }
+      config: { rateLimit: { max: 20, timeWindow: '10 minutes' } }
     }, async (req, reply) => {
       try {
         requireSession(req);
@@ -507,7 +508,8 @@ export function registerExtrasV2Routes(app: FastifyInstance, deps: ExtrasRouteDe
         filename: fieldCipher.encryptField(validated.safeFilename, filenameDek, attachmentCtx('filename', id)),
         mime_type: validated.mimeType,
         size_bytes: validated.sizeBytes,
-        data_b64: fieldCipher.encryptField(parsed.data.data_b64, dataDek, attachmentCtx('data', id))
+        // Gespeichert wird genau das Gepruefte, nicht der Text aus der Anfrage.
+        data_b64: fieldCipher.encryptField(validated.buffer.toString('base64'), dataDek, attachmentCtx('data', id))
       }).execute();
 
       return reply.code(201).send({ id, filename: validated.safeFilename, size_bytes: validated.sizeBytes, mime_type: validated.mimeType });
@@ -568,7 +570,8 @@ export function registerExtrasV2Routes(app: FastifyInstance, deps: ExtrasRouteDe
 
   const createListViewSchema = z.object({
     name: z.string().trim().min(1).max(128),
-    filters: z.record(z.string(), z.unknown()),
+    // Nur Filterwerte; Aufbau und Groesse begrenzt, weil geteilte Ansichten an alle gehen.
+    filters: z.record(z.string().max(64), z.unknown()).refine(value => JSON.stringify(value).length <= 10_000, 'filters_too_large'),
     is_shared: z.boolean().default(false)
   });
 

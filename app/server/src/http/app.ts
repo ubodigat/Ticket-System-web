@@ -6,19 +6,21 @@ The Original Developer is the Initial Developer: U:Bodigat.
 The Initial Developer of the Original Code is U:Bodigat. All portions of the code written by U:Bodigat are Copyright (c) 2026 U:Bodigat. All Rights Reserved.
 Contributors: see CONTRIBUTORS.md and CHANGES.md.
 */
-import { timingSafeEqual } from 'node:crypto';
 import Fastify, { type FastifyInstance } from 'fastify';
 import helmet from '@fastify/helmet';
 import cookie from '@fastify/cookie';
 import rateLimit from '@fastify/rate-limit';
 import { createRateLimitStore } from './rateLimitStore.js';
+import { applyDefaultRateLimit, limitBeforeRouteChecks, clientKey, type BucketLimit } from './rateLimits.js';
+import { addResponseHeaders, csrfTokenFor, csrfTokenValid, foreignOrigin, invalidRouteParam, MUTATING_METHODS } from './requestGuards.js';
 import type { Kysely } from 'kysely';
 import type { Env } from '../config/env.js';
 import type { Database } from '../db/types.js';
 import type { KeyProvider } from '../crypto/keyProvider.js';
 import { registerHealthRoutes } from './routes/health.js';
 import { registerSetupRoutes } from './routes/setup.js';
-import { registerAuthRoutes, csrfCookieName } from './routes/auth.js';
+import { registerAuthRoutes } from './routes/auth.js';
+import { csrfCookieName, csrfCookieOptions, sessionCookieName } from './cookies.js';
 import { registerTicketsV2Routes } from './routes/tickets.js';
 import { registerReportRoutes } from './routes/reports.js';
 import { registerRetentionRoutes } from './routes/retention.js';
@@ -47,11 +49,6 @@ import { recordActivity } from '../domain/activityLog.js';
 import { ticketRouteGuard } from '../domain/ticketAccess.js';
 import { safeRequestLog, safeErrorLog } from './logPrivacy.js';
 
-const sameToken = (a: string, b: string): boolean => {
-  const left = Buffer.from(a), right = Buffer.from(b);
-  return left.length === right.length && timingSafeEqual(left, right);
-};
-
 function timestampMillis(value: Date | string | null | undefined): number {
   if (!value) return 0;
   if (value instanceof Date) return value.getTime();
@@ -72,6 +69,10 @@ const CSP_DIRECTIVES = {
   fontSrc: ["'self'"],
   connectSrc: ["'self'"],
   frameSrc: ["'self'"],
+  workerSrc: ["'self'"],
+  manifestSrc: ["'self'"],
+  mediaSrc: ["'none'"],
+  scriptSrcAttr: ["'none'"],
   frameAncestors: ["'none'"],
   baseUri: ["'none'"],
   formAction: ["'self'"],
@@ -120,6 +121,11 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   app.decorate('db', deps.db);
   app.decorateRequest('ticketSession', null);
   app.decorateRequest('auditDetail', null);
+  app.decorateRequest('csrfToken', null);
+
+  // Nur JSON (und in einzelnen Routen Binaerdaten): Fastify nimmt sonst auch text/plain an -- den einzigen Inhaltstyp
+  // mit frei waehlbarem Text, den eine fremde Seite ohne Rueckfrage des Browsers abschicken kann.
+  app.removeContentTypeParser('text/plain');
 
   // Routen ohne eigenes try/catch (z.B. mfa-verify, account-requests) landeten bisher im
   // Fastify-Standardhandler, der bei 500ern die rohe Fehlermeldung (MariaDB-Texte mit Tabellen-/
@@ -145,6 +151,16 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     secret: deps.env.COOKIE_SECRET
   });
 
+  // Vor allem anderen: Header fuer jede Antwort, keine Anfragen fremder Webseiten, keine ungueltigen Kennungen.
+  app.addHook('onSend', async (req, reply, payload) => { addResponseHeaders(req, reply); return payload; });
+  app.addHook('onRequest', async (req, reply) => {
+    if (foreignOrigin(req)) {
+      req.log.warn({ event: 'request.foreign_origin', method: req.method, url: req.routeOptions.url }, 'Anfrage einer fremden Webseite abgewiesen');
+      return reply.code(403).send({ error: 'foreign_origin' });
+    }
+    if (invalidRouteParam(req.params)) return reply.code(404).send({ error: 'not_found' });
+  });
+
   // Rollen/Sperr-/Archiv-Status standen bisher nur im signierten Cookie (bis zu 8h gueltig) und
   // wurden nie erneut gegen die Datenbank geprueft -- eine Rollenaenderung, Sperrung oder
   // Archivierung griff dadurch erst nach Ablauf/Neu-Login, nicht sofort. Dieser Hook laedt den
@@ -154,7 +170,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   // req.unsignCookie (vom cookie-Plugin bereitgestellt) bei Ausfuehrung noch nicht und jede
   // einzelne Anfrage (auch /health) wirft sofort einen ungefangenen Fehler.
   app.addHook('onRequest', async (req, reply) => {
-    const raw = req.cookies?.['__Host-ticket_session'] || req.cookies?.ticket_session;
+    const raw = req.cookies?.[sessionCookieName(req)];
     if (!raw) { req.ticketSession = null; return; }
     const unsigned = req.unsignCookie(raw);
     if (!unsigned.valid || !unsigned.value) { req.ticketSession = null; return; }
@@ -206,6 +222,11 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
         return;
       }
       req.ticketSession = { uid: parsed.uid, username: row.username, role: row.role };
+      req.csrfToken = csrfTokenFor(deps.env.COOKIE_SECRET, parsed.sid);
+      // Fehlt das Token im Browser oder gehoert es zu einer anderen Sitzung, beim naechsten Lesen neu setzen.
+      if (!MUTATING_METHODS.has(req.method) && req.cookies[csrfCookieName(req)] !== req.csrfToken) {
+        reply.setCookie(csrfCookieName(req), req.csrfToken, csrfCookieOptions(req, policy.sessionTimeoutMinutes));
+      }
     } catch (err) {
       // Datenbank nicht erreichbar (z.B. Neustart waehrend eines Updates): niemand gilt als angemeldet. Das ist
       // aber keine abgelaufene Sitzung -- 503 statt 401, sonst meldet die Oberflaeche die Person faelschlich ab.
@@ -215,23 +236,17 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     }
   });
 
-  // CSRF-Schutz (Double-Submit-Cookie), zweite Verteidigungsschicht zusätzlich zu
-  // SameSite=Lax/fehlender CORS-Freigabe: jede mutierende Anfrage einer angemeldeten Person muss
-  // den Wert aus dem (nicht-httpOnly) CSRF-Cookie als x-csrf-token-Header zurückgeben. Eine
-  // fremde Seite kann diesen Header nicht mitschicken (kein Zugriff auf das Cookie wegen
-  // Same-Origin-Policy), selbst wenn SameSite künftig umgangen würde. Gilt nur, wenn bereits eine
-  // gültige Session erkannt wurde -- Login/Setup/MFA-Verify sind unauthentifiziert und daher
-  // ausgenommen (für sie greift stattdessen das Rate-Limit + der Account-Lockout).
-  const CSRF_PROTECTED_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+  // CSRF-Schutz in drei unabhaengigen Schichten: SameSite=Strict-Cookies (cookies.ts), die Herkunftspruefung oben
+  // (gilt auch ohne Anmeldung) und hier ein Token, das fest zur Sitzung gehoert. Jede veraendernde Anfrage einer
+  // angemeldeten Person muss es als x-csrf-token-Header mitschicken; eine fremde Seite kann es nicht lesen.
   app.addHook('onRequest', async (req, reply) => {
-    if (!req.ticketSession || !CSRF_PROTECTED_METHODS.has(req.method)) return;
-    const cookieToken = req.cookies?.[csrfCookieName(req)];
-    const headerToken = req.headers['x-csrf-token'];
-    if (!cookieToken || typeof headerToken !== 'string' || !sameToken(headerToken, cookieToken)) {
-      reply.code(403).send({ error: 'csrf_failed' });
+    if (!req.ticketSession || !MUTATING_METHODS.has(req.method)) return;
+    if (!req.csrfToken || !csrfTokenValid(req, req.csrfToken, req.cookies[csrfCookieName(req)])) {
+      return reply.code(403).send({ error: 'csrf_failed' });
     }
   });
 
+  app.addHook('onRoute', applyDefaultRateLimit);
   await app.register(rateLimit, {
     global: true,
     // Die Oberfläche lädt beim Start mehrere JS-/Vendor-Assets und danach parallel Settings,
@@ -251,6 +266,11 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     // 11.2.0 geltenden) Default zu verlassen.
     ipv6Subnet: 64
   });
+  app.addHook('onRoute', limitBeforeRouteChecks);
+
+  // Unbekannte Adressen bekommen ein eigenes, enges Limit: Ein Scanner probiert sonst beliebig viele Pfade durch.
+  app.setNotFoundHandler({ preHandler: app.rateLimit({ max: 120, timeWindow: '1 minute', keyGenerator: clientKey, bucket: 'not-found' } as BucketLimit) },
+    async (_req, reply) => reply.code(404).send({ error: 'not_found' }));
 
   // Lueckenloses Systemprotokoll: jede veraendernde Aktion und jeder Zugriff auf besonders
   // schuetzenswerte Daten, inklusive abgelehnter Versuche. Laeuft nach dem Senden der Antwort, ein
@@ -302,5 +322,7 @@ declare module 'fastify' {
     ticketSession: { uid: string; username: string; role: 'user' | 'admin' | 'superadmin' } | null;
     // Optionale Zusatzangaben fuer das Systemprotokoll (z.B. Ticketnummer eines neu angelegten Tickets).
     auditDetail: Record<string, unknown> | null;
+    // Zur Sitzung gehoerendes CSRF-Token (requestGuards.ts), nur bei gueltiger Anmeldung.
+    csrfToken: string | null;
   }
 }

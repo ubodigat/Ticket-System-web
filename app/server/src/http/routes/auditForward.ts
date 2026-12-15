@@ -21,7 +21,7 @@ import { requireStepUp } from './stepUp.js';
 import { routeError } from './routeError.js';
 
 const limits = { config: { rateLimit: { max: 10, timeWindow: '10 minutes' } } };
-const bodySchema = z.object({ config: auditForwardSchema }).passthrough();
+const bodySchema = z.object({ config: auditForwardSchema });
 
 export function registerAuditForwardRoutes(app: FastifyInstance, deps: { env: Env; keyProvider: KeyProvider }): void {
   const load = async () => parseAuditForward((await app.db.selectFrom('app_settings').select('audit_forward_json').where('id', '=', 1).executeTakeFirst())?.audit_forward_json);

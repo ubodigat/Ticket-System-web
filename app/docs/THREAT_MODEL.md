@@ -31,12 +31,12 @@ Arbeitsspeicher der App lesen und damit entschlüsselte Daten sehen.
 
 | Angreifer | Maßnahmen |
 | --- | --- |
-| 1 | Argon2id, Ablehnung häufiger Passwörter, Anmeldedrosselung in der Datenbank, persistente Rate-Limits für Anmeldung/MFA/Setup, CSRF-Schutz, strikte CSP ohne `unsafe-inline`, serverseitige Validierung (zod), Bereinigung von Rich-Text |
+| 1 | Argon2id, Ablehnung häufiger Passwörter, Anmeldedrosselung in der Datenbank, persistente Rate-Limits für Anmeldung/MFA/Setup, Limit für jede verändernde Route, CSRF-Schutz in drei Schichten (`SameSite=Strict`, Herkunftsprüfung auch ohne Anmeldung, an die Sitzung gebundenes Token), strikte CSP ohne `unsafe-inline`, maskierte Werte in allen HTML-Vorlagen, serverseitige Validierung (zod), Bereinigung von Rich-Text |
 | 2 | Rechteprüfung ausschließlich serverseitig (`domain/ticketAccess.ts`), in Listen und Auswertungen schon in der Datenbankabfrage: zentrale Prüfung jeder Route unter `/api/v2/tickets/:id` (404 ohne Zugriff, für alle Rollen), abgeschottete Gruppen, Benachrichtigungen nur an Konten mit Zugriff, Anhänge nur mit Ticketzugriff, verwandte Tickets und Berichte nur im Sichtbarkeitsbereich; Autorisierungstest je Route mit „Admin anderer Gruppe“ und „fremdes Konto“ |
 | 3 | Nur Superadmins vergeben Rollen und Zusatzrechte; Admins mit „Benutzerverwaltung“ verwalten nur Konten der Rolle „Benutzer“ (`users.ts`, `grantsPrivileges`); Step-up (Passwort + zweiter Faktor) vor Update, Rollback, Sicherung, Wiederherstellung, Änderung der Erreichbarkeit und der Löschregeln; Zahlen je Person in Auswertungen nur nach Freigabe durch einen Superadmin |
 | 4 | Widerrufbare, serverseitige Sitzungen mit Leerlauf- und Gesamtablauf, Zwei-Faktor-Pflicht wählbar für alle Konten, nur für Admins (Voreinstellung im Setup) oder gar nicht, Step-up für folgenreiche Aktionen, Hinweis per E-Mail bei Anmeldung in einem neuen Browser; geänderte Löschregeln greifen erst nach 24 Stunden, Protokolle haben Mindestfristen |
 | 5 | Feldverschlüsselung (AES-256-GCM, siehe [Kryptografie](CRYPTOGRAPHY.md)), Dateiverschlüsselung von MariaDB (Tabellen, Logs, temporäre Dateien), asymmetrisch und quantensicher verschlüsselte Datensicherungen ohne Schlüsselmaterial, Signatur jeder Datensicherung (ML-DSA-87) gegen Austausch am Ablageort, KEK nur im Wiederherstellungs-Kit |
-| 6 | Zwei Signaturen je Version, OpenPGP und ML-DSA-87, geprüft gegen die auf dem Server hinterlegten Schlüssel des Herausgebers; dauerhaft aktivierte Updates gibt es nur damit. Als signiert gilt nur ein Release-Tag, nie ein einzelner Commit. Auf Digest gepinnte Images, auf Commit-SHA gepinnte Actions, Installationsmanifest mit Hash, unabhängig veröffentlichter Fingerabdruck beider Schlüssel, Online-Update in der Voreinstellung nur nach Freigabe durch root je Update (genau ein Commit, einmalig, höchstens 24 h), bei dauerhaft aktivierten Updates nach Bestätigung durch einen Superadmin mit Passwort und zweitem Faktor, immer mit SHA-256-Prüfung aller Dateien gegen das Manifest, Build-Kontext als Positivliste (`.dockerignore`), Laufzeit-Image ohne Dev-Abhängigkeiten, keine Installationsskripte von npm-Paketen beim Bauen, `npm audit`, OSV-Scan und Scan des fertigen Images in der CI, Stücklisten (SBOM) und Herkunftsnachweis |
+| 6 | Auf Digest gepinnte Images, auf Commit-SHA gepinnte Actions, Installationsmanifest mit Hash, Online-Update in der Voreinstellung nur nach Freigabe durch root je Update (genau ein Commit, einmalig, höchstens 24 h), bei dauerhaft aktivierten Updates nach Bestätigung durch einen Superadmin mit Passwort und zweitem Faktor, immer mit SHA-256-Prüfung aller Dateien gegen das Manifest, Build-Kontext als Positivliste (`.dockerignore`), Laufzeit-Image ohne Dev-Abhängigkeiten, keine Installationsskripte von npm-Paketen beim Bauen, `npm audit`, OSV-Scan und Scan des fertigen Images in der CI, Stücklisten (SBOM) und Herkunftsnachweis |
 | 7 | Sicherungen zusätzlich mit ML-KEM-1024, TLS 1.3 mit X25519MLKEM768, sonst AES-256; was sich noch nicht umstellen lässt, steht unter [Kryptografie](CRYPTOGRAPHY.md#schutz-vor-quantencomputern) |
 
 ## 4. Annahmen
@@ -68,22 +68,20 @@ Arbeitsspeicher der App lesen und damit entschlüsselte Daten sehen.
 
 ## 5. Bekannte Grenzen
 
-- Das globale Grob-Limit (1000 Anfragen/Minute je Adresse) liegt im Speicher und beginnt bei einem
-  Neustart neu. Alle engen, sicherheitsrelevanten Limits liegen in der Datenbank.
+- Das globale Grob-Limit (1000 Anfragen/Minute) und der gemeinsame Zähler für Änderungen (300/Minute) liegen im Speicher und
+  beginnen bei einem Neustart neu. Alle engen, sicherheitsrelevanten Limits liegen in der Datenbank.
+- Anfragebegrenzung schützt nicht vor einer Überlastung aus sehr vielen Netzen gleichzeitig (DDoS). Wer das Ticketsystem im
+  Internet betreibt, setzt dafür einen Anbieter oder eine Firewall davor.
 - Sind Online-Updates dauerhaft aktiviert, entfällt die Freigabe durch root. Wer ein Superadmin-Konto samt
   zweitem Faktor übernimmt, kann dann ein Update auf einen neueren Stand von `origin/main` auslösen, aber
-  keinen anderen Code angeben; auch dieser Stand muss vom Herausgeber signiert sein. Wer das nicht möchte,
-  lässt Updates deaktiviert.
-- Liegt einer Version kein Signaturschlüssel bei, stützt sich die Echtheit eines Updates auf die Freigabe durch
-  root (Version und Commit werden vorher angezeigt) sowie auf GitHub und HTTPS; die Manifestprüfung erkennt
-  Übertragungsfehler und am Manifest vorbei geänderte Dateien, nicht ein übernommenes GitHub-Konto.
-  Die Oberfläche weist darauf hin. Mit Schlüssel sind beide Signaturen Pflicht (`app/scripts/create-release.sh`).
-- Die Schlüssel des Herausgebers kommen bei einer Installation über den README-Befehl aus demselben Repository
-  wie der Code. Davor, dass schon die erste Installation verfälscht ist, schützt nur der Vergleich des
-  Fingerabdrucks mit einer unabhängigen Stelle oder der [Befehl für ein signiertes
-  Release](OPERATIONS.md#signiertes-release-installieren) von dort.
-- Die Signaturen belegen, dass der Herausgeber eine Version freigegeben hat, nicht dass sie fehlerfrei ist. Wer den
-  Rechner des Herausgebers samt beiden Passphrasen übernimmt, kann gültige Versionen veröffentlichen.
+  keinen anderen Code angeben. Wer das nicht möchte, lässt Updates deaktiviert.
+- Versionen sind nicht signiert. Die Echtheit eines Updates stützt sich auf GitHub, HTTPS und die Freigabe (Version und
+  Commit werden vorher angezeigt). Die Manifestprüfung erkennt Übertragungsfehler und am Manifest vorbei geänderte Dateien,
+  nicht ein übernommenes GitHub-Konto: Wer nach `main` schreiben kann, kann auch das Manifest anpassen und damit Code auf
+  jeden Server bringen, der das Update einspielt. Dagegen helfen Zwei-Faktor-Anmeldung und Branch-Schutz auf GitHub sowie
+  deaktivierte Online-Updates mit eigener Prüfung der Änderungen vor jeder Freigabe.
+- Auch der Installationsbefehl im README stammt aus demselben Repository wie der Code. Er schützt vor Übertragungsfehlern,
+  nicht vor einem verfälschten Repository.
 - Ein Host-Dienst (systemd), der Updater, nimmt Aufträge der App über ein Austauschverzeichnis an.
   Er prüft jeden Wert erneut und akzeptiert keine Pfade, Befehle oder freien Text. Ob Updates aktiviert
   sind, steht in `/etc/ticket-system-updater/policy` (nur root schreibt). Die App darf diese Einstellung
@@ -119,8 +117,8 @@ Arbeitsspeicher der App lesen und damit entschlüsselte Daten sehen.
 - TOTP schützt nicht vor einer nachgebauten Anmeldeseite, die den Code sofort weiterreicht. Dagegen helfen nur Passkeys.
 - Ist die automatische Übernahme von Dependabot-Updates eingeschaltet, gelangen kleine Updates ohne menschliche Prüfung
   nach `main`. Davor stehen eine Wartezeit von 7 Tagen (npm, außer bei Sicherheitslücken), die komplette CI und feste
-  Regeln. Ein unauffällig manipuliertes Paket kann das überstehen. Auf Server mit hinterlegten Schlüsseln kommt es erst,
-  wenn der Herausgeber den Stand prüft und als Release signiert; ohne Schlüssel erst mit der Freigabe durch root.
+  Regeln. Ein unauffällig manipuliertes Paket kann das überstehen. Auf einen Server kommt es, sobald dort jemand das Update
+  startet oder freigibt.
 - Mehrmandantenfähigkeit mit strikter Trennung ist nicht vorgesehen.
 
 ## 6. Prüfungen

@@ -80,7 +80,7 @@ export const SETUP_HTML = `<!doctype html>
     <fieldset id="setup-updates" hidden disabled>
       <legend>Updates</legend>
       <label class="setup-choice"><input type="radio" name="onlineUpdates" value="on" required>
-        <span><strong>Online-Updates einschalten</strong><span id="setup-updates-text">Neue Versionen spielst du direkt in der Oberfläche ein. Vorher werden die Signatur des Herausgebers geprüft und die Datenbank gesichert.</span></span></label>
+        <span><strong>Online-Updates einschalten</strong><span id="setup-updates-text">Neue Versionen spielst du direkt in der Oberfläche ein. Vorher werden alle Dateien geprüft und die Datenbank gesichert.</span></span></label>
       <label class="setup-choice"><input type="radio" name="onlineUpdates" value="off" required>
         <span><strong>Online-Updates ausgeschaltet lassen</strong>Jedes Update muss zuerst als root auf dem Server freigegeben werden. Das ist die strengere Wahl.</span></label>
     </fieldset>
@@ -213,11 +213,6 @@ const el = (tag, text, className) => { const node = document.createElement(tag);
 fetch('/api/v1/setup/status').then(res => res.json()).then(status => {
   const updates = document.getElementById('setup-updates');
   updates.hidden = updates.disabled = !status.updatesAvailable;
-  if (status.updatesAvailable && !status.updatesSigned) {
-    const [on, off] = updates.querySelectorAll('input');
-    on.disabled = off.checked = true;
-    document.getElementById('setup-updates-text').textContent = 'Nicht möglich: Dieser Version liegt kein Signaturschlüssel des Herausgebers bei, neue Versionen lassen sich deshalb nicht auf ihre Herkunft prüfen.';
-  }
   const antivirus = form.elements.antivirus;
   if (status.antivirus === 'unavailable') document.getElementById('setup-antivirus').hidden = true;
   if (status.antivirus === 'no_memory') {

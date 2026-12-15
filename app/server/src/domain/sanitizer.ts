@@ -38,3 +38,30 @@ export function sanitizeServerHtml(dirtyHtml: string | null | undefined): string
   if (!dirtyHtml || typeof dirtyHtml !== 'string') return '';
   return sanitizeHtml(dirtyHtml, SANITIZE_OPTIONS).trim();
 }
+
+// HTML-Signatur ausgehender E-Mails: Gestaltung, Tabellen und Bilder sind erlaubt, aber nichts, was ein
+// Mailprogramm ausfuehren, nachladen (ausser Bildern) oder als Formular anzeigen koennte.
+const STYLE_VALUE = /^(?!.*(?:url|expression|javascript|import)\s*[(:])[#\w\s.,%()'"!-]{1,200}$/i;
+const SIGNATURE_STYLES = ['color', 'background-color', 'font', 'font-family', 'font-size', 'font-style', 'font-weight', 'line-height', 'letter-spacing',
+  'text-align', 'text-decoration', 'text-transform', 'vertical-align', 'white-space', 'width', 'height', 'max-width', 'max-height', 'min-width',
+  'margin', 'margin-top', 'margin-right', 'margin-bottom', 'margin-left', 'padding', 'padding-top', 'padding-right', 'padding-bottom', 'padding-left',
+  'border', 'border-top', 'border-right', 'border-bottom', 'border-left', 'border-collapse', 'border-spacing', 'border-radius', 'display'];
+const SIGNATURE_OPTIONS: sanitizeHtml.IOptions = {
+  allowedTags: [...SANITIZE_OPTIONS.allowedTags as string[], 'img', 'font', 'small', 'sub', 'sup', 'center', 'tfoot', 'caption', 'colgroup', 'col'],
+  allowedAttributes: {
+    '*': ['style', 'align', 'valign', 'width', 'height', 'bgcolor', 'dir', 'lang'],
+    a: ['href', 'title', 'target', 'rel'],
+    img: ['src', 'alt', 'title', 'border'],
+    font: ['color', 'face', 'size'],
+    table: ['border', 'cellpadding', 'cellspacing', 'role'],
+    td: ['colspan', 'rowspan'], th: ['colspan', 'rowspan'], col: ['span']
+  },
+  allowedSchemes: ['http', 'https', 'mailto', 'tel'],
+  allowedSchemesByTag: { img: ['https', 'cid', 'data'] },
+  allowProtocolRelative: false,
+  allowedStyles: { '*': Object.fromEntries(SIGNATURE_STYLES.map(name => [name, [STYLE_VALUE]])) }
+};
+
+export function sanitizeMailSignature(html: string | null | undefined): string {
+  return html && typeof html === 'string' ? sanitizeHtml(html, SIGNATURE_OPTIONS).trim() : '';
+}

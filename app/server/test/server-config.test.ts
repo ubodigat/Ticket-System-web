@@ -65,6 +65,7 @@ describe('Adresse & HTTPS: Webserver-Konfiguration', () => {
       const text = build(config);
       expect(text).toContain('auto_https disable_redirects');
       expect(text).toContain('protocols h1 h2');
+      expect(text).toContain('\t\tmax_header_size 32KB\n\t\ttimeouts {\n\t\t\tread_header 10s\n\t\t\tidle 2m\n\t\t}\n');
       expect(text).not.toMatch(/http:\/\/|http_port|:80\b/);
       // Security-Audit R-35: die unbeschraenkte eigene Zertifizierungsstelle von Caddy kommt nie zum Einsatz.
       expect(text).not.toContain('tls internal');

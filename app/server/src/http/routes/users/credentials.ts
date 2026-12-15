@@ -10,6 +10,7 @@ Contributors: see CONTRIBUTORS.md and CHANGES.md.
 import type { FastifyInstance } from 'fastify';
 import { ADMIN_CODE_TTL_MS, enrollCodeHash, generateAdminEnrollCode } from '../../../domain/mfaEnrollment.js';
 import { z } from 'zod';
+import { passwordField } from '../../../domain/inputFields.js';
 import { randomUUID } from 'node:crypto';
 import * as argon2 from 'argon2';
 import { requireSession, requireAdmin } from '../session.js';
@@ -23,7 +24,7 @@ import { newPasswordFailures } from '../../../domain/passwordBlocklist.js';
 import type { UsersRouteDeps, UserHelpers } from './shared.js';
 
 const changePasswordSchema = z.object({
-  old_password: z.string().min(1).optional(), // nicht required bei Admin-Reset
+  old_password: passwordField.optional(), // nicht required bei Admin-Reset
   new_password: z.string().min(14).max(512) // Security-Audit N4: einheitlich 14 Zeichen (siehe oben)
 });
 
@@ -68,7 +69,7 @@ export function registerUserCredentialRoutes(app: FastifyInstance, deps: UsersRo
   // POST /api/v2/users/:id/mfa-enroll-code - einmaliger Einrichtungscode fuer die Ersteinrichtung des
   // zweiten Faktors (Security-Audit R-25), z.B. ohne Mailversand. Gleiche Rechte wie mfa-reset; der
   // Code wird genau einmal angezeigt und nur als HMAC gespeichert, die Person erhaelt eine Hinweis-Mail.
-  app.post('/api/v2/users/:id/mfa-enroll-code', { config: { rateLimit: { max: 20, timeWindow: '1 hour', keyGenerator: (req: any) => req.ticketSession?.uid ?? req.ip } } }, async (req, reply) => {
+  app.post('/api/v2/users/:id/mfa-enroll-code', { config: { rateLimit: { max: 20, timeWindow: '1 hour' } } }, async (req, reply) => {
     try {
       const session = requireAdmin(req);
       if (!(await hasAdminPermission(session, 'canManage2FA'))) return reply.code(403).send({ error: 'forbidden' });
@@ -98,7 +99,7 @@ export function registerUserCredentialRoutes(app: FastifyInstance, deps: UsersRo
   // POST /api/v2/users/:id/change-password
   // Security-Audit R-12: eigenes Rate-Limit pro Session/IP (zusaetzlich zur Pro-Quellnetz-Sperre
   // unten) -- bisher griff dafuer nur das globale 1000/min-Limit.
-  app.post('/api/v2/users/:id/change-password', { config: { rateLimit: { max: 5, timeWindow: '15 minutes', keyGenerator: (req: any) => req.ticketSession?.uid ?? req.ip } } }, async (req, reply) => {
+  app.post('/api/v2/users/:id/change-password', { config: { rateLimit: { max: 5, timeWindow: '15 minutes' } } }, async (req, reply) => {
     try {
       const session = requireSession(req);
       const { id } = req.params as { id: string };

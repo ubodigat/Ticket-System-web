@@ -11,7 +11,7 @@ import { hkdfSync } from 'node:crypto';
 // Ein eigener Schluessel je Zweck, per HKDF-SHA256 aus COOKIE_SECRET abgeleitet (Review 11/2026,
 // Punkt 15). Ein Token des einen Zwecks laesst sich so nie als Token eines anderen ausgeben, und
 // COOKIE_SECRET selbst signiert nur noch die Sitzungs-Cookies.
-export type KeyPurpose = 'mfa-pending-token' | 'login-pseudo-account';
+export type KeyPurpose = 'mfa-pending-token' | 'login-pseudo-account' | 'csrf-token';
 
 const cache = new Map<string, Buffer>();
 

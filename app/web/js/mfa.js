@@ -96,7 +96,7 @@ export const MFA = {
     async login(token) {
         return new Promise((resolve, reject) => {
             const overlay = document.createElement('div'); overlay.className = 'modal-overlay open';
-            overlay.innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-labelledby="mfa-login-title"><div class="modal-header"><h3 id="mfa-login-title">${text('Mehrstufige Anmeldung', 'Multi-factor authentication')}</h3></div><div class="modal-body"><p data-status></p><div data-methods class="mfa-methods"></div><p role="alert"></p><button class="btn-secondary" data-cancel>${text('Abbrechen', 'Cancel')}</button></div></div>`;
+            overlay.innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-labelledby="mfa-login-title"><div class="modal-header"><h3 id="mfa-login-title">${Utils.esc(text('Mehrstufige Anmeldung', 'Multi-factor authentication'))}</h3></div><div class="modal-body"><p data-status></p><div data-methods class="mfa-methods"></div><p role="alert"></p><button class="btn-secondary" data-cancel>${Utils.esc(text('Abbrechen', 'Cancel'))}</button></div></div>`;
             document.body.appendChild(overlay);
             overlay.querySelector('[data-cancel]').onclick = () => { overlay.remove(); resolve(null); };
             let passkeyFailed = false;
@@ -167,9 +167,9 @@ export const MFA = {
         overlay.innerHTML = `<div class="modal modal-sm" role="dialog" aria-modal="true" aria-labelledby="mfa-manage-title">
             <div class="modal-header"><h3 id="mfa-manage-title">${Icon('key-round', 18)}MFA / Passkeys</h3>
                 <div class="modal-actions"><button type="button" class="btn-ghost btn-icon" data-close title="${Utils.esc(closeLabel)}" aria-label="${Utils.esc(closeLabel)}">${Icon('x', 16)}</button></div></div>
-            <div class="modal-body"><p class="hint">${text('Handy, Computer oder Sicherheitsschlüssel. Weitere Geräte lassen sich über den Browserdialog auswählen.', 'Phone, computer or security key. Additional devices can be selected in the browser dialog.')}</p>
+            <div class="modal-body"><p class="hint">${Utils.esc(text('Handy, Computer oder Sicherheitsschlüssel. Weitere Geräte lassen sich über den Browserdialog auswählen.', 'Phone, computer or security key. Additional devices can be selected in the browser dialog.'))}</p>
                 <div data-list class="mfa-passkey-list"></div>
-                <div class="mfa-methods"><button type="button" class="btn-primary" data-add>${Icon('plus', 15)}${text('Passkey hinzufügen', 'Add passkey')}</button></div>
+                <div class="mfa-methods"><button type="button" class="btn-primary" data-add>${Icon('plus', 15)}${Utils.esc(text('Passkey hinzufügen', 'Add passkey'))}</button></div>
                 <p role="alert"></p></div></div>`;
         document.body.appendChild(overlay);
         const close = () => { overlay.remove(); document.removeEventListener('keydown', onKey); };

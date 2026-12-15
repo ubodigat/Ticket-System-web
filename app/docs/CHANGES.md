@@ -1,14 +1,44 @@
 # Änderungen
 
+## 15.12.2026 – Eingaben, Anfragen und Sitzungen durchgehend abgesichert, Updates ohne Signatur
+
+Nach dem Update offene Seiten einmal neu laden. Anmeldungen bleiben gültig.
+
+- **Feldkennungen (XSS):** Die Kennung eines Zusatzfelds gelangte ungeprüft in die Oberfläche. Ein Konto, das Kategorien
+  bearbeiten darf, hätte darüber HTML einschleusen können. Server und Oberfläche sind korrigiert; die CSP hätte das Ausführen
+  von Skripten zusätzlich verhindert.
+- **Oberfläche:** Jeder Wert in einer HTML-Vorlage ist maskiert. Ein neuer Test verfolgt alle Werte und meldet ungeschützte.
+- **Anfragebegrenzung für jede Änderung**, gezählt je Person. Auch abgewiesene Uploads und unbekannte Adressen zählen jetzt
+  ([Werte](OPERATIONS.md#rate-limits)).
+- **CSRF:** Das Token gehört fest zur Sitzung. Anfragen anderer Webseiten werden auch vor der Anmeldung abgewiesen.
+- **Cookies** mit `SameSite=Strict`; über HTTPS gelten nur noch die Namen mit `__Host-`.
+- **Server prüft alles selbst:** Zusatzfelder nach den Regeln der Kategorie, alle Kennungen, Längen und Auswahlwerte. Der
+  CSV-Import nimmt höchstens 1000 Zeilen an.
+- **Schutz-Header:** `Permissions-Policy` neu, CSP enger, keine Zwischenspeicherung von Antworten der Schnittstelle. Der
+  Webserver begrenzt Größe und Dauer der Kopfzeilen.
+- **Umgebungsvariablen:** Ungültige oder erratbare Werte verhindern den Start
+  ([Umgebungsvariablen](OPERATIONS.md#umgebungsvariablen)).
+- **E-Mail-Signatur** in HTML wird beim Versand bereinigt: Gestaltung, Tabellen und Bilder bleiben, Skripte und Formulare nicht.
+- **Links in Chatnachrichten** mit mehreren Parametern (`&`) öffnen wieder die richtige Adresse.
+- **Versionen ohne Signatur:** Updater, Installer und Oberfläche prüfen keine Signaturen mehr. Schlüsseldatei,
+  `create-release.sh` und die Optionen `--key`, `--fingerprint`, `INSTALL_REF` und `INSTALL_SIGNER_FINGERPRINT` entfallen.
+  Online-Updates lassen sich wieder ohne Schlüssel dauerhaft aktivieren; als Update gilt der neueste Stand von `main`.
+  Es bleiben die SHA-256-Prüfung aller Dateien, die Freigabe und das automatische Zurücksetzen. Die Folge steht unter
+  [Bekannte Grenzen](THREAT_MODEL.md#5-bekannte-grenzen). Datensicherungen bleiben signiert.
+- **Einmalig bei hinterlegtem Signaturschlüssel:** Der bisherige Updater lehnt diese Version ab. Auf solchen Servern einmal
+  den [Installationsbefehl](../../README.md#installation-mit-einem-befehl) ausführen; Daten und Einstellungen bleiben erhalten.
+- **Pakete:** `pino` als eigene Abhängigkeit entfernt, es war ungenutzt.
+- **Neues Dokument:** [Produktanforderungen (PRD)](PRD.md).
+- Tests: `request-hardening`, `html-templates`, `env`, `server-config`, `app/tests/online-updates.sh`.
+
 ## 14.12.2026 – Signierte Versionen und Sicherungen, SIEM, wählbare 2FA-Pflicht
 
 **Nach dem Update `bash install/install.sh` ausführen** und das neue Wiederherstellungs-Kit samt Passphrase sicher
 verwahren. Das bisherige Kit für ältere Sicherungen behalten.
 
-- **Versionen mit zwei Signaturen:** OpenPGP und quantensicher ML-DSA-87. Server mit hinterlegten Schlüsseln nehmen nur noch
+- **Versionen mit zwei Signaturen** (am 15.12.2026 wieder entfernt): OpenPGP und quantensicher ML-DSA-87. Server mit hinterlegten Schlüsseln nehmen nur noch
   Release-Tags an, die beide tragen; ein signierter Commit genügt nicht mehr. Spätere Änderungen ohne Tag werden übergangen.
-  `create-release.sh` erzeugt beide Schlüssel, signiert, prüft und gibt den fertigen Installationsbefehl aus
-  ([Release erstellen](OPERATIONS.md#release-erstellen-maintainer)).
+  `create-release.sh` erzeugt beide Schlüssel, signiert, prüft und gibt den fertigen Installationsbefehl aus.
 - **Signierte Datensicherungen:** Eine veränderte oder ausgetauschte Sicherung lehnt die Wiederherstellung ab. Ältere,
   unsignierte Sicherungen gehen nur noch mit `--allow-unsigned`.
 - **Zwei-Faktor-Pflicht wählbar:** Im Setup für alle Konten, nur für Admins (Voreinstellung) oder keine, später änderbar.

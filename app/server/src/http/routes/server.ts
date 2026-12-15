@@ -22,8 +22,8 @@ import { routeError } from './routeError.js';
 
 export interface ServerRouteDeps { env: Env; keyProvider: KeyProvider; server: ServerRuntime }
 
-const webBody = z.object({ config: webConfigSchema, certificatePem: z.string().max(65536).optional(), privateKeyPem: z.string().max(16384).optional(), dnsToken: z.string().max(300).optional() }).passthrough();
-const antivirusBody = z.object({ enabled: z.boolean() }).passthrough();
+const webBody = z.object({ config: webConfigSchema, certificatePem: z.string().max(65536).optional(), privateKeyPem: z.string().max(16384).optional(), dnsToken: z.string().max(300).optional() });
+const antivirusBody = z.object({ enabled: z.boolean() });
 
 export function registerServerRoutes(app: FastifyInstance, deps: ServerRouteDeps): void {
   const { server } = deps;

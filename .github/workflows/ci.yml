@@ -63,10 +63,7 @@ jobs:
       - name: Image scanner regressions (without Docker or downloads)
         run: bash app/tests/image-scan-regressions.sh
 
-      - name: Signed release regressions (release tags, foreign keys, release assets)
-        run: bash app/tests/release-signature.sh
-
-      - name: Online updates (approval per update, checksums, optional signature)
+      - name: Online updates (approval per update, checksums)
         run: bash app/tests/online-updates.sh
 
       - name: Backup and restore regressions (asymmetric backups, recovery kit)
@@ -180,7 +177,6 @@ jobs:
   # Herkunftsnachweis (SLSA Provenance, Sigstore): Dieser Stand wurde in diesem Repository mit erfolgreicher CI gebaut und
   # geprueft. Das Manifest enthaelt die SHA-256 aller Dateien der Installation. Pruefen:
   #   gh attestation verify install/install-manifest.sha256 --repo <besitzer>/<repository>
-  # Ersetzt nicht die Signatur des Herausgebers (app/scripts/create-release.sh): Sigstore ist nicht quantensicher.
   provenance:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: [server, backup-nas, container]

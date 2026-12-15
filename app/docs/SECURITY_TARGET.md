@@ -18,13 +18,13 @@ Zuordnung zu den Komponenten aus Teil 2 der Norm muss mit der Prüfstelle erfolg
 | Anwendung (Server und Oberfläche), Startprogramm und Abschottung im Container `app` | Betriebssystem, Kernel, Docker, Hardware |
 | Einstellungen von Caddy, MariaDB, LibreOffice und ClamAV, soweit mitgeliefert | Der Code dieser Programme selbst |
 | Installer, Updater, Sicherung, Wiederherstellung, Schlüsselwechsel | Browser, Passkey-Geräte, Authenticator-Apps |
-| Prüfung der Signaturen von Versionen | Mail-, LDAP-, DNS-, NAS- und Protokollserver |
+| Prüfung der Prüfsummen von Versionen | Mail-, LDAP-, DNS-, NAS- und Protokollserver |
 
 Aufbau und Datenflüsse: [Architektur](ARCHITECTURE.md).
 
 **Bewertete Konfiguration** – Grundlage jeder Aussage in diesem Dokument:
 
-- Installation mit `install/install.sh` aus einem signierten Release auf einem eigenen, aktuellen Debian- oder Ubuntu-Server
+- Installation mit dem Befehl aus dem README auf einem eigenen, aktuellen Debian- oder Ubuntu-Server
 - verschlüsselter Datenträger des Servers
 - Zwei-Faktor-Pflicht für alle Konten oder mindestens für Admins
 - eingeschalteter Virenscanner, eingerichtete externe Kopie, erfolgreicher Restore-Test
@@ -51,7 +51,7 @@ Schutzgüter und Angreifer stehen im [Bedrohungsmodell](THREAT_MODEL.md). Daraus
 | --- | --- |
 | A.SERVER | root-Zugang haben nur vertrauenswürdige Personen; Betriebssystem und Kernel werden aktuell gehalten |
 | A.SCHLUESSEL | Wiederherstellungs-Kit und Passphrase liegen getrennt und außerhalb des Servers |
-| A.FINGERABDRUCK | Der Fingerabdruck der Signaturschlüssel wird bei der ersten Installation unabhängig verglichen |
+| A.QUELLE | Das GitHub-Konto des Herausgebers ist geschützt; nach `main` gelangen nur geprüfte Stände |
 | A.ZEIT | Die Uhr des Servers wird synchronisiert |
 | A.ADMIN | Superadmins handeln sorgfältig und prüfen Rechte regelmäßig |
 
@@ -65,7 +65,7 @@ Schutzgüter und Angreifer stehen im [Bedrohungsmodell](THREAT_MODEL.md). Daraus
 | O.EINGABE | T.EINGABE | Schemaprüfung, Bereinigung, Typprüfung von Dateien, Virenscanner, abgeschottete Umwandlung | `sanitizer`, `uploads`, `office-preview`, `supervisor` |
 | O.UEBERTRAGUNG | T.MITSCHNITT | Nur TLS 1.3 mit X25519MLKEM768 (erzwingbar), Datenbank ohne Netz | `app/tests/container.sh` |
 | O.SPEICHERUNG | T.DATENTRAEGER | Feld- und Dateiverschlüsselung mit AES-256, Sicherungen mit ML-KEM-1024 verschlüsselt und mit ML-DSA-87 signiert | `crypto`, `mariadb-encryption-at-rest.sh`, `backup-roundtrip.sh` |
-| O.HERKUNFT | T.UPDATE | Zwei Signaturen je Version (OpenPGP, ML-DSA-87), Manifest mit SHA-256, automatisches Zurücksetzen | `release-signature.sh`, `online-updates.sh` |
+| O.UPDATE | T.UPDATE | Manifest mit SHA-256 aller Dateien, nur `origin/main` als Fortsetzung, Freigabe durch root oder Superadmin, automatisches Zurücksetzen. Die Herkunft stützt sich auf A.QUELLE | `online-updates.sh` |
 | O.PROTOKOLL | T.SPUREN | Systemprotokoll mit Mindestfristen, Übertragung an ein SIEM | `activity-log`, `retention`, `audit-forward` |
 
 Nachweise ohne Pfad sind Tests unter `app/server/test/` (`<Name>.test.ts`) beziehungsweise `app/tests/`.

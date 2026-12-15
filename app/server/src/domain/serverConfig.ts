@@ -171,6 +171,9 @@ export function buildCaddyfile(config: WebConfig, facts: ServerFacts, paths: Web
     `\tdefault_sni ${addresses[0]}`,
     '\tservers {',
     '\t\tprotocols h1 h2',
+    // Langsame oder uebergrosse Anfragen belegen keine Verbindungen (Slowloris). Anhaenge duerfen laenger dauern,
+    // deshalb gilt die Frist nur fuer die Kopfzeilen und fuer ungenutzte Verbindungen.
+    '\t\tmax_header_size 32KB', '\t\ttimeouts {', '\t\t\tread_header 10s', '\t\t\tidle 2m', '\t\t}',
     // Nur dem eingetragenen Proxy wird die Client-Adresse geglaubt. "strict" liest die Kette von rechts:
     // eine vom Client selbst vorangestellte Adresse kann die echte nicht ueberdecken.
     ...(proxy ? [`\t\ttrusted_proxies static ${proxy}`, '\t\ttrusted_proxies_strict', '\t\tclient_ip_headers X-Forwarded-For'] : []),

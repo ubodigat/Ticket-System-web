@@ -39,7 +39,7 @@ const smbTarget = z.object({
   password: z.string().max(256, 'invalid_password').refine(value => !CONTROL.test(value) && value === value.trim(), 'invalid_password').optional(),
   keep: z.number().int().refine(value => value === 0 || (value >= MIN_KEEP && value <= 9999), 'invalid_keep')
 });
-const targetBody = z.object({ target: z.discriminatedUnion('type', [smbTarget, z.object({ type: z.literal('external') }), z.object({ type: z.literal('none') })]) }).passthrough();
+const targetBody = z.object({ target: z.discriminatedUnion('type', [smbTarget, z.object({ type: z.literal('external') }), z.object({ type: z.literal('none') })]) });
 
 export function registerBackupTargetRoutes(app: FastifyInstance, deps: UpdateRouteDeps): void {
   const bridge = createUpdateBridge(deps.env.UPDATE_BRIDGE_DIR);

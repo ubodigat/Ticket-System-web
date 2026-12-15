@@ -1,6 +1,6 @@
 # Sicherer Entwicklungsprozess und Nachweise
 
-Stand: 14.12.2026. Für Mitwirkende, Auditoren und Organisationen, die den Entwicklungsprozess bewerten.
+Stand: 15.12.2026. Für Mitwirkende, Auditoren und Organisationen, die den Entwicklungsprozess bewerten.
 
 **Einordnung:** Das Dokument beschreibt, was im Repository tatsächlich umgesetzt ist, und ordnet es Themen zu, die in
 Qualitäts- und Sicherheitsnormen verlangt werden: Entwicklungs-, Qualitäts- und Konfigurationsmanagement für Software (wie in
@@ -12,12 +12,12 @@ selbst regeln und belegen.
 
 | Schritt | Regelung | Nachweis |
 | --- | --- | --- |
-| Anforderung | Issue oder Auftrag; sicherheitsrelevante Änderungen mit Bezug zum [Bedrohungsmodell](THREAT_MODEL.md) | Änderungsverlauf |
+| Anforderung | [Produktanforderungen](PRD.md), Issue oder Auftrag; sicherheitsrelevante Änderungen mit Bezug zum [Bedrohungsmodell](THREAT_MODEL.md) | Änderungsverlauf |
 | Entwurf | Vorgaben aus [Architektur](ARCHITECTURE.md), [Kryptografie](CRYPTOGRAPHY.md) und [Design](DESIGN.md); Abweichungen ändern zuerst das Dokument | Dokumente im Repository |
 | Umsetzung | TypeScript im strikten Modus, Eingaben nur über zod-Schemas, SQL nur über den Query-Builder mit gebundenen Werten, Rechteprüfung auf dem Server | Typprüfung, Tests |
 | Prüfung | Alle Prüfungen aus Abschnitt 2 ohne Fehler | CI-Lauf |
-| Freigabe | Release-Tag mit zwei Signaturen des Herausgebers | `app/scripts/create-release.sh` |
-| Auslieferung | Installation und Update prüfen Signaturen und Prüfsummen | [Betrieb](OPERATIONS.md#signaturprüfung) |
+| Freigabe | Neue Versionsnummer, Änderungsverlauf und Manifest, Übernahme nach `main` erst nach erfolgreicher CI | [Veröffentlichen](OPERATIONS.md#neue-version-veröffentlichen-maintainer) |
+| Auslieferung | Installation und Update prüfen die SHA-256-Prüfsummen aller Dateien | [Betrieb](OPERATIONS.md#update) |
 | Pflege | Wöchentlicher Schwachstellenscan, Dependabot, [Meldeweg mit Fristen](../../.github/SECURITY.md) | CI, Advisories |
 
 Organisation: Rollen namentlich besetzen (Entwicklung, Prüfung, Freigabe), Schulung in sicherer Entwicklung, Terminplan und
@@ -49,7 +49,7 @@ Vertragslaufzeit (Artefakte der CI löscht GitHub nach einer Frist).
 | Gegenstand | Wie er festgehalten wird |
 | --- | --- |
 | Quellcode, Skripte, Dokumente | Git, eine Hauptlinie (`main`) |
-| Version | `APP_RELEASE` in `app/server/src/version.ts`, gleich im Änderungsverlauf und im Release-Tag |
+| Version | `APP_RELEASE` in `app/server/src/version.ts`, gleich im Änderungsverlauf |
 | Ausgelieferte Dateien | `install/install-manifest.sha256` mit SHA-256 je Datei; die CI weist ein veraltetes Manifest ab |
 | npm-Pakete | `app/package-lock.json` mit Prüfsummen, Installation ohne Installationsskripte |
 | Basis-Images, Werkzeuge der CI, Actions | fest auf Digest beziehungsweise Commit |
@@ -80,9 +80,9 @@ Anforderungen; die steht noch aus.
 
 | Kapitel | Umsetzung | Prüfung |
 | --- | --- | --- |
-| V1 Kodierung und Bereinigung | `domain/sanitizer.ts`, DOMPurify in der Oberfläche, gebundene SQL-Werte | `sanitizer`, `security-regressions` |
-| V2 Validierung und Geschäftslogik | zod-Schemas je Route, Drosselung, Sperren bei Ticketnummern | `ticket-counter`, `loginThrottle`, `recurrence` |
-| V3 Sicherheit der Oberfläche | strikte CSP, `__Host-`-Cookies, CSRF-Schutz, HSTS | `security-hardening`, `dast.sh` |
+| V1 Kodierung und Bereinigung | `domain/sanitizer.ts`, DOMPurify und maskierte Werte in der Oberfläche, gebundene SQL-Werte | `html-templates`, `sanitizer`, `request-hardening` |
+| V2 Validierung und Geschäftslogik | zod-Schemas je Route, Drosselung, Sperren bei Ticketnummern | `request-hardening`, `ticket-counter`, `loginThrottle`, `recurrence` |
+| V3 Sicherheit der Oberfläche | strikte CSP, `__Host-`-Cookies, CSRF-Schutz, HSTS | `request-hardening`, `security-hardening`, `dast.sh` |
 | V4 API | Rechteprüfung je Route, 404 ohne Zugriff, Größenbegrenzungen | `route-authorization`, `ticket-route-guard` |
 | V5 Dateien | Typprüfung am Inhalt, Virenscanner, verschlüsselte Ablage, abgeschottete Vorschau | `uploads`, `office-preview`, `attachment-rights` |
 | V6 Anmeldung | Argon2id, Sperrliste, TOTP, Passkeys, wählbare Pflicht, Hinweis bei neuem Browser | `password-policy`, `mfa`, `security-audit-2026-12` |

@@ -136,7 +136,7 @@ Object.assign(AdminBoard, {
         modal.id = id;
         modal.className = 'modal-overlay';
         modal.innerHTML = `
-            <div class="modal modal-${size}">
+            <div class="modal modal-${Utils.esc(size)}">
                 <div class="modal-header">
                     <h3>${Icon(icon, 18)}${Utils.esc(title)}</h3>
                     <div class="modal-actions">

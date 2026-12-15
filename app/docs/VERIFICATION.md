@@ -1,6 +1,6 @@
 # Prüfstand und Grenzen
 
-Stand: 14.12.2026. Diese Seite nennt, was automatisch geprüft wird und was jede Installation selbst prüfen
+Stand: 15.12.2026. Diese Seite nennt, was automatisch geprüft wird und was jede Installation selbst prüfen
 muss. Erfolgreiche Tests und ein leerer Schwachstellenscan garantieren weder Fehlerfreiheit noch das Fehlen
 aller Sicherheitslücken.
 
@@ -10,14 +10,16 @@ aller Sicherheitslücken.
 | --- | --- | --- |
 | Server | Typprüfung, Build und Tests unter `app/server/test/` | Die Datenbank ist hier ein Testersatz |
 | Oberfläche | `app/server/test/web-structure.test.ts`: Syntax aller Module, Importe, unbekannte Namen, Sprachschlüssel und ob jeder API-Aufruf zu einer vorhandenen Server-Route passt | Keine echte Bedienung, Datenfelder werden nicht verglichen |
+| Schutz vor XSS | `app/server/test/html-templates.test.ts` verfolgt jeden in HTML eingesetzten Wert bis zur Quelle | Statische Analyse; wenige von Hand geprüfte Stellen stehen mit Begründung im Test |
+| Schutz jeder Anfrage | `app/server/test/request-hardening.test.ts`: Herkunft, CSRF-Token, Cookies, Kennungen, Begrenzung jeder verändernden Route, Header | Ohne echten Browser und ohne Webserver davor |
 | Datenbank | `app/tests/mariadb-*.mjs` gegen eine echte MariaDB: Schema-Abgleich, Sicherung und Wiederherstellung, gleichzeitige Ticketnummern, Blättern, Auswertung, Löschregeln (UTC und Europe/Berlin) | Kleine Datenmengen, kein Lasttest |
 | Dateiverschlüsselung | `app/tests/mariadb-encryption-at-rest.sh` sucht Klartext in den Datenbankdateien | Host-Datenträger nicht enthalten |
 | Caddy | Der Build prüft die ersetzten Module im fertigen Programm und startet es als Web-Benutzer ohne Linux-Rechte | – |
 | Container | `app/tests/container.sh` baut das Image, installiert beide Container und prüft Adresse, Zertifikate (auch den Wechsel im laufenden Betrieb), Vorschau, Virenscanner und die Abschottung der Office-Vorschau | Kein echtes Let’s-Encrypt-Zertifikat |
-| Installer und Betrieb | Shell-Tests unter `app/tests/` für Installer, Sicherung, Updater und Signaturen | Docker ist teilweise simuliert |
+| Installer und Betrieb | Shell-Tests unter `app/tests/` für Installer, Sicherung und Updater | Docker ist teilweise simuliert |
 | Zertifikat vom Server | `app/tests/import-certificate.sh` mit nachgebildetem Docker; `app/tests/container.sh` mit echten Containern | certbot selbst wird nicht ausgeführt |
 | Verschlüsselung | `app/tests/container.sh`: quantensicherer Schlüsselaustausch, auch erzwungen, Ablehnung von TLS 1.2, Datenbank ohne Netz, Sicherung mit ML-KEM-1024 und Restore-Test; `app/tests/backup-roundtrip.sh`: beide Schichten einzeln, Signatur, veränderte und fremd signierte Sicherungen | Kein Test mit echten Browsern, keine unabhängige Prüfung der Kryptografie |
-| Signaturen von Versionen | `app/tests/release-signature.sh` und `app/tests/online-updates.sh`: fehlende, vertauschte, wiederverwendete und fremde Signaturen werden abgelehnt | Mit Testschlüsseln |
+| Updates | `app/tests/online-updates.sh`: Freigabe je Update, dauerhafte Erlaubnis, veränderte und zusätzliche Dateien werden abgelehnt | Ohne systemd und ohne GitHub (lokales Repository) |
 | Protokollübertragung (SIEM) | `app/server/test/audit-forward.test.ts` mit einer TLS-Gegenstelle: Format, Reihenfolge, Ausfall, nicht vertrauenswürdiges Zertifikat; `app/tests/mariadb-security.mjs` mit echter Datenbank | Kein bestimmtes SIEM-Produkt |
 | Übernahme von Dependabot | `app/server/test/dependabot-automerge.test.ts` prüft Regeln und Ablauf mit nachgebildeter GitHub-API | Der Ablauf auf GitHub selbst zeigt sich erst beim ersten Pull Request |
 | Externe Kopie | `app/tests/backup-target.sh` mit nachgebildeter Freigabe; `app/tests/backup-target-samba.sh` mit echtem Samba-Server, `smbclient`, systemd-Abschottung und Ablehnung von AES-128 | Kein echtes NAS, kein Windows-Server |
@@ -36,8 +38,7 @@ Manifest:
 gh attestation verify install/install.sh --repo ubodigat/Ticket-System-web
 ```
 
-Er belegt, dass GitHub die Dateien aus diesem Repository gebaut hat. Ob der Herausgeber sie freigegeben hat, zeigen nur die
-[Signaturen](CRYPTOGRAPHY.md#signaturen-von-versionen).
+Er belegt, dass die Dateien aus diesem Repository stammen und die CI bestanden haben. Installer und Updater werten ihn nicht aus.
 
 ## Nicht automatisch geprüft
 

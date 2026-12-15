@@ -24,9 +24,9 @@ bash install/install.sh
 
 ## Update
 
-Über die Oberfläche: Systemeinstellungen › Info & Updates › **Jetzt aktualisieren** (Prüfsummen, Signaturen, Sicherung,
+Über die Oberfläche: Systemeinstellungen › Info & Updates › **Jetzt aktualisieren** (Prüfsummen, Sicherung,
 Build, Schema-Abgleich, Neustart, automatisches Zurücksetzen bei Fehlern). Wurden Updates bei der
-Ersteinrichtung nicht aktiviert oder liegt kein Signaturschlüssel bei, vorher auf dem Server als root freigeben
+Ersteinrichtung nicht aktiviert, vorher auf dem Server als root freigeben
 (`bash /opt/ticket-system/app/scripts/online-updates.sh enable`). Manuell:
 
 ```bash

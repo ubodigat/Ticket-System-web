@@ -9,6 +9,7 @@ Contributors: see CONTRIBUTORS.md and CHANGES.md.
 // Grossstoerungen
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
+import { idField } from '../../../domain/inputFields.js';
 import { randomUUID } from 'node:crypto';
 import { requireSession } from '../session.js';
 import { routeError } from '../routeError.js';
@@ -19,7 +20,7 @@ import { mysqlTimestamp } from '../../../db/date.js';
 import { type TicketsRouteDeps, loadTicketDeks, decryptTicketField } from './shared.js';
 
 const linkIncidentSchema = z.object({
-  incident_id: z.string().min(1)
+  incident_id: idField
 });
 
 export function registerIncidentRoutes(app: FastifyInstance, deps: TicketsRouteDeps): void {

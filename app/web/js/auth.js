@@ -133,7 +133,7 @@ export const Auth = {
                 </div>
                 <div class="modal-body text-center">
                     <p>${Lang.t('scanQrInstruction')}</p>
-                    <div class="qr-box"><img src="${qrDataUrl}" alt="${Lang.t('qrCodeAlt')}"></div>
+                    <div class="qr-box"><img src="${Utils.esc(qrDataUrl)}" alt="${Lang.t('qrCodeAlt')}"></div>
                     <p class="hint">${Lang.t('manualEntry')} ${Utils.esc(secret)}</p>
                     <input type="text" id="code-2fa-input" class="code-input" placeholder="123 456">
                 </div>

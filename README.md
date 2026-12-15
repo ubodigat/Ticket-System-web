@@ -10,14 +10,13 @@ oder Datenbank). Auf diesem Server **als root** ausführen; Docker und alle ben�
 installiert der Befehl selbst. Empfohlen: mindestens 4 GB RAM, mit Virenscanner 6 GB.
 
 ```bash
-bash -c 'set -euo pipefail; if ! command -v curl >/dev/null; then apt-get update && apt-get install -y curl ca-certificates; fi; f=$(mktemp); trap "rm -f \"$f\"" EXIT; curl -fsSL https://raw.githubusercontent.com/ubodigat/Ticket-System-web/main/install/install.sh -o "$f"; printf "%s  %s\n" "16b33f4aa656ceb3ca6e9d52e2c7f75ea0dc731d9fc0e8c979ef86416180982b" "$f" | sha256sum -c -; INSTALL_MANIFEST_SHA256=b32adacef955433062f6a4a482e826f9bcf5922d5487a038c69798a00905f6b8 bash "$f"'
+bash -c 'set -euo pipefail; if ! command -v curl >/dev/null; then apt-get update && apt-get install -y curl ca-certificates; fi; f=$(mktemp); trap "rm -f \"$f\"" EXIT; curl -fsSL https://raw.githubusercontent.com/ubodigat/Ticket-System-web/main/install/install.sh -o "$f"; printf "%s  %s\n" "db6f4574346fd80e6aff7de630e9254c016309f2848fe19f6efcb33cafc46b8b" "$f" | sha256sum -c -; INSTALL_MANIFEST_SHA256=bfc3bbfdf2f3cf788c3190a2487c6e8ad2f9ad1464c4490689f788566dae5d35 bash "$f"'
 ```
 
 Der Befehl prüft das Installationsskript **vor der Ausführung** und danach alle Dateien des
 Installationsstands gegen ein festgelegtes SHA-256-Manifest; bei Abweichungen bricht er ab. Immer
 den vollständigen Befehl aus diesem README verwenden, nicht durch ein ungeprüftes `curl | bash`
-ersetzen. Für den Produktivbetrieb gibt es zusätzlich signierte Releases:
-[Betrieb](app/docs/OPERATIONS.md#signiertes-release-installieren).
+ersetzen.
 
 Am Ende zeigt der Installer die Adresse (`https://<IP-des-Servers>/setup`), das **Setup-Token**, den
 Fingerabdruck des Stammzertifikats und das **Wiederherstellungs-Kit** mit Passphrase. Das Kit sofort
@@ -281,9 +280,7 @@ bash install/install.sh
 
 `verify-and-pull.sh` holt den neuen Stand, zeigt die Änderungen, prüft alle Dateien per SHA-256
 gegen `install/install-manifest.sha256` und übernimmt erst nach Bestätigung des angezeigten Commits
-(Fast-Forward). Liegen der installierten Version die Signaturschlüssel des Herausgebers bei
-(`install/release-signing-key.asc`) oder sind sie auf dem Server hinterlegt, muss der neue Stand ein damit signiertes
-Release sein.
+(Fast-Forward).
 
 Der Installer übernimmt bestehende Daten und Schlüssel, sichert die Datenbank, prüft das
 Laufzeit-Datenbankkonto und bringt die Datenbank auf das aktuelle Schema. Es gibt keine
@@ -340,12 +337,8 @@ oder Volumes zu löschen. Beides steckt im Wiederherstellungs-Kit.
 
 | Einstellung | Bedeutung |
 | --- | --- |
-| **Aktiviert** | Ein Superadmin spielt signierte Updates jederzeit in der Oberfläche ein, bestätigt mit Passwort und 2FA-Code. |
+| **Aktiviert** | Ein Superadmin spielt Updates jederzeit in der Oberfläche ein, bestätigt mit Passwort und 2FA-Code. |
 | **Deaktiviert** | Zusätzlich muss root jedes Update auf dem Server freigeben. |
-
-„Aktiviert“ gibt es nur für signierte Versionen: Der Server prüft bei jedem Update beide Signaturen des
-Herausgebers (OpenPGP und quantensicher ML-DSA-87). Liegen der Version noch keine Signaturschlüssel bei, bleibt nur die
-Freigabe je Update.
 
 Gewählt wird bei der Ersteinrichtung. Später unter Systemeinstellungen › Info & Updates **Ausschalten**
 oder auf dem Server als root (`/opt/ticket-system` ist das Standard-Installationsverzeichnis):
@@ -391,20 +384,18 @@ Schutzmaßnahmen:
   bisherige Version wiederhergestellt.
 - Nur Superadmins können Updates starten, mit erneuter Bestätigung von Passwort und 2FA-Code. Jede
   Aktion wird protokolliert.
-- Liegt der installierten Version `install/release-signing-key.asc` bei, hinterlegt der Installer beide
-  Schlüssel auf dem Server. Ab dann braucht jede Version einen Release-Tag (`v…`/`release-…`) mit beiden Signaturen; ein
-  signierter Commit genügt nicht. Ein neuer Stand kann die hinterlegten Schlüssel nicht austauschen.
-  `enable --key=/pfad/schluessel.asc` hinterlegt sie von Hand und zeigt den Fingerabdruck zum Vergleich.
+- Die Prüfsummen zeigen, dass nichts beschädigt oder am Manifest vorbei geändert wurde. Dass eine Version aus diesem
+  Repository stammt, stützt sich auf HTTPS und den Schutz des GitHub-Kontos.
 
 Weitere Befehle (als root):
 
 ```bash
-bash /opt/ticket-system/app/scripts/online-updates.sh status                   # Dienst, Einstellung, Freigabe, Signaturprüfung
+bash /opt/ticket-system/app/scripts/online-updates.sh status                   # Dienst, Einstellung, Freigabe
 bash /opt/ticket-system/app/scripts/online-updates.sh enable --commit=<HASH>   # ohne Rückfrage (Automatisierung)
 bash /opt/ticket-system/app/scripts/online-updates.sh disable                  # Updates abschalten, Dienst entfernen
 ```
 
-`disable` entfernt Dienst, Konfiguration und hinterlegte Schlüssel. Daten und Einstellungen bleiben
+`disable` entfernt Dienst und Konfiguration. Daten und Einstellungen bleiben
 erhalten. Ein Lauf von `install/install.sh` behält den Zustand bei (`ONLINE_UPDATES` in `app/config/.env`).
 Rollbacks mit Schemaänderungen sind gesperrt und erfordern eine Wiederherstellung mit passendem
 Datenbank-Backup.
@@ -464,7 +455,7 @@ Der erste Befehl aktualisiert Manifest und Installationsbefehle im README. Alle 
 gemeinsam veröffentlichen. CI weist ein veraltetes Manifest zurück. Das README ist als
 Hash-Vertrauensanker selbst nicht Teil des Manifests.
 
-Weiterführend: [Architektur](app/docs/ARCHITECTURE.md), [Sicherheitsmodell](app/docs/THREAT_MODEL.md),
+Weiterführend: [Produktanforderungen (PRD)](app/docs/PRD.md), [Architektur](app/docs/ARCHITECTURE.md), [Sicherheitsmodell](app/docs/THREAT_MODEL.md),
 [Kryptografie](app/docs/CRYPTOGRAPHY.md), [ISO/IEC 27001](app/docs/ISO27001.md), [Betrieb](app/docs/OPERATIONS.md),
 [Entwicklungsprozess](app/docs/SECURE_DEVELOPMENT.md), [Sicherheitsvorgaben](app/docs/SECURITY_TARGET.md),
 [Änderungen](app/docs/CHANGES.md), [Schwachstelle melden](.github/SECURITY.md).

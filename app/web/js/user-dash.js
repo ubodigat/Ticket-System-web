@@ -190,7 +190,7 @@ export const UserDash = {
             }
             const newTicket = await Store.createTicket({ title, desc, prio, impact, urgency, category: cat, customFieldValues });
             if (!newTicket) {
-                UI.toast(Lang.t('ticketCreateFailed'));
+                UI.toast(Store.lastError || Lang.t('ticketCreateFailed'));
                 return;
             }
             if (UserDash.createFiles.length) {
@@ -469,7 +469,7 @@ export const UserDash = {
 
         // Metadata
         if (q('#u-m-status')) {
-            q('#u-m-status').innerHTML = `<span class="status-badge"><span class="status-dot ${getStatusColorClass(t.status)}"></span>${Lang.status(t.status)}</span>`;
+            q('#u-m-status').innerHTML = `<span class="status-badge"><span class="status-dot ${getStatusColorClass(t.status)}"></span>${Utils.esc(Lang.status(t.status))}</span>`;
         }
         const waitingRequest = q('#u-waiting-request');
         if (waitingRequest) {
@@ -536,7 +536,7 @@ export const UserDash = {
             }
         }
 
-        if (q('#u-m-prio')) q('#u-m-prio').innerHTML = `<span class="prio-pill prio-${t.prio}">${Lang.prio(t.prio)}</span>`;
+        if (q('#u-m-prio')) q('#u-m-prio').innerHTML = `<span class="prio-pill prio-${t.prio}">${Utils.esc(Lang.prio(t.prio))}</span>`;
         AdminBoard.renderRequestAssessment(t, '#u-m-assessment');
         if (q('#u-m-cat')) q('#u-m-cat').textContent = (Array.isArray(t.category) ? t.category.join(', ') : t.category) || '-';
 
@@ -675,9 +675,9 @@ export const UserDash = {
                         <div class="ticket-row-cats"><span class="ticket-number">${Utils.esc(t.ticketNumber || t.id)}</span>${catBadges}${archivedBadge}${overdueBadge}${approvalBadge}</div>
                         ${needsReply ? `<div class="reply-required">${Icon('message-circle-warning', 15)}<span>${Lang.t('replyMissing')}${t.waitingMessage ? ': ' + Utils.esc(t.waitingMessage) : ''}</span></div>` : ''}
                     </div>
-                    <div class="ticket-row-status${String(t.status).startsWith('Warten auf') ? ' is-waiting' : ''}"><span class="status-badge">${pendingApproval ? Lang.t('awaitingApproval') : Lang.status(t.status)}</span></div>
+                    <div class="ticket-row-status${String(t.status).startsWith('Warten auf') ? ' is-waiting' : ''}"><span class="status-badge">${Utils.esc(pendingApproval ? Lang.t('awaitingApproval') : Lang.status(t.status))}</span></div>
                     <div class="ticket-row-date date">${Utils.fmtDate(t.createdAt)}</div>
-                    <div class="ticket-row-prio"><span class="prio-pill prio-${t.prio}">${Lang.prio(t.prio)}</span></div>
+                    <div class="ticket-row-prio"><span class="prio-pill prio-${t.prio}">${Utils.esc(Lang.prio(t.prio))}</span></div>
                 `;
                 el.addEventListener('click', async () => {
                     try {

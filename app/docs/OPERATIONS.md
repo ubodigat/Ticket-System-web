@@ -9,8 +9,7 @@ Wer als normaler Benutzer angemeldet ist, stellt `sudo` voran.
 
 Bei der Ersteinrichtung wird gewählt, ob Updates aktiviert sind:
 
-- **Aktiviert:** Superadmins spielen Updates direkt in der Oberfläche ein. Das gibt es nur für signierte
-  Versionen, also wenn die Signaturschlüssel des Herausgebers hinterlegt sind (siehe unten).
+- **Aktiviert:** Superadmins spielen Updates direkt in der Oberfläche ein.
 - **Deaktiviert** (Voreinstellung): root gibt jedes Update auf dem Server frei. Die Freigabe gilt für genau
   einen Commit, einen Lauf und höchstens 24 Stunden.
 
@@ -18,8 +17,8 @@ Bei der Ersteinrichtung wird gewählt, ob Updates aktiviert sind:
 cd /opt/ticket-system
 bash app/scripts/online-updates.sh enable --always   # Updates dauerhaft aktivieren
 bash app/scripts/online-updates.sh enable            # nur das nächste Update freigeben; zeigt Version, Änderungen, Prüfsummen
-bash app/scripts/online-updates.sh status            # Dienst, Einstellung, Freigabe, Signaturprüfung
-bash app/scripts/online-updates.sh disable           # Updates abschalten; Dienst, Konfiguration und Schlüssel entfernen
+bash app/scripts/online-updates.sh status            # Dienst, Einstellung, Freigabe
+bash app/scripts/online-updates.sh disable           # Updates abschalten; Dienst und Konfiguration entfernen
 ```
 
 Danach Systemeinstellungen › Info & Updates › **Jetzt aktualisieren**. Eine einzelne Freigabe verbraucht der
@@ -27,8 +26,7 @@ Updater beim Start und ist danach wieder gesperrt. In der Oberfläche lassen sic
 ausschalten, aber nicht wieder einschalten; das geht nur auf dem Server. Ablauf eines Updates:
 
 1. **Prüfung**: Commit auf `origin/main` als Fast-Forward, alle Dateien per SHA-256
-   gegen `install/install-manifest.sha256`, bei hinterlegten Schlüsseln beide Signaturen, keine lokalen
-   Änderungen, freier Speicher.
+   gegen `install/install-manifest.sha256`, keine lokalen Änderungen, freier Speicher.
 2. **Sicherung**: verschlüsselte Datensicherung der Datenbank.
 3. **Herunterladen**: Code auf den geprüften Stand bringen.
 4. **Installation**: neues App-Image bauen (die App bleibt bis dahin erreichbar).
@@ -41,47 +39,16 @@ zurück; die Daten bleiben erhalten. „Erneut ausrollen“ wiederholt den aktue
 Abbruch, „Zurücksetzen“ kehrt zur Version vor dem letzten Update zurück. Sind Updates deaktiviert,
 braucht beides ebenfalls eine Freigabe (`enable` ohne neue Version gibt dafür frei).
 
-### Signaturprüfung
-
-Prüfsummen zeigen nur, dass nichts beschädigt wurde. Von wem eine Version stammt, zeigt erst die Signatur.
-
-Jede Version trägt dafür zwei, eine klassische (OpenPGP) und eine quantensichere (ML-DSA-87).
-
-- Liegt der installierten Version `install/release-signing-key.asc` bei, hinterlegt der Installer beide
-  Schlüssel unter `/etc/ticket-system-updater/keys` (nur root). Ab dann nimmt der Server nur Versionen mit einem
-  Release-Tag an, der beide Signaturen trägt; ein Update kann die hinterlegten Schlüssel nicht austauschen.
-- Angeboten wird die neueste signierte Version. Spätere Änderungen ohne Tag, zum Beispiel von Dependabot, übergeht der
-  Updater, bis der Herausgeber sie als Version signiert.
-- Liegt auf dem Server nur einer der beiden Schlüssel, wird jede Version abgelehnt. `bash install/install.sh` ergänzt den
-  fehlenden, sofern der vorhandene zur installierten Version passt.
-- Den Fingerabdruck mit der Angabe auf der Website des Herausgebers vergleichen:
-  `bash app/scripts/online-updates.sh status`.
-- Ohne hinterlegte Schlüssel weist die Oberfläche darauf hin, dass Versionen nicht signiert sind. Dauerhaft aktivierte
-  Updates sind dann nicht möglich, jedes Update braucht eine Freigabe durch root.
-- Von Hand hinterlegen: `bash app/scripts/online-updates.sh enable --key=<schluessel.asc> --fingerprint=<FPR>`. Der
-  Fingerabdruck umfasst beide Schlüssel: `<OpenPGP, 40 Zeichen>:<ML-DSA-87, 64 Zeichen>`.
+Die Prüfsummen zeigen, dass nichts beschädigt oder am Manifest vorbei geändert wurde. Sie belegen nicht, wer eine Version
+veröffentlicht hat: Das stützt sich auf HTTPS und den Schutz des GitHub-Kontos.
 
 ### Manuell
 
 ```bash
 bash app/scripts/backup.sh
-bash app/scripts/verify-and-pull.sh     # zeigt Änderungen, prüft Prüfsummen und Signaturen, übernimmt nach Bestätigung
+bash app/scripts/verify-and-pull.sh     # zeigt Änderungen, prüft die Prüfsummen, übernimmt nach Bestätigung
 bash install/install.sh
 ```
-
-## Signiertes Release installieren
-
-Der Installationsbefehl im README prüft gegen Hashes aus dem README. Das schützt vor Übertragungsfehlern, nicht vor einem
-kompromittierten Repository. Für den Produktivbetrieb deshalb den Befehl von einer **zweiten, unabhängigen Stelle** nehmen:
-Der Herausgeber veröffentlicht ihn zu jedem Release fertig ausgefüllt auf seiner Website. Er hat diese Form:
-
-```bash
-bash -c 'set -euo pipefail; d=$(mktemp -d); trap "rm -rf \"$d\"" EXIT; curl -fsSL https://github.com/ubodigat/Ticket-System-web/releases/download/<TAG>/install.sh -o "$d/install.sh"; echo "<SHA-256>  $d/install.sh" | sha256sum -c -; INSTALL_REF=<TAG> INSTALL_SIGNER_FINGERPRINT=<FINGERABDRUCK> bash "$d/install.sh"'
-```
-
-Geprüft wird in dieser Reihenfolge: das Installationsskript gegen den SHA-256-Wert vor der Ausführung, danach die Schlüssel
-im Release gegen den Fingerabdruck, beide Signaturen des Release-Tags und alle Dateien gegen das signierte Manifest.
-Beide Schlüssel hinterlegt der Installer gleich für spätere Updates. Danach geht es wie gewohnt im Setup im Browser weiter.
 
 ## Installer-Optionen
 
@@ -92,7 +59,7 @@ man danach in der Oberfläche ein.
 |---|---|
 | `--https-port=N` | anderer HTTPS-Port (Standard 443). Let’s Encrypt braucht 443 |
 | `--reset-address` | Adresse, Zertifikat und Proxy auf den Auslieferungszustand setzen (Notfall) |
-| `--enable-updates` / `--disable-updates` | Online-Updates dauerhaft aktivieren (nur signierte Versionen) bzw. abschalten und den Dienst entfernen |
+| `--enable-updates` / `--disable-updates` | Online-Updates dauerhaft aktivieren bzw. abschalten und den Dienst entfernen |
 | `--backup-public-key=DATEI` | eigene öffentliche Sicherungsschlüssel statt neu erzeugter ([Eigene Schlüssel](#eigene-sicherungsschlüssel)) |
 
 ```bash
@@ -542,41 +509,20 @@ bash app/scripts/backup.sh --recovery-kit
 
 Details: [Kryptografie](CRYPTOGRAPHY.md).
 
-## Release erstellen (Maintainer)
+## Neue Version veröffentlichen (Maintainer)
 
-Vertrauensanker der Installation ist ein Signaturschlüssel, dessen Fingerabdruck an einer vom
-Repository unabhängigen Stelle veröffentlicht ist (z. B. eigene Website).
+1. `APP_RELEASE` in `app/server/src/version.ts` und den Änderungsverlauf anpassen.
+2. `node app/scripts/create-install-manifest.mjs` ausführen. Das erneuert das Manifest und den Installationsbefehl im README.
+3. Alles gemeinsam nach `main` bringen und die CI abwarten.
 
-1. Einmalig: `bash app/scripts/create-release.sh init`. Unter Windows in der Git Bash ausführen, nicht in PowerShell; GnuPG ist
-   dort enthalten, dazu kommt nur Node.js ab 24.6. Das Skript
-   erzeugt zwei Schlüssel, OpenPGP und ML-DSA-87, jeder mit eigener Passphrase. Beide liegen unter
-   `~/.ticket-system-release`, getrennt vom übrigen GnuPG-Schlüsselbund. Die öffentlichen Teile schreibt es nach
-   `install/release-signing-key.asc` und zeigt den gemeinsamen Fingerabdruck. Nach einem Abbruch einfach neu starten.
-   Einen vorhandenen OpenPGP-Schlüssel verwendet `GNUPGHOME=~/.gnupg … init <SCHLÜSSEL-ID>` (dann auch bei `tag`). Danach:
-   - Alles committen. Die Prüfsummen hat das Skript schon erneuert.
-   - Fingerabdruck auf der eigenen Website veröffentlichen.
-   - **Den ganzen Ordner** sichern, getrennt von diesem Rechner und von den Passphrasen. Geht er verloren, muss jeder Server
-     neue Schlüssel von Hand hinterlegen. Er kann auch auf einem eigenen Datenträger liegen:
-     `TICKET_SYSTEM_RELEASE_HOME` nennt das Verzeichnis.
-2. Je Release: `APP_RELEASE` in `app/server/src/version.ts` und den Änderungsverlauf anpassen,
-   `bash app/scripts/create-release.sh manifest`, Commit, CI abwarten, dann `bash app/scripts/create-release.sh tag`. Das
-   Skript prüft sauberen Stand, Manifest und Schlüssel, legt den Tag zu `APP_RELEASE` mit beiden Signaturen an, prüft ihn wie
-   ein Server und erzeugt unter `release-assets/<version>/` die Dateien `install.sh`, `install.sh.asc` und
-   `install-manifest.sha256.txt`. Gepusht wird nichts.
-3. `git push origin main <version>`. Für Updates genügt das. Damit schon die Erstinstallation die Signatur prüft, zusätzlich
-   ein GitHub-Release anlegen, die drei Dateien anhängen und den ausgegebenen Installationsbefehl auf der eigenen Website
-   veröffentlichen.
-
-**Server mit hinterlegten Schlüsseln bekommen nur getaggte Versionen.** Commits allein genügen nicht, auch keine signierten.
-Deshalb auch nach übernommenen Dependabot-Updates ein Release anlegen, bei Sicherheitslücken sofort, sonst zum Beispiel
-einmal im Monat. Das GitHub-Konto mit Zwei-Faktor-Anmeldung absichern. Für `main` die Jobs der CI und CodeQL als
-Pflichtprüfungen einstellen.
+Server sehen den neuen Stand von `main` danach als Update. **Wer nach `main` schreiben darf, bestimmt also, was die Server
+angeboten bekommen.** Deshalb das GitHub-Konto mit Zwei-Faktor-Anmeldung absichern und für `main` die Jobs der CI und CodeQL
+als Pflichtprüfungen einstellen.
 
 ## Automatische Updates der Abhängigkeiten (Maintainer)
 
 Dependabot schlägt neue Versionen als Pull Request vor. Auf Wunsch übernimmt GitHub die kleinen davon selbst nach `main`.
-Server mit hinterlegten Signaturschlüsseln bekommen sie mit dem nächsten [Release](#release-erstellen-maintainer). Server
-ohne Schlüssel erkennen jeden neuen Stand von `main` als Update, brauchen aber je Update eine Freigabe durch root.
+Server erkennen jeden neuen Stand von `main` als Update.
 
 | Vorschlag | Was passiert |
 | --- | --- |
@@ -597,8 +543,9 @@ Einmalig einrichten, im Repository auf GitHub:
 3. Branch-Schutz für `main`: Verlangt er eine Freigabe durch eine Person, kann die Automatik nichts übernehmen. Die Jobs der
    CI als Pflichtprüfung sind dagegen sinnvoll.
 
-**Auf den Servern installiert sich dadurch nichts von selbst.** Dort bleibt es bei der Freigabe ([Update](#update)): Die App
-darf ihre eigenen Pakete nicht austauschen, sonst könnte jede Lücke in der App dauerhaft fremden Code einschleusen.
+**Auf den Servern installiert sich dadurch nichts von selbst.** Dort startet ein Superadmin jedes
+Update; ist die dauerhafte Erlaubnis aus, gibt root es vorher frei ([Update](#update)). Die App darf ihre eigenen Pakete
+nicht austauschen, sonst könnte jede Lücke in der App dauerhaft fremden Code einschleusen.
 
 ## Container-Härtung
 
@@ -658,5 +605,32 @@ angegriffen wird.
 
 ## Rate-Limits
 
-Enge Limits (Anmeldung, MFA, Setup, Passwort, Update, Sicherung) zählen in der Datenbank und gelten
-über Neustarts hinweg. Das grobe globale Limit gegen Überlastung liegt im Speicher.
+Wer angemeldet ist, wird als Person gezählt, sonst zählt das Quellnetz (bei IPv6 das ganze /64-Netz). Ist ein Limit erreicht,
+antwortet der Server mit 429 und nennt in `Retry-After` die Wartezeit.
+
+| Was | Grenze | Zähler |
+| --- | --- | --- |
+| Anmeldung | 10 je Minute, dazu Sperre nach Fehlversuchen | Datenbank |
+| Zweiter Faktor | 15 je 5 Minuten | Datenbank |
+| Einrichtung, Kontoanfrage | 5 je Minute | Datenbank |
+| Passwort ändern | 5 je 15 Minuten | Datenbank |
+| Update, Sicherung, Wiederherstellung | 5 je 10 Minuten bis 5 je Stunde | Datenbank |
+| Verbindungstest für E-Mail und LDAP | 10 je 10 Minuten | Datenbank |
+| Benutzer als CSV | Export 10, Import 5 je 10 Minuten, höchstens 1000 Zeilen | Datenbank |
+| Ticket anlegen | 30 je Minute | Datenbank |
+| Alle übrigen Änderungen zusammen | 300 je Minute | Arbeitsspeicher |
+| Unbekannte Adressen | 120 je Minute | Arbeitsspeicher |
+| Alles andere | 1000 je Minute | Arbeitsspeicher |
+
+Zähler in der Datenbank gelten über Neustarts hinweg. Alle Werte stehen in `app/server/src/http/rateLimits.ts` und an der
+jeweiligen Route; einstellbar sind sie nicht.
+
+## Umgebungsvariablen
+
+Der Installer erzeugt alle Werte in `app/config/.env`, von Hand ist dort nichts auszufüllen. Beim Start prüft die App jeden
+Wert. Fehlt einer, ist er ungültig oder in Produktion erratbar (`COOKIE_SECRET`, `SETUP_TOKEN`), startet sie nicht und nennt
+im Protokoll den Namen der Variable, nie ihren Wert:
+
+```bash
+docker compose -f app/docker/docker-compose.yml --env-file app/config/.env logs --tail=50 app
+```

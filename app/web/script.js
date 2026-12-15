@@ -38,6 +38,9 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     // Login Page
     if (q('#btn-login')) {
+        // Wer schon angemeldet ist (z. B. ueber einen Link aus einer E-Mail), kommt ohne neue Anmeldung weiter: Bei
+        // solchen Aufrufen schickt der Browser das Sitzungs-Cookie erst hier mit (SameSite=Strict).
+        if (currentUser) { window.location.replace(currentUser.role === 'user' ? 'dashboard.html' : 'admin.html'); return; }
         const goToApp = (user) => {
             try { sessionStorage.removeItem('reply-reminder'); } catch { /* Storage is optional. */ }
             UI.toast(Auth.mfaSetupRequired

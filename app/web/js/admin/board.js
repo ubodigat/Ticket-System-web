@@ -108,7 +108,7 @@ Object.assign(AdminBoard, {
                     <span class="sla-overdue-icon">${Icon('triangle-alert', 16)}</span>
                     <span class="sla-overdue-copy">
                         <strong>${Utils.esc(ticket.ticketNumber || ticket.id)} · ${Utils.esc(ticket.title)}</strong>
-                        <span>${Lang.prio(ticket.prio)} · ${Lang.t('deadline')} ${Utils.fmtDate(new Date(deadline).toISOString())}</span>
+                        <span>${Utils.esc(Lang.prio(ticket.prio))} · ${Lang.t('deadline')} ${Utils.fmtDate(new Date(deadline).toISOString())}</span>
                         <span>${Lang.t('mainResponsible')}: ${Utils.esc(ownerLabel)}</span>
                         <time>${overdueText}</time>
                     </span>
@@ -579,12 +579,12 @@ Object.assign(AdminBoard, {
             if (tone) card.classList.add(`card-tone-${tone}`);
             card.innerHTML = `
                 <div class="card-line card-meta-line">
-                    <span title="${Utils.esc(catList.join(', ') || '-')}">${Utils.esc(t.ticketNumber || t.id)} · ${Utils.esc(categoryText)} · ${Utils.fmtDate(t.createdAt).split(' ')[0]}</span>
+                    <span title="${Utils.esc(catList.join(', ') || '-')}">${Utils.esc(t.ticketNumber || t.id)} · ${Utils.esc(categoryText)} · ${Utils.esc(Utils.fmtDate(t.createdAt).split(' ')[0])}</span>
                 </div>
                 <div class="card-title">${Utils.esc(t.title)}</div>
                 <div class="card-line card-deadline-row">
-                    ${pendingApproval ? `<span class="card-deadline approval-badge" title="${Utils.esc(pendingApprovalEntry.requestedAt ? Lang.format('awaitingApprovalSince', { date: Utils.fmtDate(pendingApprovalEntry.requestedAt) }) : Lang.t('awaitingApproval'))}">${Icon('hourglass', 11)}${Utils.esc(Lang.t('approvals'))}</span>` : sla ? `<span class="card-deadline sla-text-${sla.tone}" title="Frist: ${Utils.esc(sla.dueDateLabel)}">${Icon(sla.overdue ? 'triangle-alert' : 'timer', 11)}${Utils.esc(sla.label)}</span>` : '<span></span>'}
-                    <span class="card-prio-outline prio-${t.prio}">${Lang.prio(t.prio)}</span>
+                    ${pendingApproval ? `<span class="card-deadline approval-badge" title="${Utils.esc(pendingApprovalEntry.requestedAt ? Lang.format('awaitingApprovalSince', { date: Utils.fmtDate(pendingApprovalEntry.requestedAt) }) : Lang.t('awaitingApproval'))}">${Icon('hourglass', 11)}${Utils.esc(Lang.t('approvals'))}</span>` : sla ? `<span class="card-deadline sla-text-${Utils.esc(sla.tone)}" title="Frist: ${Utils.esc(sla.dueDateLabel)}">${Icon(sla.overdue ? 'triangle-alert' : 'timer', 11)}${Utils.esc(sla.label)}</span>` : '<span></span>'}
+                    <span class="card-prio-outline prio-${t.prio}">${Utils.esc(Lang.prio(t.prio))}</span>
                 </div>
                 <div class="card-line card-owner-line${ownerUsername ? '' : ' is-unassigned'}">
                     ${waitingReason ? `<span class="card-icon" title="${Utils.esc(waitingReason)}">${Icon('pause-circle', 12)}</span>` : ''}
@@ -593,10 +593,10 @@ Object.assign(AdminBoard, {
                     ${t.isMajorIncident ? `<span class="t-incident-badge card-incident-badge" title="${Utils.esc(t.incidentNotice || Lang.t('majorIncident'))}">${Icon('siren', 11)}${Lang.t('majorIncident')} · ${linkedCount}</span>` : ''}
                 </div>
                 <div class="card-hover-meta" aria-hidden="true">
-                    <span title="${Lang.t('messages')}">${Icon('message-square', 12)}${t.chatCount || 0}</span>
-                    <span title="${Lang.t('internalNotesShort')}">${Icon('notebook-tabs', 12)}${t.noteCount || 0}</span>
-                    <span title="${Lang.t('attachments')}">${Icon('paperclip', 12)}${attachmentCount}</span>
-                    <span title="${Lang.format('subtasksDoneOf', { done: todoDone, total: todoTotal })}">${Icon('list-checks', 12)}${todoDone}/${todoTotal}</span>
+                    <span title="${Lang.t('messages')}">${Icon('message-square', 12)}${Utils.esc(t.chatCount || 0)}</span>
+                    <span title="${Lang.t('internalNotesShort')}">${Icon('notebook-tabs', 12)}${Utils.esc(t.noteCount || 0)}</span>
+                    <span title="${Lang.t('attachments')}">${Icon('paperclip', 12)}${Utils.esc(attachmentCount)}</span>
+                    <span title="${Lang.format('subtasksDoneOf', { done: Number(todoDone), total: Number(todoTotal) })}">${Icon('list-checks', 12)}${Utils.esc(todoDone)}/${Utils.esc(todoTotal)}</span>
                 </div>
             `;
             card.addEventListener('dragstart', (e) => {
@@ -729,7 +729,7 @@ Object.assign(AdminBoard, {
         bar.innerHTML = Object.entries(queues).map(([key, queue]) => {
             const count = tickets.filter(queue.match).length;
             const active = AdminBoard.boardQueue === key;
-            return `<button type="button" class="queue-chip${active ? ' is-active' : ''}${key === 'sla' && count ? ' is-alert' : ''}" data-queue="${key}" aria-pressed="${active}">${Icon(queue.icon, 15)}<span>${Utils.esc(Lang.t(queue.label))}</span><span class="queue-count">${count}</span></button>`;
+            return `<button type="button" class="queue-chip${active ? ' is-active' : ''}${key === 'sla' && count ? ' is-alert' : ''}" data-queue="${Utils.esc(key)}" aria-pressed="${active}">${Icon(queue.icon, 15)}<span>${Utils.esc(Lang.t(queue.label))}</span><span class="queue-count">${count}</span></button>`;
         }).join('') + `<label class="check-row compact queue-closed"><input type="checkbox" id="board-show-closed"${AdminBoard.showClosed ? ' checked' : ''}${AdminBoard.boardQueue === 'open' ? '' : ' disabled'}><span>${Utils.esc(Lang.t('queueShowClosed'))}</span></label>`;
         bar.querySelectorAll('[data-queue]').forEach(btn => btn.onclick = () => {
             AdminBoard.boardQueue = btn.dataset.queue;

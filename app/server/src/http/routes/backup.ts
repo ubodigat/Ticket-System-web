@@ -68,7 +68,7 @@ const restoreSchema = z.object({
   confirm: z.literal(RESTORE_CONFIRMATION),
   // Pflicht, sobald Installation oder Version abweichen (siehe backupPreview).
   accept_differences: z.boolean().optional()
-}).passthrough();
+});
 
 // Aktuelle Tabellen/Spalten der Datenbank (ohne berechnete Spalten) -- Grundlage fuer Export und
 // fuer den Abgleich beim Einspielen.
@@ -188,7 +188,7 @@ export function registerBackupRoutes(app: FastifyInstance, deps: BackupRouteDeps
 
   // Sicherung erstellen. Hash und Passphrase stehen nur in dieser Antwort und werden nur dieses eine Mal angezeigt -- im Inhalt,
   // nicht in Kopfzeilen (Security-Audit I-10). Die verschluesselte Datei holt der Browser danach einmal ab.
-  app.post('/api/v2/system/backup', { config: { rateLimit: { max: 5, timeWindow: '1 hour', keyGenerator: req => req.ticketSession?.uid ?? req.ip } } }, async (req, reply) => {
+  app.post('/api/v2/system/backup', { config: { rateLimit: { max: 5, timeWindow: '1 hour' } } }, async (req, reply) => {
     try {
       const session = requireSuperadmin(req);
       await requireStepUp(app, deps, req, session.uid, { requireTotp: true });
@@ -293,7 +293,7 @@ export function registerBackupRoutes(app: FastifyInstance, deps: BackupRouteDeps
       onRequest: async (req, reply) => {
         try { requireSuperadmin(req); } catch (error) { return routeError(app, reply, error); }
       },
-      config: { rateLimit: { max: 10, timeWindow: '1 hour', keyGenerator: req => req.ticketSession?.uid ?? req.ip } }
+      config: { rateLimit: { max: 10, timeWindow: '1 hour' } }
     }, async (req, reply) => {
       const path = received.get(req);
       if (!path) return reply.code(400).send({ error: 'backup_invalid_file' });
@@ -324,7 +324,7 @@ export function registerBackupRoutes(app: FastifyInstance, deps: BackupRouteDeps
   });
 
   // Einspielen, Schritt 2: alle Pruefungen, dann vollstaendiger Austausch in einer Transaktion.
-  app.post('/api/v2/system/backup/restore', { config: { rateLimit: { max: 5, timeWindow: '1 hour', keyGenerator: req => req.ticketSession?.uid ?? req.ip } } }, async (req, reply) => {
+  app.post('/api/v2/system/backup/restore', { config: { rateLimit: { max: 5, timeWindow: '1 hour' } } }, async (req, reply) => {
     let session: { uid: string; username: string } | null = null;
     let active: StagedFile | null = null;
     let finished = false;

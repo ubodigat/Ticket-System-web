@@ -19,7 +19,7 @@ import { SETUP_MFA_CHOICES } from '../../domain/securityPolicy.js';
 import { hashPassword } from '../../domain/passwordHash.js';
 import { isGuessablePassword } from '../../domain/passwordBlocklist.js';
 import { legalUrlSchema } from '../../domain/legalLinks.js';
-import { logUpdateAction, requestUpdatePolicy, updateAgent } from './update.js';
+import { logUpdateAction, requestUpdatePolicy, updateAgentAvailable } from './update.js';
 import type { ServerRuntime } from '../../domain/serverRuntime.js';
 
 // Setup-Wizard gemäß docs/ARCHITECTURE.md: erscheint einmalig nach der Installation, fragt
@@ -80,8 +80,7 @@ export function registerSetupRoutes(app: FastifyInstance, deps: SetupRouteDeps):
     // verrät nicht den Token selbst (der steht nur in .env / der install.sh-Konsolenausgabe).
     const completed = Boolean(row?.setup_completed_at);
     if (completed) return reply.send({ completed, tokenRequired: Boolean(deps.env.SETUP_TOKEN) });
-    const updates = await updateAgent(deps.env.UPDATE_BRIDGE_DIR);
-    return reply.send({ completed, tokenRequired: Boolean(deps.env.SETUP_TOKEN), updatesAvailable: updates.available, updatesSigned: updates.signing,
+    return reply.send({ completed, tokenRequired: Boolean(deps.env.SETUP_TOKEN), updatesAvailable: await updateAgentAvailable(deps.env.UPDATE_BRIDGE_DIR),
       antivirus: await deps.server.antivirusPossible() });
   });
 
@@ -243,7 +242,7 @@ export function registerSetupRoutes(app: FastifyInstance, deps: SetupRouteDeps):
       // Die Wahl gilt ab jetzt auf dem Server. Antwortet der Update-Dienst nicht, ist die Einrichtung trotzdem
       // abgeschlossen; nachholen laesst sie sich unter Systemeinstellungen > Info & Updates.
       let onlineUpdates: 'on' | 'off' | 'failed' | 'unavailable' = 'unavailable';
-      if ((await updateAgent(deps.env.UPDATE_BRIDGE_DIR)).available) {
+      if (await updateAgentAvailable(deps.env.UPDATE_BRIDGE_DIR)) {
         const policy = input.onlineUpdates === 'on' ? 'always' : 'approve';
         const applied = await requestUpdatePolicy(deps.env.UPDATE_BRIDGE_DIR, policy).catch(() => 'failed') === 'ok';
         onlineUpdates = applied ? input.onlineUpdates : 'failed';

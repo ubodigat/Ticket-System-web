@@ -44,6 +44,10 @@ export function createDb(env: Env, purpose: DbPurpose = 'runtime'): Kysely<Datab
     user: credentials.user,
     password: credentials.password,
     connectionLimit: 10,
+    // Werte gehen immer getrennt vom SQL-Text an den Treiber. Ein Objekt statt eines Textes wuerde er sonst zu
+    // "spalte = wert" ausschreiben -- so bleibt auch das ein einzelner Wert.
+    stringifyObjects: true,
+    multipleStatements: false,
     supportBigNumbers: true,
     // MariaDB extended JSON metadata otherwise makes mysql2 return objects. Our database
     // types and explicit JSON.parse calls require strings, including the encrypted mail envelope.

@@ -23,12 +23,11 @@ export interface UpdateRouteDeps {
 //   <UPDATE_BRIDGE_DIR>/requests/*.req   eine Zeile "<aktion> <nonce> <commit|->"
 //   <UPDATE_BRIDGE_DIR>/state/*.env      key=value-Dateien des Host-Dienstes (nur lesbar)
 // Was der Host einspielt, entscheidet seine Richtlinie (nur root kann sie lockern): "always" erlaubt Updates
-// dauerhaft (nur vom Herausgeber signierte Versionen), "approve" verlangt je Update eine Freigabe durch root (ein Commit, ein Lauf, hoechstens
+// dauerhaft, "approve" verlangt je Update eine Freigabe durch root (ein Commit, ein Lauf, hoechstens
 // 24 Stunden), "setup" laesst die Ersteinrichtung einmal zwischen beiden waehlen. Weitere
 // Schutzschichten: nur Superadmin, Step-up (Passwort + TOTP) vor jeder Aktion, Commit-Pinning (der
 // freigegebene und angezeigte Commit muss exakt passen), SHA-256-Pruefung aller Dateien gegen
-// install-manifest.sha256 auf dem Host (bei hinterlegtem Schluessel zusaetzlich die Signatur) und
-// ein Audit-Eintrag je Aktion.
+// install-manifest.sha256 auf dem Host und ein Audit-Eintrag je Aktion.
 
 type Job = 'run' | 'repair' | 'rollback';
 type Action = Job | 'status' | 'allow' | 'restrict' | 'backup-target';
@@ -78,19 +77,17 @@ export function createUpdateBridge(dir: string | undefined) {
 
 // Updates dauerhaft erlauben (nur solange die Ersteinrichtung noch nicht entschieden hat) oder je Update eine
 // Freigabe verlangen (jederzeit).
-export async function requestUpdatePolicy(dir: string | undefined, policy: UpdatePolicy): Promise<'ok' | 'signing_key_missing' | 'update_policy_locked'> {
+export async function requestUpdatePolicy(dir: string | undefined, policy: UpdatePolicy): Promise<'ok' | 'update_policy_locked'> {
   const bridge = createUpdateBridge(dir);
   if ((await bridge.read('agent.env'))?.enabled !== '1') return 'update_policy_locked';
   const nonce = await bridge.request(policy === 'always' ? 'allow' : 'restrict');
   const result = (await bridge.waitFor('accepted.env', nonce, 15_000))?.result;
-  return result === policy ? 'ok' : result === 'signing_key_missing' ? result : 'update_policy_locked';
+  return result === policy ? 'ok' : 'update_policy_locked';
 }
 
-// Zustand des Update-Dienstes fuer die Ersteinrichtung. Dauerhafte Updates gibt es nur, wenn ein Schluessel des
-// Herausgebers hinterlegt ist (Security-Audit R-32).
-export async function updateAgent(dir: string | undefined): Promise<{ available: boolean; signing: boolean }> {
-  const state = await createUpdateBridge(dir).read('agent.env');
-  return { available: state?.enabled === '1', signing: state?.signing === '1' };
+// Gibt es auf dem Server einen Update-Dienst? Nur dann fragt die Ersteinrichtung nach Online-Updates.
+export async function updateAgentAvailable(dir: string | undefined): Promise<boolean> {
+  return (await createUpdateBridge(dir).read('agent.env'))?.enabled === '1';
 }
 
 async function readStateLines(dir: string | undefined, file: string, limit: number): Promise<string[]> {
@@ -163,7 +160,7 @@ export function registerUpdateRoutes(app: FastifyInstance, deps: UpdateRouteDeps
     const armedCommit = policy === 'always' ? remoteCommit ?? localCommit : approved;
     return {
       enabled: true, policy, armed: !!armedCommit, armedCommit, armedUntil: approved ? isoDate(state.armedUntil) : null,
-      signatureRequired: state.signingKeys === '1', remoteSigned: state.signingKeys === '1' && state.remoteSigned === '1', branch: state.branch || null, localCommit, remoteCommit,
+      branch: state.branch || null, localCommit, remoteCommit,
       localSubject: state.localSubject || null, remoteSubject: state.remoteSubject || null,
       localDate: isoDate(state.localDate), remoteDate: isoDate(state.remoteDate),
       backupReady: state.backupReady === '1', freeMb: Number(state.freeMb) || null, recoveryKits,

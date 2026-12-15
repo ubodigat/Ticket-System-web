@@ -5,7 +5,7 @@
 Bitte melde Sicherheitslücken **nicht** über öffentliche Issues, sondern vertraulich
 über [GitHub Security Advisories](https://github.com/ubodigat/Ticket-System-web/security/advisories/new) („Report a vulnerability“).
 
-Hilfreich sind: betroffene Version (Commit oder Release-Tag), Schritte zum Nachstellen, erwartete
+Hilfreich sind: betroffene Version (Versionsnummer oder Commit), Schritte zum Nachstellen, erwartete
 und tatsächliche Wirkung und, falls vorhanden, ein Vorschlag zur Behebung.
 
 | Schritt | Ziel |
@@ -19,7 +19,7 @@ Wer verantwortungsvoll meldet, wird auf Wunsch in [CONTRIBUTORS.md](../app/docs/
 
 ## Unterstützte Versionen
 
-Sicherheitskorrekturen gibt es für den jeweils neuesten signierten Release-Tag und für `main`.
+Sicherheitskorrekturen gibt es für den neuesten Stand von `main`.
 Installationen sollten über das Online-Update oder den Installer aktuell gehalten werden.
 
 ## Weiterführende Dokumente

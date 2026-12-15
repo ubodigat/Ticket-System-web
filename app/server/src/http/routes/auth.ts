@@ -16,6 +16,8 @@ import type { Env } from '../../config/env.js';
 import type { KeyProvider } from '../../crypto/keyProvider.js';
 import { ensureDek } from '../../crypto/dekService.js';
 import { fieldCipher } from '../../crypto/fieldCrypto.js';
+import { clearCookieOptions, csrfCookieName, csrfCookieOptions, deviceCookieName, deviceCookieOptions, sessionCookieName, sessionCookieOptions } from '../cookies.js';
+import { csrfTokenFor } from '../requestGuards.js';
 import { APP_JS, AUTH_CSS, LOGIN_JS } from '../assets/authPage.js';
 import { defaultThemeFromConfig } from '../../domain/appearance.js';
 import { authenticateLdap } from '../../auth/ldap.js';
@@ -28,18 +30,6 @@ import { legalLinksFromConfig } from '../../domain/legalLinks.js';
 import { notifyNewDevice } from '../../domain/signInNotice.js';
 import { secondFactorWait, noteSecondFactorFailure, clearSecondFactorFailures } from '../../domain/secondFactorThrottle.js';
 
-const PROD_SESSION_COOKIE = '__Host-ticket_session';
-const DEV_SESSION_COOKIE = 'ticket_session';
-const PROD_CSRF_COOKIE = '__Host-csrf_token';
-const DEV_CSRF_COOKIE = 'csrf_token';
-// Security-Audit R-11 (Rest): markiert einen Browser, der sich bereits einmal erfolgreich
-// angemeldet hat -- nur BEKANNTE Geraete werden vom kontoweiten Backoff ausgenommen, die
-// Pro-Quellnetz-Sperre (isSourceLocked) gilt unveraendert fuer alle. Ohne diese Ausnahme sperrt
-// der kontoweite Backoff auch die echte Person aus, sobald irgendjemand (auch unangemeldet,
-// verteilt ueber mehrere Netze) genug Fehlversuche fuer das Konto erzeugt hat.
-const PROD_DEVICE_COOKIE = '__Host-ticket_device';
-const DEV_DEVICE_COOKIE = 'ticket_device';
-const DEVICE_COOKIE_MAX_AGE_SECONDS = 180 * 24 * 60 * 60;
 const loginSchema = z.object({
   username: z.string().trim().min(1).max(64),
   password: z.string().min(1).max(512)
@@ -113,22 +103,6 @@ function verifyMfaPendingToken(env: Env, token: string): { uid: string } | null 
   }
 }
 
-function isHttpsRequest(req: FastifyRequest): boolean {
-  return req.protocol === 'https' || req.headers['x-forwarded-proto'] === 'https';
-}
-
-function sessionCookieName(req: FastifyRequest): string {
-  return isHttpsRequest(req) ? PROD_SESSION_COOKIE : DEV_SESSION_COOKIE;
-}
-
-export function csrfCookieName(req: FastifyRequest): string {
-  return isHttpsRequest(req) ? PROD_CSRF_COOKIE : DEV_CSRF_COOKIE;
-}
-
-function deviceCookieName(req: FastifyRequest): string {
-  return isHttpsRequest(req) ? PROD_DEVICE_COOKIE : DEV_DEVICE_COOKIE;
-}
-
 // Security-Audit R-11 (Rest): prueft, ob DIESER Browser bereits erfolgreich fuer DIESES Konto
 // angemeldet war. Signiert (faelschungssicher) und httpOnly; ein Angreifer ohne gueltige Session
 // kann sich damit nicht selbst von der Sperre ausnehmen.
@@ -140,7 +114,7 @@ function isKnownDevice(req: FastifyRequest, userId: string): boolean {
 // Rechnern nicht jeder Wechsel als neues Geraet gilt.
 const DEVICE_MAX_ACCOUNTS = 5;
 function deviceAccounts(req: FastifyRequest): string[] {
-  const raw = req.cookies[deviceCookieName(req)] ?? req.cookies[PROD_DEVICE_COOKIE] ?? req.cookies[DEV_DEVICE_COOKIE];
+  const raw = req.cookies[deviceCookieName(req)];
   const unsigned = raw ? req.unsignCookie(raw) : null;
   return unsigned?.valid && typeof unsigned.value === 'string' ? unsigned.value.split('.')[0]!.split('~') : [];
 }
@@ -151,21 +125,6 @@ function timestampMillis(value: Date | string | null | undefined): number {
   const normalized = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}/.test(value) ? value.replace(' ', 'T') : value;
   const millis = new Date(normalized).getTime();
   return Number.isFinite(millis) ? millis : 0;
-}
-
-// Browser-Cookie-maxAge in Sekunden. Das echte Zeitlimit prueft decodeSession() serverseitig bei
-// jeder Anfrage; der Fallback fuer <= 0 ist nur fuer Altkonfigurationen defensiv.
-function cookieOptions(req: FastifyRequest, sessionTimeoutMinutes: number) {
-  const secure = isHttpsRequest(req);
-  const maxAge = sessionTimeoutMinutes > 0 ? sessionTimeoutMinutes * 60 : 365 * 24 * 60 * 60;
-  return {
-    path: '/',
-    httpOnly: true,
-    sameSite: 'lax' as const,
-    secure,
-    signed: true,
-    maxAge
-  };
 }
 
 async function setupCompleted(app: FastifyInstance): Promise<boolean> {
@@ -222,7 +181,7 @@ async function decryptUser(app: FastifyInstance, deps: AuthRouteDeps, user: {
 }
 
 async function currentUser(req: FastifyRequest, app: FastifyInstance, deps: AuthRouteDeps) {
-  const raw = req.cookies[sessionCookieName(req)] || req.cookies[PROD_SESSION_COOKIE] || req.cookies[DEV_SESSION_COOKIE];
+  const raw = req.cookies[sessionCookieName(req)];
   if (!raw) return null;
   const unsigned = req.unsignCookie(raw);
   if (!unsigned.valid || !unsigned.value) return null;
@@ -294,34 +253,17 @@ async function issueSession(app: Pick<FastifyInstance, 'db'>, deps: AuthRouteDep
   reply.setCookie(
     sessionCookieName(req),
     encodeSession({ sid, uid: user.id, username: user.username, role, iat: Date.now() }),
-    cookieOptions(req, policy.sessionTimeoutMinutes)
+    sessionCookieOptions(req, policy.sessionTimeoutMinutes)
   );
-  // CSRF-Schutz (Double-Submit-Cookie): bewusst NICHT httpOnly, da das Frontend den Wert lesen
-  // und als x-csrf-token-Header auf jede mutierende Anfrage legen muss (siehe js/utils.js
-  // installCsrfFetch()). SameSite=Lax allein schützt moderne Browser bereits gegen die meisten
-  // CSRF-Fälle, ist aber ein Single Point of Failure -- dieses Token ist die zweite,
-  // unabhängige Verteidigungsschicht (siehe app.ts onRequest-Hook, der ihn gegenprüft).
-  reply.setCookie(csrfCookieName(req), randomUUID(), {
-    path: '/',
-    httpOnly: false,
-    sameSite: 'lax',
-    secure: isHttpsRequest(req),
-    maxAge: cookieOptions(req, policy.sessionTimeoutMinutes).maxAge
-  });
+  // CSRF-Token dieser Sitzung (requestGuards.ts); die Oberflaeche liest es und schickt es als Header mit.
+  reply.setCookie(csrfCookieName(req), csrfTokenFor(deps.env.COOKIE_SECRET, sid), csrfCookieOptions(req, policy.sessionTimeoutMinutes));
   // Security-Audit R-11 (Rest): langlebiges Geraete-Cookie, unabhaengig vom Session-Timeout --
   // markiert diesen Browser fuer diese Person als "bereits erfolgreich angemeldet" (siehe
   // isKnownDevice), damit der kontoweite Backoff sie nach einem verteilten Angriff auf den
   // Benutzernamen nicht mit aussperrt.
   const newDevice = !isKnownDevice(req, user.id);
   const accounts = [user.id, ...deviceAccounts(req).filter(id => id !== user.id)].slice(0, DEVICE_MAX_ACCOUNTS);
-  reply.setCookie(deviceCookieName(req), `${accounts.join('~')}.${randomBytes(16).toString('hex')}`, {
-    path: '/',
-    httpOnly: true,
-    sameSite: 'lax',
-    secure: isHttpsRequest(req),
-    signed: true,
-    maxAge: DEVICE_COOKIE_MAX_AGE_SECONDS
-  });
+  reply.setCookie(deviceCookieName(req), `${accounts.join('~')}.${randomBytes(16).toString('hex')}`, deviceCookieOptions(req));
   await app.db.insertInto('global_audit_log').values({
     id: randomUUID(), actor_user_id: user.id, actor_username: user.username.slice(0, 64),
     action: 'login.success', target_type: 'auth', target_id: null, detail_json: JSON.stringify({ ip: req.ip, ...(newDevice ? { newDevice: true } : {}) })
@@ -499,7 +441,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRouteDeps): v
     '/api/v1/auth/mfa-verify',
     { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } },
     async (req, reply) => {
-      const parsed = z.object({ mfaToken: z.string().min(1), code: z.string().trim().length(6) }).safeParse(req.body);
+      const parsed = z.object({ mfaToken: z.string().min(1).max(512), code: z.string().trim().regex(/^\d{6}$/) }).safeParse(req.body);
       if (!parsed.success) return authProblem(reply, 400, 'Ungültige Eingabe', 'Code ist erforderlich.');
 
       const pending = verifyMfaPendingToken(deps.env, parsed.data.mfaToken);
@@ -552,7 +494,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRouteDeps): v
   );
 
   app.post('/api/v1/auth/logout', async (req, reply) => {
-    const raw = req.cookies[sessionCookieName(req)] || req.cookies[PROD_SESSION_COOKIE] || req.cookies[DEV_SESSION_COOKIE];
+    const raw = req.cookies[sessionCookieName(req)];
     if (raw) {
       const unsigned = req.unsignCookie(raw);
       if (unsigned.valid && unsigned.value) {
@@ -562,15 +504,8 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRouteDeps): v
         }
       }
     }
-    // __Host-ticket_session ist ein "__Host-"-Cookie: der Browser akzeptiert dafür NUR
-    // Set-Cookie-Antworten mit dem Secure-Attribut, auch zum Löschen -- ohne "secure: true" hier
-    // verwirft der Browser die Löschung still und die Sitzung bleibt bestehen (Logout wirkungslos
-    // in Produktion/HTTPS). clearCookie() setzt das nicht automatisch, anders als setCookie()
-    // über cookieOptions().
-    reply.clearCookie(PROD_SESSION_COOKIE, { path: '/', secure: true, httpOnly: true, sameSite: 'lax' });
-    reply.clearCookie(DEV_SESSION_COOKIE, { path: '/', secure: isHttpsRequest(req), httpOnly: true, sameSite: 'lax' });
-    reply.clearCookie(PROD_CSRF_COOKIE, { path: '/', secure: true, httpOnly: false, sameSite: 'lax' });
-    reply.clearCookie(DEV_CSRF_COOKIE, { path: '/', secure: isHttpsRequest(req), httpOnly: false, sameSite: 'lax' });
+    reply.clearCookie(sessionCookieName(req), clearCookieOptions(req));
+    reply.clearCookie(csrfCookieName(req), clearCookieOptions(req, false));
     return reply.send({ success: true });
   });
 

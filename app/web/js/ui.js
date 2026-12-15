@@ -869,7 +869,7 @@ export const UI = {
         let hourVal = 0;
         let minuteVal = 0;
         const renderTimeCol = (col, count, current, onPick) => {
-            col.innerHTML = Array.from({ length: count }, (_, n) => `<button type="button" class="dtp-time-opt${n === current ? ' is-selected' : ''}" data-value="${n}">${String(n).padStart(2, '0')}</button>`).join('');
+            col.innerHTML = Array.from({ length: count }, (_, n) => `<button type="button" class="dtp-time-opt${n === current ? ' is-selected' : ''}" data-value="${Utils.esc(n)}">${Utils.esc(String(n).padStart(2, '0'))}</button>`).join('');
             col.querySelectorAll('.dtp-time-opt').forEach(btn => {
                 btn.onclick = () => onPick(Number(btn.dataset.value));
             });
@@ -1077,10 +1077,10 @@ export const UI = {
         }
         container.innerHTML = fields.map(f => `
             <div class="field">
-                <label for="cf-${f.id}">${Utils.esc(f.label)}${f.required ? ' *' : ''}</label>
+                <label for="cf-${Utils.esc(f.id)}">${Utils.esc(f.label)}${f.required ? ' *' : ''}</label>
                 ${f.type === 'select'
-                ? `<select id="cf-${f.id}" data-field-id="${f.id}" data-field-label="${Utils.esc(f.label)}" data-field-required="${f.required ? '1' : ''}"><option value="">${Lang.t('pleaseChoose')}</option>${(f.options || []).map(o => `<option value="${Utils.esc(o)}" ${values[f.id] === o ? 'selected' : ''}>${Utils.esc(o)}</option>`).join('')}</select>`
-                : `<input id="cf-${f.id}" data-field-id="${f.id}" data-field-label="${Utils.esc(f.label)}" data-field-required="${f.required ? '1' : ''}" type="${f.type === 'number' ? 'number' : 'text'}" value="${Utils.esc(values[f.id] || '')}">`}
+                ? `<select id="cf-${Utils.esc(f.id)}" data-field-id="${Utils.esc(f.id)}" data-field-label="${Utils.esc(f.label)}" data-field-required="${f.required ? '1' : ''}"><option value="">${Lang.t('pleaseChoose')}</option>${(f.options || []).map(o => `<option value="${Utils.esc(o)}" ${values[f.id] === o ? 'selected' : ''}>${Utils.esc(o)}</option>`).join('')}</select>`
+                : `<input id="cf-${Utils.esc(f.id)}" data-field-id="${Utils.esc(f.id)}" data-field-label="${Utils.esc(f.label)}" data-field-required="${f.required ? '1' : ''}" type="${f.type === 'number' ? 'number' : 'text'}" value="${Utils.esc(values[f.id] || '')}">`}
             </div>`).join('');
     },
     // Zeigt die ausgefüllten eigenen Felder eines Tickets schreibgeschützt an (Ticket-Detailansicht).

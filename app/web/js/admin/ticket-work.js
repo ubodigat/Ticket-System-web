@@ -170,7 +170,7 @@ Object.assign(AdminBoard, {
         if (totalLabel) totalLabel.textContent = totalMinutes ? Lang.format('recordedTime', { label: fmtMinutes(totalMinutes) }) : '';
         list.innerHTML = entries.length ? entries.slice().reverse().map(e => `
             <div class="time-entry-row" data-id="${Utils.esc(e.id)}">
-                <span class="time-entry-duration">${fmtMinutes(e.minutes)}</span>
+                <span class="time-entry-duration">${Utils.esc(fmtMinutes(e.minutes))}</span>
                 <span class="time-entry-meta"><span class="time-entry-period">${Utils.esc(Utils.fmtEntryPeriod(e))}</span> · ${Utils.esc(e.username)}${e.note ? ' · ' + Utils.esc(e.note) : ''}</span>
                 <button type="button" class="btn-ghost btn-icon btn-xs btn-danger time-entry-remove" title="${Lang.t('removeEntry')}" aria-label="${Lang.t('removeEntry')}">${Icon('x', 13)}</button>
             </div>`).join('') : `<div class="empty-state compact">${Lang.t('noTimeRecordedYet')}</div>`;
@@ -247,23 +247,15 @@ Object.assign(AdminBoard, {
         const progressFill = q('#todo-progress-fill');
         if (progressBar) progressBar.hidden = !todoTotal;
         if (progressFill) progressFill.style.width = `${todoTotal ? Math.round((todoDone / todoTotal) * 100) : 0}%`;
-        const esc = (value = '') => String(value).replace(/[&<>"']/g, c => ({
-            '&': '&amp;',
-            '<': '&lt;',
-            '>': '&gt;',
-            '"': '&quot;',
-            "'": '&#39;'
-        } [c]));
-
         list.innerHTML = todos.length ? todos.map(todo => `
-            <div class="ticket-todo ${todo.done ? 'done' : ''}" data-id="${todo.id}">
+            <div class="ticket-todo ${todo.done ? 'done' : ''}" data-id="${Utils.esc(todo.id)}">
                 <label>
                     <input type="checkbox" ${todo.done ? 'checked' : ''} ${t.archived ? 'disabled' : ''}>
-                    <span>${esc(todo.content)}</span>
+                    <span>${Utils.esc(todo.content)}</span>
                     ${todo.done && todo.done_at ? `<span class="todo-done-at" title="${Lang.t('doneOn')}">${Icon('check', 11)}${Utils.esc(Utils.fmtDate(todo.done_at))}</span>` : ''}
                 </label>
                 <div class="todo-meta">
-                    ${todo.assignee_username ? `<span class="badge">${Icon('user-round', 12)}${esc(getName(todo.assignee_username))}</span>` : `<span class="badge">${Lang.t('notAssigned')}</span>`}
+                    ${todo.assignee_username ? `<span class="badge">${Icon('user-round', 12)}${Utils.esc(getName(todo.assignee_username))}</span>` : `<span class="badge">${Lang.t('notAssigned')}</span>`}
                     <button class="btn-ghost btn-icon btn-sm todo-edit" title="${Lang.t('editSubtask')}" aria-label="${Lang.t('editSubtask')}" ${t.archived ? 'disabled' : ''}>${Icon('pencil', 14)}</button>
                     <button class="btn-ghost btn-icon btn-sm btn-danger todo-delete" title="${Lang.t('deleteSubtask')}" aria-label="${Lang.t('deleteSubtask')}" ${t.archived ? 'disabled' : ''}>${Icon('trash-2', 15)}</button>
                 </div>
@@ -289,10 +281,10 @@ Object.assign(AdminBoard, {
                 if (!todo) return;
                 row.innerHTML = `
                     <div class="todo-edit-fields">
-                        <input class="todo-title-edit" type="text" value="${esc(todo.content)}" aria-label="${Lang.t('subtaskLabel')}">
+                        <input class="todo-title-edit" type="text" value="${Utils.esc(todo.content)}" aria-label="${Lang.t('subtaskLabel')}">
                         <select class="todo-assignee-edit" aria-label="${Lang.t('responsiblePerson')}">
                             <option value="">${Lang.t('withoutAssignment')}</option>
-                            ${assigneeOptions.map(user => `<option value="${esc(user.username)}">${esc(user.name || user.username)}</option>`).join('')}
+                            ${assigneeOptions.map(user => `<option value="${Utils.esc(user.username)}">${Utils.esc(user.name || user.username)}</option>`).join('')}
                         </select>
                     </div>
                     <div class="todo-meta">
