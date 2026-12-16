@@ -18,7 +18,7 @@ selbst regeln und belegen.
 | Prüfung | Alle Prüfungen aus Abschnitt 2 ohne Fehler | CI-Lauf |
 | Freigabe | Neue Versionsnummer, Änderungsverlauf und Manifest, Übernahme nach `main` erst nach erfolgreicher CI | [Veröffentlichen](OPERATIONS.md#neue-version-veröffentlichen-maintainer) |
 | Auslieferung | Installation und Update prüfen die SHA-256-Prüfsummen aller Dateien | [Betrieb](OPERATIONS.md#update) |
-| Pflege | Wöchentlicher Schwachstellenscan, Dependabot, [Meldeweg mit Fristen](../../.github/SECURITY.md) | CI, Advisories |
+| Pflege | Wöchentlicher Schwachstellenscan, Dependabot, tägliche Aktualisierung der Systempakete auf jedem Server, [Meldeweg mit Fristen](../../.github/SECURITY.md) | CI, Advisories |
 
 Organisation: Rollen namentlich besetzen (Entwicklung, Prüfung, Freigabe), Schulung in sicherer Entwicklung, Terminplan und
 Risikoliste je Auftrag. Entwickelt und freigibt dieselbe Person, fehlt das Vier-Augen-Prinzip; für höhere Anforderungen muss

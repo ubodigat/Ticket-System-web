@@ -69,7 +69,7 @@ services:
       args:
         APP_COMMIT: ${APP_COMMIT:-unknown}
         APP_BUILT_AT: ${APP_BUILT_AT:-unknown}
-        PACKAGES_MONTH: ${PACKAGES_MONTH:-}
+        PACKAGES_STAMP: ${PACKAGES_STAMP:-}
     restart: unless-stopped
     init: true
     stop_grace_period: 30s

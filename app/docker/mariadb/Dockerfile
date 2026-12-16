@@ -1,6 +1,7 @@
 # Upstream bleibt per Digest fixiert; dessen Ubuntu-Pakete bekommen die offiziellen
 # Sicherheitsupdates, bevor das Image ausgeliefert wird. Niemals Pakete beim DB-Start installieren.
-FROM mariadb:12.3@sha256:627879448e584e4483ca080e2278c504e222324a745185b4e313a4e9a5ae3bba
+# 12.3 hat Langzeitpflege bis 06/2029. Nicht auf eine Version ohne LTS wechseln, siehe .github/dependabot.yml.
+FROM mariadb:12.3@sha256:b34e1f2b9d369e43e98f3345357ad009bbbe05ccba97c83f1ee616b6f614d021
 RUN apt-get update \
     && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y --no-install-recommends \
     && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libc6)" ge '2.39-0ubuntu8.13' \

@@ -45,7 +45,8 @@ async function main(): Promise<void> {
   // genau eine laufende Instanz, nicht für horizontale Skalierung.
   const maintenanceTimer = startMaintenanceScheduler({ db, env, keyProvider });
   const stopMailQueue = startMailQueue({ db, env, keyProvider });
-  const stopAuditForwarding = startAuditForwarding(db, () => env.PUBLIC_BASE_URL ? new URL(env.PUBLIC_BASE_URL).hostname : 'localhost');
+  const stopAuditForwarding = startAuditForwarding(db, () => env.PUBLIC_BASE_URL ? new URL(env.PUBLIC_BASE_URL).hostname : 'localhost',
+    reason => app.log.warn({ reason }, 'Protokollserver (SIEM) nicht erreichbar'));
 
   const control = createServerControl({ server, onImported: detail => db.insertInto('global_audit_log').values({
     id: randomUUID(), actor_user_id: null, actor_username: 'cli:server', action: 'server.web', target_type: 'server', target_id: null,

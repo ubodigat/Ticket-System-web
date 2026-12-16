@@ -253,6 +253,23 @@ install_backup_timer() {
   run_root systemctl enable --now ticket-system-backup.timer >/dev/null
 }
 
+# Taeglich Sicherheitsupdates der Systempakete, auch ohne neue Version. Abschalten: PACKAGE_REFRESH=false in app/config/.env.
+install_refresh_timer() {
+  command -v systemctl >/dev/null 2>&1 || { warn "Kein systemd gefunden -- die taegliche Paketaktualisierung (bash app/scripts/refresh-packages.sh) bitte selbst einplanen."; return 0; }
+  if [[ "$(public_env_value PACKAGE_REFRESH)" == false ]]; then
+    run_root systemctl disable --now ticket-system-refresh.timer >/dev/null 2>&1 || true
+    run_root rm -f /etc/systemd/system/ticket-system-refresh.timer /etc/systemd/system/ticket-system-refresh.service "$UPDATE_BRIDGE_HOST_DIR/state/packages.env"
+    run_root systemctl daemon-reload
+    return 0
+  fi
+  sed "s#@REPO_DIR@#$REPO_DIR#g" "$APP_DIR/scripts/ticket-system-refresh.service" | run_root tee /etc/systemd/system/ticket-system-refresh.service >/dev/null
+  run_root install -m 0644 "$APP_DIR/scripts/ticket-system-refresh.timer" /etc/systemd/system/ticket-system-refresh.timer
+  # Gerade frisch gebaut: Das ist der erste bekannte Stand.
+  printf 'checkedAt=%s\nok=1\nerror=\nupdatedAt=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" | run_root tee "$UPDATE_BRIDGE_HOST_DIR/state/packages.env" >/dev/null
+  run_root systemctl daemon-reload
+  run_root systemctl enable --now ticket-system-refresh.timer >/dev/null
+}
+
 remove_host_updater() {
   if command -v systemctl >/dev/null 2>&1; then
     run_root systemctl disable --now ticket-system-updater.path >/dev/null 2>&1 || true
@@ -571,7 +588,8 @@ ensure_update_bridge
 log "Ticketsystem bauen (beim ersten Mal einige Minuten)"
 set_env_var APP_COMMIT "$(git -C "$REPO_DIR" -c safe.directory="$REPO_DIR" rev-parse HEAD 2>/dev/null || echo unknown)" "$ENV_FILE"
 set_env_var APP_BUILT_AT "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$ENV_FILE"
-set_env_var PACKAGES_MONTH "$(date -u +%Y-%m)" "$ENV_FILE"
+sed -i '/^PACKAGES_MONTH=/d' "$ENV_FILE"
+set_env_var PACKAGES_STAMP "$(date -u +%Y-%m-%d)" "$ENV_FILE"
 compose build app
 # Frische Sicherheitsupdates auch dann, wenn der Upstream-Digest unveraendert ist.
 compose build --no-cache mariadb
@@ -640,6 +658,7 @@ compose up -d --force-recreate --remove-orphans app
 wait_healthy app 60 || exit 1
 if grep -Eq '^ONLINE_UPDATES=(true|setup)$' "$ENV_FILE"; then install_host_updater; else remove_host_updater; fi
 install_backup_timer
+install_refresh_timer
 
 log "Webseite pruefen"
 WEB_PROBE_CA_FILE="$CONFIG_DIR/tls/ticket-system-ca.crt"

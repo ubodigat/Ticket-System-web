@@ -46,10 +46,10 @@ describe('audit log forwarding', () => {
     const config = { enabled: true, host: 'localhost', port: target.port, caPem: ca.root };
     await sendSyslog(config, ['abc', 'ä']);
     await vi.waitFor(() => expect(target.text()).toBe('3 abc2 ä'));
-    await expect(sendSyslog({ ...config, caPem: '' }, ['geheim'])).rejects.toMatchObject({ code: 'certificate_untrusted' });
-    await expect(sendSyslog({ ...config, caPem: createLocalCa(NAMES).root }, ['geheim'])).rejects.toMatchObject({ code: 'certificate_untrusted' });
+    await expect(sendSyslog({ ...config, caPem: '' }, ['geheim'])).rejects.toMatchObject({ code: 'unreachable', reason: expect.stringMatching(/CERT|SELF_SIGNED|ISSUER|LEAF/) });
+    await expect(sendSyslog({ ...config, caPem: createLocalCa(NAMES).root }, ['geheim'])).rejects.toMatchObject({ code: 'unreachable', reason: expect.any(String) });
     expect(target.text()).not.toContain('geheim');
-    await expect(sendSyslog({ ...config, port: 1 }, ['x'], 2000)).rejects.toMatchObject({ code: 'unreachable' });
+    await expect(sendSyslog({ ...config, port: 1 }, ['x'], 2000)).rejects.toMatchObject({ code: 'unreachable', reason: 'ECONNREFUSED' });
   });
 
   it('only moves on after a complete transfer and repeats the rest later', async () => {
@@ -106,7 +106,11 @@ describe('audit log forwarding', () => {
     expect((await put(admin, { config, password: 'correct-password' })).statusCode).toBe(403);
     const root = build('superadmin');
     expect((await put(root, { config, password: 'falsch' })).json().error).toBe('wrong_password');
-    expect((await put(root, { config: { ...config, caPem: '' }, password: 'correct-password' })).json().error).toBe('certificate_untrusted');
+    // Security-Audit I-21: offener und geschlossener Port sind an der Antwort nicht zu unterscheiden.
+    const wrongCertificate = await put(root, { config: { ...config, caPem: '' }, password: 'correct-password' });
+    const closedPort = await put(root, { config: { ...config, port: 1 }, password: 'correct-password' });
+    expect([wrongCertificate.statusCode, wrongCertificate.body]).toEqual([502, '{"error":"unreachable"}']);
+    expect([closedPort.statusCode, closedPort.body]).toEqual([502, wrongCertificate.body]);
     expect(updates).toEqual([]);
     expect((await put(root, { config, password: 'correct-password' })).statusCode).toBe(200);
     expect(updates[0].audit_forward_cursor).toMatch(/^\d{4}-.*\|$/);

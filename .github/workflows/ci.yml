@@ -26,7 +26,7 @@ jobs:
       TZ: ${{ matrix.tz }}
     services:
       mariadb:
-        image: mariadb:12.3@sha256:627879448e584e4483ca080e2278c504e222324a745185b4e313a4e9a5ae3bba
+        image: mariadb:12.3@sha256:b34e1f2b9d369e43e98f3345357ad009bbbe05ccba97c83f1ee616b6f614d021
         env:
           TZ: ${{ matrix.tz }}
           MARIADB_ROOT_PASSWORD: ci-root-password
@@ -41,7 +41,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           # Security-Audit R-22: muss die Node-Version aus den Produktions-Images spiegeln
           # (app/docker/Dockerfile) -- sonst wird eine Laufzeit
@@ -74,6 +74,9 @@ jobs:
 
       - name: Certificate import on the server (input checks, key never on the command line)
         run: bash app/tests/import-certificate.sh
+
+      - name: Daily system package refresh (only when needed, rollback, never new code)
+        run: bash app/tests/refresh-packages.sh
 
       - name: Typecheck
         run: npm run typecheck

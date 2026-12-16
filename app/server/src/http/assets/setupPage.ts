@@ -64,12 +64,12 @@ export const SETUP_HTML = `<!doctype html>
     </fieldset>
     <fieldset>
       <legend>Zwei-Faktor-Anmeldung</legend>
-      <label class="setup-choice"><input type="radio" name="mfaPolicy" value="all" required>
-        <span><strong>Pflicht für alle Konten</strong>Empfohlen, wenn in Tickets personenbezogene oder vertrauliche Daten stehen.</span></label>
-      <label class="setup-choice"><input type="radio" name="mfaPolicy" value="admin" required checked>
+      <label class="setup-choice"><input type="radio" name="mfaPolicy" value="all" required checked>
+        <span><strong>Pflicht für alle Konten (empfohlen)</strong>Nötig, wenn in Tickets personenbezogene oder vertrauliche Daten stehen und du keinen anderen gleichwertigen Schutz hast.</span></label>
+      <label class="setup-choice"><input type="radio" name="mfaPolicy" value="admin" required>
         <span><strong>Pflicht für Admin-Konten</strong>Alle anderen entscheiden selbst.</span></label>
       <label class="setup-choice"><input type="radio" name="mfaPolicy" value="none" required>
-        <span><strong>Keine Pflicht</strong>Jede Person entscheidet selbst, auch Admins. Dann genügt ein gestohlenes Passwort für den Zugriff.</span></label>
+        <span><strong>Keine Pflicht</strong>Jede Person entscheidet selbst, auch Admins. Dann genügt ein gestohlenes Passwort für den Zugriff auf alle Daten. Bei personenbezogenen Daten musst du diese Wahl begründen können (Art. 32 DSGVO).</span></label>
       <p class="hint setup-choice-hint">Lässt sich später unter Systemeinstellungen › Sicherheit ändern.</p>
     </fieldset>
     <fieldset id="setup-antivirus">

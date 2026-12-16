@@ -58,7 +58,10 @@ export function registerAuditForwardRoutes(app: FastifyInstance, deps: { env: En
       auditForwardState.error = null;
       return reply.send({ config });
     } catch (error) {
-      if (error instanceof AuditForwardError) return reply.code(502).send({ error: error.code });
+      if (error instanceof AuditForwardError) {
+        app.log.warn({ reason: error.reason }, 'Protokollserver (SIEM) nicht erreichbar');
+        return reply.code(502).send({ error: error.code });
+      }
       return routeError(app, reply, error);
     }
   });

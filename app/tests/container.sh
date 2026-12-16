@@ -53,6 +53,9 @@ compose exec -T --user 10002:10002 app /usr/local/bin/caddy version \
 compose exec -T mariadb sh -ec 'dpkg --compare-versions "$(dpkg-query -W -f="\${Version}" libc6)" ge 2.39-0ubuntu8.13' \
   || fail "MariaDB enthaelt nicht die glibc-Korrektur fuer CVE-2026-136270"
 
+compose exec -T app node -e 'const [major, minor] = process.versions.node.split(".").map(Number); console.log("Node.js", process.versions.node); process.exit(major > 26 || (major === 26 && minor >= 15) ? 0 : 1)' \
+  || fail "Im Container laeuft ein Node.js ohne die Sicherheitskorrekturen aus 26.15.0"
+
 step "Nur HTTPS, /health nicht von aussen, fremde Namen abgewiesen"
 published="$(docker ps --format '{{.Ports}}')"
 grep -q ":$PORT->8443" <<<"$published" || fail "HTTPS-Port nicht veroeffentlicht"
@@ -348,6 +351,20 @@ step "Erneute Installation (Update) behaelt Daten und Einstellungen"
 before="$(grep -E '^(INSTALLATION_ID|COOKIE_SECRET|DB_PASSWORD)=' "$APP/config/.env" | sha256sum)"
 bash "$REPO/install/install.sh" --https-port="$PORT"
 [[ "$(grep -E '^(INSTALLATION_ID|COOKIE_SECRET|DB_PASSWORD)=' "$APP/config/.env" | sha256sum)" == "$before" ]] || fail "Zugangsdaten wurden neu erzeugt"
+wait_for_app
+
+step "Taegliche Paketaktualisierung: ohne Updates kein Neustart, sonst neue Images ohne Datenverlust"
+packages="/var/lib/ticket-system-update/state/packages.env"
+[[ "$(systemctl is-active ticket-system-refresh.timer)" == active ]] || fail "Der Timer der Paketaktualisierung laeuft nicht"
+grep -qx ok=1 "$packages" || fail "Der erste Stand der Systempakete fehlt"
+app_before="$(compose ps --quiet app)"; image_before="$(docker image inspect --format '{{.Id}}' ticket-system-mariadb:local)"
+bash "$APP/scripts/refresh-packages.sh" | tee "$WORK/refresh.txt" || fail "Pruefung auf Paketupdates gescheitert"
+if grep -q 'Alle Systempakete sind aktuell' "$WORK/refresh.txt"; then [[ "$(compose ps --quiet app)" == "$app_before" ]] || fail "Neustart ohne Anlass"; fi
+bash "$APP/scripts/refresh-packages.sh" --force || fail "Paketaktualisierung gescheitert"
+grep -qx ok=1 "$packages" || { cat "$packages" >&2; fail "Paketaktualisierung meldet einen Fehler"; }
+[[ "$(docker image inspect --format '{{.Id}}' ticket-system-mariadb:local)" != "$image_before" && "$(compose ps --quiet app)" != "$app_before" ]] || fail "Die Images wurden nicht erneuert"
+[[ "$(compose ps --services --status running | sort | tr '\n' ' ')" == "app mariadb " ]] || fail "Nach der Paketaktualisierung laufen andere Container"
+[[ -z "$(docker images --quiet --filter 'reference=ticket-system-*:previous')" ]] || fail "Die bisherigen Images wurden nicht entfernt"
 wait_for_app
 
 printf '\nAlle Pruefungen mit echten Containern bestanden.\n'

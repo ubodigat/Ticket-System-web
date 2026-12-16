@@ -13,6 +13,13 @@ import { Store } from '../store.js';
 import { UI } from '../ui.js';
 import { AdminBoard } from './core.js';
 
+// Fehler der taeglichen Paketaktualisierung: Text und der Befehl, der weiterhilft (Standard: erneut versuchen).
+const PACKAGE_ERRORS = {
+    check_failed: ['sysPackagesErrorCheck'], disk_full: ['sysPackagesErrorDisk'], restart_failed: ['sysPackagesErrorRestart'],
+    code_changed: ['sysPackagesErrorCode', 'install/install.sh'], rollback_failed: ['sysPackagesErrorRollback', 'install/install.sh'],
+    backup_failed: ['sysPackagesErrorBackup', 'app/scripts/backup.sh']
+};
+
 Object.assign(AdminBoard, {
     // Fortschritt eines Update-Laufs (Schritte wie in app/scripts/updater). job.step bleibt nach einem
     // Fehler auf dem zuletzt gestarteten Schritt stehen, job.failed/job.rolledBack zeigen den Ausgang.
@@ -74,17 +81,29 @@ Object.assign(AdminBoard, {
         const libs = list => list.length
             ? list.map(lib => `<div class="sys-info-row"><dt><code>${Utils.esc(lib.name)}</code></dt><dd>${v(lib.version)}</dd></div>`).join('')
             : `<div class="sys-info-row"><dt>–</dt><dd>–</dd></div>`;
-        area.innerHTML = `
+        // Laeuft taeglich auf dem Server (app/scripts/refresh-packages.sh). Bleibt sie drei Tage aus, ist das ein Hinweis wert.
+        const pkg = info.systemPackages;
+        const packageDate = value => value ? Utils.fmtDate(value) : '–';
+        const overdue = pkg && Date.now() - Date.parse(pkg.checkedAt) > 3 * 86400000;
+        const packages = !pkg ? Lang.t('sysPackagesMissing')
+            : Lang.format(pkg.ok ? 'sysPackagesOk' : 'sysPackagesFailed', { checked: packageDate(pkg.checkedAt), updated: packageDate(pkg.updatedAt) });
+        const [packageText, packageScript = 'app/scripts/refresh-packages.sh'] = !pkg ? ['sysPackagesMissingText', 'install/install.sh']
+            : !pkg.ok ? PACKAGE_ERRORS[pkg.error] || ['sysPackagesErrorOther'] : ['sysPackagesOverdue'];
+        const packageWarning = !pkg || !pkg.ok || overdue ? `<div class="callout callout-warning"><strong>${Utils.esc(Lang.t('sysPackagesWarnTitle'))}</strong>
+            <p>${Utils.esc(Lang.t(packageText))}</p>
+            <div class="code-copy"><pre class="update-guide-code"><code>${Utils.esc(AdminBoard.serverCommand(packageScript))}</code></pre>${AdminBoard.copyButton()}</div></div>` : '';
+        area.innerHTML = `${packageWarning}
             <div class="settings-summary-grid">
                 ${card('sysInfoAppVersion', info.app.version, commit ? `Commit ${commit}` : Lang.t('sysInfoUnknownCommit'))}
                 ${card('sysInfoNode', info.runtime.node, info.runtime.platform)}
-                ${card('sysInfoDatabase', info.database.version, info.database.tls ? Lang.t('sysInfoTlsOn') : Lang.t('sysInfoTlsOff'))}
+                ${card('sysInfoDatabase', info.database.version, Lang.t(info.database.local ? 'sysInfoDbLocal' : info.database.tls ? 'sysInfoTlsOn' : 'sysInfoTlsOff'))}
                 ${card('sysInfoSchema', Lang.t(info.database.schema?.upToDate ? 'sysInfoSchemaOk' : 'sysInfoSchemaOutdated'), [Lang.format('sysInfoSchemaFingerprint', { value: (info.database.schema?.applied || '–').slice(0, 12) }), info.database.reencryptPending ? Lang.t('sysInfoReencryptPending') : ''].filter(Boolean).join(' · '))}
             </div>
             <h4 class="section-title">${Utils.esc(Lang.t('sysInfoInstallation'))}</h4>
             <dl class="sys-info-list">
                 ${row('sysInfoCommit', info.app.commit ? `<span class="code-copy is-inline"><code>${v(info.app.commit)}</code>${AdminBoard.copyButton()}</span>` : v(null))}
                 ${row('sysInfoBuiltAt', v(info.app.builtAt ? Utils.fmtDate(info.app.builtAt) : null))}
+                ${row('sysInfoPackages', v(packages))}
                 ${row('sysInfoPublicUrl', v(info.installation.publicUrl))}
                 ${row('sysInfoEnvironment', v(info.installation.environment))}
                 ${row('sysInfoInstallationId', info.installation.installationId ? `<span class="code-copy is-inline"><code>${v(info.installation.installationId)}</code>${AdminBoard.copyButton()}</span>` : v(null))}
@@ -95,7 +114,7 @@ Object.assign(AdminBoard, {
             </dl>
             <h4 class="section-title">${Utils.esc(Lang.t('sysInfoIntegrations'))}</h4>
             <dl class="sys-info-list">
-                ${row('sysInfoDbTls', state(info.database.tls) + (info.database.cipher ? ` <code>${v(info.database.cipher)}</code>` : ''))}
+                ${info.database.local ? row('sysInfoDbConnection', v(Lang.t('sysInfoDbLocal'))) : row('sysInfoDbTls', state(info.database.tls) + (info.database.cipher ? ` <code>${v(info.database.cipher)}</code>` : ''))}
                 ${row('sysInfoSmtp', state(info.integrations.smtp))}
                 ${row('sysInfoLdap', state(info.integrations.ldap))}
                 ${row('sysInfoPasskeys', state(info.integrations.passkeys))}

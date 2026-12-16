@@ -25,6 +25,13 @@ updates:
       - /app/docker/mariadb
     schedule:
       interval: weekly
+    # MariaDB nur mit Langzeitpflege (LTS, derzeit 12.3 bis 06/2029). Die Versionen dazwischen bekommen nur etwa drei Monate
+    # lang Korrekturen, und ein Wechsel laesst sich nicht zuruecknehmen: Die Datendateien werden umgebaut, das automatische
+    # Zuruecksetzen nach einem gescheiterten Update faende keine lesbare Datenbank mehr vor. Neue Digests von 12.3 kommen
+    # weiter von selbst; die naechste LTS-Version hier bewusst eintragen.
+    ignore:
+      - dependency-name: mariadb
+        update-types: [version-update:semver-major, version-update:semver-minor]
   - package-ecosystem: github-actions
     directory: /
     schedule:

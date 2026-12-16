@@ -194,6 +194,11 @@ describe('Eingaben', () => {
     expect(clean).toContain('<img src="https://www.example.com/logo.png" />');
     expect(clean).not.toMatch(/script|onerror|form|input|iframe|url\(|<style/i);
     expect(sanitizeMailSignature('<b style="width:expression(alert(1))">x</b>')).toBe('<b>x</b>');
+    // Security-Audit I-22: eingebettet nur PNG, JPEG und GIF.
+    for (const type of ['png', 'jpeg', 'gif']) expect(sanitizeMailSignature(`<img src="data:image/${type};base64,iVBORw0KGgo=" alt="Logo">`)).toContain(`data:image/${type};base64,iVBORw0KGgo=`);
+    for (const src of ['data:image/svg+xml;base64,PHN2Zz4=', 'data:text/html;base64,PHNjcmlwdD4=', ' DATA:image/svg+xml,x', 'data:image/png,x', 'data:image/png;base64,x"y', 'http://example.com/a.png', '//example.com/a.png', '']) {
+      expect(sanitizeMailSignature(`a<img src='${src}'>b`), src).not.toMatch(/src=/);
+    }
     expect(sanitizeMailSignature(undefined)).toBe('');
   });
 });

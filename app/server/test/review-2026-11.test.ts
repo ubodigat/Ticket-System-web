@@ -9,7 +9,6 @@ import { describe, expect, it, vi } from 'vitest';
 import { registerUsersV2Routes } from '../src/http/routes/users.js';
 import { registerSetupRoutes } from '../src/http/routes/setup.js';
 import { backupStateFrom } from '../src/http/routes/update.js';
-import { SETUP_MFA_POLICY } from '../src/domain/securityPolicy.js';
 import { buildCaddyfile } from '../src/domain/serverConfig.js';
 import { derivedKey } from '../src/crypto/derivedKeys.js';
 
@@ -117,7 +116,7 @@ describe('Punkt 2: Zwei-Faktor-Pflicht fuer Admins ab der Einrichtung', () => {
       const { mfaEnrollCode } = response.json();
       expect(mfaEnrollCode).toMatch(/^[A-Z0-9-]{8,}$/);
       const settings = writes.find(w => w.op === 'update' && w.table === 'app_settings');
-      expect(JSON.parse(settings!.values.config_json).securityConfig).toEqual(SETUP_MFA_POLICY);
+      expect(JSON.parse(settings!.values.config_json).securityConfig).toEqual({ mfaMode: 'either', mfaRoles: 'all' });
       const user = writes.find(w => w.op === 'insert' && w.table === 'users');
       expect(user!.values.role).toBe('superadmin');
       expect(user!.values.mfa_enroll_code_hash).toMatch(/^[0-9a-f]{64}$/);
@@ -172,10 +171,6 @@ describe('Punkt 2: Zwei-Faktor-Pflicht fuer Admins ab der Einrichtung', () => {
     await run('off', 'approve', 'on', 'no_memory'); expect(scanner).toEqual({ result: 'no_memory', switched: [] });
     await run('off', 'approve', 'on', 'unavailable'); expect(scanner).toEqual({ result: 'unavailable', switched: [] });
   }, 20_000);
-
-  it('verlangt TOTP oder Passkey fuer Admin-Konten', () => {
-    expect(SETUP_MFA_POLICY).toEqual({ mfaMode: 'either', mfaRoles: 'admin' });
-  });
 });
 
 describe('Punkt 11/12/14: Oberflaeche und Transport', () => {

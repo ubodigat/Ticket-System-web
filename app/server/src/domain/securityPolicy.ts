@@ -27,15 +27,14 @@ export interface SecurityPolicy {
 // solange eine frische Installation securityConfig nie explizit gespeichert hat, bleibt das
 // Verhalten unveraendert (5 Fehlversuche/15 Minuten Sperre/8h Sitzung). Unsichere
 // Deaktivierungswerte (0/negativ) werden nicht uebernommen, sondern auf diese Defaults abgebildet.
-// Zwei-Faktor-Pflicht fuer Admin-Konten (TOTP oder Passkey), die das Setup fuer jede neue Installation
-// speichert (Review 11/2026, Punkt 2). Bestehende Installationen werden bewusst nicht stillschweigend
+// Zwei-Faktor-Pflicht (TOTP oder Passkey), die das Setup fuer jede neue Installation speichert. Bestehende Installationen werden bewusst nicht stillschweigend
 // umgestellt (Admins ohne zweiten Faktor koennten sich aussperren) -- die Oberflaeche weist
 // Superadmins stattdessen auf die fehlende Pflicht hin.
-export const SETUP_MFA_POLICY = { mfaMode: 'either', mfaRoles: 'admin' } as const;
-// Wahl im Setup: fuer wen der zweite Faktor Pflicht ist. Ohne Angabe gilt SETUP_MFA_POLICY.
+// Wahl im Setup: fuer wen der zweite Faktor Pflicht ist. Voreingestellt ist "all" (Security-Audit R-41). "none" bleibt
+// bewusst moeglich und nimmt die Pflicht auch Admins; das Setup nennt die Folgen, die Wahl steht im Systemprotokoll.
 export const SETUP_MFA_CHOICES = {
   all: { mfaMode: 'either', mfaRoles: 'all' },
-  admin: SETUP_MFA_POLICY,
+  admin: { mfaMode: 'either', mfaRoles: 'admin' },
   none: { mfaMode: 'disabled', mfaRoles: 'all' }
 } as const;
 

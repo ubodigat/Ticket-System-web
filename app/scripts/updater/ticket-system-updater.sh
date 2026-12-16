@@ -159,7 +159,7 @@ sync_database() {
 }
 
 build_app() { # commit
-  "${COMPOSE[@]}" build --build-arg "PACKAGES_MONTH=$(date -u +%Y-%m)" --build-arg "APP_COMMIT=$1" --build-arg "APP_BUILT_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)" app || return 1
+  "${COMPOSE[@]}" build --build-arg "PACKAGES_STAMP=$(date -u +%Y-%m-%d)" --build-arg "APP_COMMIT=$1" --build-arg "APP_BUILT_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)" app || return 1
   "${COMPOSE[@]}" build --no-cache mariadb
 }
 

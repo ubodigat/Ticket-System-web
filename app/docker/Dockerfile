@@ -29,7 +29,7 @@ RUN npm ci --omit=dev --ignore-scripts && rm -rf node_modules/@types && npm cach
 # Bis upstream nachzieht, alle im Scan gemeldeten Module beim Build korrigieren.
 # Go/xcaddy bleiben in dieser Build-Stufe; das Laufzeit-Image bekommt nur das Binary,
 # ohne Dateiberechtigung zum Binden privilegierter Ports (wir verwenden Port 8443).
-FROM caddy:2.11.9-builder-alpine@sha256:eb9c50343f779a125fd9d5fc3fbafcde2bafb6d61454af0bdad174f3a4eb6ae6 AS caddy
+FROM caddy:2.11.9-builder-alpine@sha256:9b3b78b3c3217d80a9c3b1ed0bef225f88a08b13b6ab49d2acb9c25236ce2d8b AS caddy
 # Das Builder-Image setzt XCADDY_SETCAP=1. Explizit abschalten: eine Datei mit
 # cap_net_bind_service scheitert unter cap_drop: ALL beim exec mit EPERM.
 # caddy-dns/cloudflare: Let's-Encrypt-Zertifikat per DNS-Bestaetigung, ohne dass der Server aus dem
@@ -56,13 +56,16 @@ RUN XCADDY_SETCAP=0 CGO_ENABLED=0 xcaddy build v2.11.9 --output /caddy \
     && /caddy version
 
 FROM node:26-trixie-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818 AS runtime
-# Aendert sich monatlich (install.sh, Online-Update), damit Sicherheitsupdates der Debian-Pakete ins
-# Image kommen, ohne sie bei jedem Build neu zu laden.
-ARG PACKAGES_MONTH=
+# Der Digest oben nennt keine Version. Aelter als das Sicherheitsrelease vom 09.12.2026 (26.15.0, 17 CVEs) darf sie nicht
+# sein (Security-Audit I-19); nach einem neuen Sicherheitsrelease hier anheben.
+RUN node -e "const [major, minor] = process.versions.node.split('.').map(Number); if (major !== 26 || minor < 15) { console.error('Node ' + process.versions.node + ' ist zu alt, noetig ist 26.15.0'); process.exit(1); }"
+# Aendert sich taeglich (install.sh, Online-Update), damit Sicherheitsupdates der Debian-Pakete ins Image kommen, ohne sie
+# bei jedem Build neu zu laden. Zwischen zwei Versionen sorgt scripts/refresh-packages.sh dafuer (Security-Audit R-46).
+ARG PACKAGES_STAMP=
 # openssl: S/MIME-Signatur ausgehender Mails (domain/smime.ts). LibreOffice ohne grafische Oberflaeche
 # und ohne Java; die Schriften sind massgleich mit den ueblichen Office-Schriften. util-linux bringt
 # setpriv, prlimit und choom fuer das Einsperren der Vorschau mit (supervisor/sandbox.ts).
-RUN echo "Paketstand: ${PACKAGES_MONTH:-unbekannt}" && apt-get update && apt-get upgrade -y \
+RUN echo "Paketstand: ${PACKAGES_STAMP:-unbekannt}" && apt-get update && apt-get upgrade -y \
     && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
       ca-certificates openssl util-linux clamav-daemon clamav-freshclam \
       libreoffice-writer-nogui libreoffice-calc-nogui libreoffice-impress-nogui \

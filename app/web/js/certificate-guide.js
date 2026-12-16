@@ -42,28 +42,31 @@ function open(id, title, intro, steps, note) {
     modal.querySelector('.cert-guide').addEventListener('click', AdminBoard.handleCopyClick);
 }
 
+const url = (name, port) => `https://${name}${port === 443 ? '' : `:${port}`}`;
 // Interner DNS-Eintrag und Endkontrolle gelten fuer beide Wege.
 const dnsStep = (name, server) => step(Lang.t('certGuideDns'), text('certGuideDnsText', { name, address: server }), text('certGuideDnsClients'));
 const checkStep = (name, server, port) => step(Lang.t('certGuideCheck'), text('certGuideCheckUi'),
     text('certGuideCheckServer'), code(`openssl s_client -connect ${server}:${port} -servername ${name} </dev/null 2>/dev/null | openssl x509 -noout -subject -issuer -dates`), text('certGuideCheckSni'),
-    text('certGuideCheckClient'), code(`nslookup ${name}`), code(`curl.exe -I https://${name}${port === 443 ? '' : `:${port}`}/`), text('certGuideCheckResult', { address: server }));
+    text('certGuideCheckClient'), code(`nslookup ${name}`), text('certGuideCheckClientDns', { address: server }),
+    text('certGuideCheckWindows'), code(`curl.exe -I ${url(name, port)}/`), text('certGuideCheckUnix'), code(`curl -I ${url(name, port)}/`), text('certGuideCheckResult'));
 
 export const CertificateGuide = {
     certbot: (serverAddress, port = 443) => open('certbot-guide', 'certbotGuideTitle', 'certbotGuideIntro', name => {
         const record = `_acme-challenge.${name}`;
         const server = serverAddress || Lang.t('certGuideServerPlaceholder');
-        const script = 'app/scripts/import-certificate.sh';
+        const request = `certbot certonly --manual --preferred-challenges dns --cert-name ${name} -d ${name}`;
+        const importCommand = AdminBoard.serverCommand('app/scripts/import-certificate.sh', name);
         return [
             step(Lang.t('certbotGuideInstall'), text('certbotGuideInstallText'), code('apt-get update && apt-get install -y certbot openssl bind9-dnsutils')),
-            step(Lang.t('certbotGuideRequest'), text('certbotGuideRequestText'), code(`certbot certonly --manual --preferred-challenges dns --cert-name ${name} -d ${name}`)),
+            step(Lang.t('certbotGuideRequest'), text('certbotGuideRequestText'), code(request)),
             step(Lang.t('certbotGuideRecord'), text('certbotGuideRecordText'), code(record), text('certbotGuideRecordCheck'), code(`nslookup -type=TXT ${record} 1.1.1.1`), text('certbotGuideRecordDone'), text('certbotGuideRecordOnce')),
-            step(Lang.t('certbotGuideImport'), text('certbotGuideImportText'), code(AdminBoard.serverCommand(script, name)), text('certbotGuideImportDone', { name }),
+            step(Lang.t('certbotGuideImport'), text('certbotGuideImportText'), code(importCommand), text('certbotGuideImportDone', { name }),
                 text('certbotGuideImportOther'), code(`/etc/letsencrypt/live/${name}/`)),
             dnsStep(name, server),
             checkStep(name, server, port),
-            step(Lang.t('certbotGuideRenew'), text('certbotGuideRenewText'),
-                text('certbotGuideRenewAuto'), code(`--deploy-hook "${AdminBoard.serverCommand(script)}"`),
-                text('certbotGuideRenewExpired', { address: `https://${server}${port === 443 ? '' : `:${port}`}` }))
+            // Ohne --force-renewal fragt certbot bei mehr als 30 Tagen Restlaufzeit nach und behaelt mit Enter das alte Zertifikat.
+            step(Lang.t('certbotGuideRenew'), text('certbotGuideRenewText'), code(`${request} --force-renewal && ${importCommand}`),
+                text('certbotGuideRenewDone'), text('certbotGuideRenewExpired', { address: url(server, port) }))
         ];
     }, 'certbotGuideNote'),
     cloudflare: (serverAddress, port = 443) => open('cloudflare-guide', 'cloudflareGuideTitle', 'cloudflareGuideIntro', name => {

@@ -60,8 +60,11 @@ export function syslogMessage(entry: AuditEntry, hostname: string): string {
   }))}`;
 }
 
+// Nach aussen immer derselbe Code: Ob ein Port offen ist und wer dort antwortet, soll sich ueber das Ticketsystem nicht
+// ausforschen lassen (Security-Audit I-21). Die genaue Ursache steht nur im Protokoll des Servers (docker compose logs app).
 export class AuditForwardError extends Error {
-  constructor(public readonly code: 'certificate_untrusted' | 'unreachable') { super(code); }
+  readonly code = 'unreachable';
+  constructor(public readonly reason: string) { super('unreachable'); }
 }
 
 // Jede Nachricht mit vorangestellter Laenge (RFC 5425, 4.3). Geschrieben wird erst nach der Pruefung des Zertifikats.
@@ -73,16 +76,15 @@ export function sendSyslog(config: AuditForwardConfig, messages: string[], timeo
     });
     let failure: Error | null = null;
     let sent = false;
-    socket.setTimeout(timeoutMs, () => socket.destroy(new AuditForwardError('unreachable')));
+    socket.setTimeout(timeoutMs, () => socket.destroy(new AuditForwardError('timeout')));
     socket.once('secureConnect', () => {
       socket.end(messages.map(message => `${Buffer.byteLength(message)} ${message}`).join(''), () => { sent = true; });
       socket.resume();
     });
     socket.once('error', (error: NodeJS.ErrnoException) => {
-      failure = error instanceof AuditForwardError ? error
-        : new AuditForwardError(/CERT|SELF_SIGNED|ISSUER|LEAF_SIGNATURE/.test(error.code ?? '') ? 'certificate_untrusted' : 'unreachable');
+      failure = error instanceof AuditForwardError ? error : new AuditForwardError(error.code ?? error.message);
     });
-    socket.once('close', () => (failure || !sent ? reject(failure ?? new AuditForwardError('unreachable')) : resolve()));
+    socket.once('close', () => (failure || !sent ? reject(failure ?? new AuditForwardError('closed')) : resolve()));
   });
 }
 
@@ -117,7 +119,7 @@ export async function forwardAuditLog(db: Kysely<Database>, hostname: string, se
 // Letztes Ergebnis fuer die Oberflaeche; nur im Arbeitsspeicher, gilt seit dem letzten Start der App.
 export const auditForwardState: { lastSuccessAt: string | null; error: string | null } = { lastSuccessAt: null, error: null };
 
-export function startAuditForwarding(db: Kysely<Database>, hostname: () => string): () => Promise<void> {
+export function startAuditForwarding(db: Kysely<Database>, hostname: () => string, warn: (reason: string) => void = () => undefined): () => Promise<void> {
   let current: Promise<void> | undefined;
   const log = (action: string, detail: object) => db.insertInto('global_audit_log').values({
     id: randomUUID(), actor_user_id: null, actor_username: 'System', action, target_type: 'system', target_id: null, detail_json: JSON.stringify(detail)
@@ -130,7 +132,10 @@ export function startAuditForwarding(db: Kysely<Database>, hostname: () => strin
     } catch (error) {
       const code = error instanceof AuditForwardError ? error.code : 'failed';
       // Ein Ausfall steht einmal im Protokoll, nicht alle 30 Sekunden.
-      if (!auditForwardState.error) await log('audit.forward_failed', { reason: code });
+      if (!auditForwardState.error) {
+        warn(error instanceof AuditForwardError ? error.reason : code);
+        await log('audit.forward_failed', { reason: code });
+      }
       auditForwardState.error = code;
     }
   };

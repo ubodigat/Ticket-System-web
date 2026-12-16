@@ -27,6 +27,7 @@ Aufbau und Datenflüsse: [Architektur](ARCHITECTURE.md).
 - Installation mit dem Befehl aus dem README auf einem eigenen, aktuellen Debian- oder Ubuntu-Server
 - verschlüsselter Datenträger des Servers
 - Zwei-Faktor-Pflicht für alle Konten oder mindestens für Admins
+- tägliche Aktualisierung der Systempakete (Voreinstellung)
 - eingeschalteter Virenscanner, eingerichtete externe Kopie, erfolgreicher Restore-Test
 
 Die Zwei-Faktor-Pflicht lässt sich im Produkt auch abschalten. Eine Installation ohne sie ist zulässig, entspricht dann aber

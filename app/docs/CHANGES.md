@@ -1,5 +1,33 @@
 # Änderungen
 
+## 16.12.2026 – Tägliche Sicherheitsupdates der Systempakete, aktuelle Abhängigkeiten
+
+**Auf bestehenden Servern nach dem Update einmal als root `bash install/install.sh` ausführen.** Erst damit läuft die tägliche
+Aktualisierung der Systempakete. Daten und Einstellungen bleiben erhalten.
+
+- **Systempakete täglich aktuell:** Sicherheitsupdates für LibreOffice, ClamAV, OpenSSL und MariaDB kamen bisher nur mit einer
+  neuen Version. Jetzt prüft der Server das jede Nacht und baut die Images nur bei Bedarf neu, mit Sicherung davor und
+  Rückkehr zum alten Stand bei einem Fehler. Den Stand zeigt **Systemeinstellungen › Info & Updates**
+  ([Ablauf](OPERATIONS.md#systempakete)).
+- **Zwei-Faktor-Pflicht:** Im Setup ist jetzt „Pflicht für alle Konten“ vorausgewählt. „Nur für Admins“ und „Keine Pflicht“
+  bleiben wählbar; bei „Keine Pflicht“ steht der Hinweis auf Art. 32 DSGVO. Bestehende Installationen ändern sich nicht.
+- **Protokollserver (SIEM):** Scheitert die Verbindung, kommt immer dieselbe Meldung, ob nun der Port geschlossen ist oder das
+  Zertifikat nicht passt. Sonst ließen sich darüber fremde Server ausforschen. Die genaue Ursache steht im Protokoll der App.
+- **E-Mail-Signatur:** Eingebettete Bilder nur noch als PNG, JPEG oder GIF. Bei Bildern von einer Internetadresse warnt die
+  Oberfläche, dass deren Betreiber das Öffnen der E-Mail sieht.
+- **Info & Updates:** Die Datenbankverbindung erschien als unverschlüsselt. Sie läuft über einen Unix-Socket ohne jedes Netz;
+  das steht jetzt dort.
+- **Anleitung certbot, Erneuerung:** Schritt 7 zeigte nur eine Angabe (`--deploy-hook …`), die allein nicht lief. Jetzt steht
+  dort ein vollständiger Befehl, der das Zertifikat erneuert und gleich übernimmt, bei jedem DNS-Anbieter. Die Prüfung am
+  Arbeitsplatz gibt es für Windows sowie macOS und Linux. Ein vollständiges Beispiel für die automatische Erneuerung mit
+  certbot-Plugin steht unter [Adresse und HTTPS](OPERATIONS.md#adresse-und-https).
+- **Pakete:** `fastify` 5.12.10, `mysql2` 3.27.0, `nodemailer` 10.6.7, `@simplewebauthn/server` 14.2.1 und `semver` 7.8.6
+  (schließt GHSA-rfgr-cjwv-66j6). Neue Basis-Images für Caddy und MariaDB 12.3, `actions/setup-node` 7.2.0.
+- **Node.js:** Der Build bricht ab, wenn das Image älter als 26.15.0 ist. Die CI prüft das auch im laufenden Container.
+- **MariaDB bleibt bei 12.3 LTS** (Pflege bis Juni 2029). 13.1 endet schon im März 2027, und nach dem Wechsel gäbe es kein
+  Zurück zur alten Version. Dependabot schlägt neue Hauptversionen von MariaDB deshalb nicht mehr vor.
+- Tests: `app/tests/refresh-packages.sh`, `certificate-guide`, `container.sh`, `audit-forward`, `request-hardening`.
+
 ## 15.12.2026 – Eingaben, Anfragen und Sitzungen durchgehend abgesichert, Updates ohne Signatur
 
 Nach dem Update offene Seiten einmal neu laden. Anmeldungen bleiben gültig.

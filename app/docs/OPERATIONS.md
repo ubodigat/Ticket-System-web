@@ -42,6 +42,34 @@ braucht beides ebenfalls eine Freigabe (`enable` ohne neue Version gibt dafür f
 Die Prüfsummen zeigen, dass nichts beschädigt oder am Manifest vorbei geändert wurde. Sie belegen nicht, wer eine Version
 veröffentlicht hat: Das stützt sich auf HTTPS und den Schutz des GitHub-Kontos.
 
+### Systempakete
+
+Unabhängig von neuen Versionen holt der Server jede Nacht zwischen 4:00 und 4:45 Uhr Sicherheitsupdates für die Programme in
+den beiden Containern, zum Beispiel LibreOffice, ClamAV, OpenSSL und MariaDB (systemd-Timer `ticket-system-refresh.timer`).
+Der Code des Ticketsystems ändert sich dabei nie.
+
+1. Prüfen, ob es Updates gibt. Wenn nicht, passiert nichts: kein Neubau, kein Neustart.
+2. Images neu bauen; das Ticketsystem läuft weiter.
+3. Verschlüsselte Datensicherung.
+4. Betroffene Container neu starten (meist unter einer Minute nicht erreichbar).
+
+Scheitert ein Schritt, laufen die bisherigen Images weiter. Ergebnis und nötiger Befehl stehen unter
+**Systemeinstellungen › Info & Updates**. Von Hand:
+
+```bash
+bash app/scripts/refresh-packages.sh                 # jetzt prüfen und bei Bedarf aktualisieren
+bash app/scripts/refresh-packages.sh --force         # beide Images in jedem Fall neu bauen
+journalctl -u ticket-system-refresh.service -n 100   # Ausgabe des letzten Laufs
+systemctl list-timers ticket-system-refresh.timer    # nächster Lauf
+```
+
+- Nötig sind 4 GB freier Speicher und Zugang zu den Paketquellen von Debian, Ubuntu und MariaDB, beim Neubau auch zu
+  Docker Hub, npm und Go.
+- Eigene Änderungen am Code verhindern den Lauf: Neu gebaut wird nur genau der Stand, der schon läuft.
+- **Abschalten:** `PACKAGE_REFRESH=false` in `app/config/.env` eintragen und `bash install/install.sh` ausführen. Dann kommen
+  Sicherheitsupdates der Systempakete nur noch mit einer neuen Version oder einem erneuten Lauf des Installers.
+- Das Betriebssystem des Servers selbst gehört nicht dazu. Dafür `unattended-upgrades` einrichten.
+
 ### Manuell
 
 ```bash
@@ -143,13 +171,52 @@ bash /opt/ticket-system/app/scripts/import-certificate.sh helpdesk.example.com
   ohne Neustart. SSH und ein Download sind nicht nötig. Liegen `fullchain.pem` und `privkey.pem` woanders, den Ordner
   als zweite Angabe anhängen.
 - Lief certbot auf einem anderen Rechner, beide Dateien in der Oberfläche hochladen.
-- **Erneuerung von Hand:** Mit `--manual` erneuert certbot nicht von selbst. Anfordern und Übernehmen vor jedem Ablauf
-  wiederholen. Let’s Encrypt stellt derzeit für 90 Tage aus, ab dem 10.02.2027 für 64 und ab dem 16.02.2028 für 45 Tage.
-- **Erneuerung von selbst:** Das geht mit einem certbot-Plugin, das den TXT-Eintrag beim eigenen DNS-Anbieter setzt. Das
-  Zertifikat einmal wie oben übernehmen, dann mit dem Plugin anfordern und
-  `--deploy-hook "bash /opt/ticket-system/app/scripts/import-certificate.sh"` anhängen. Der Hook tauscht nur das gerade
-  benutzte Zertifikat aus; eine andere Auswahl in der Oberfläche bleibt bestehen. Laufen die Container in diesem Moment
-  nicht, den Befehl von Hand nachholen. Ab drei Wochen vor dem Ablauf warnt die Seite Adresse & HTTPS.
+
+**Erneuern von Hand:** Mit `--manual` erneuert certbot nicht von selbst, weil jedes Mal ein neuer TXT-Eintrag nötig ist.
+Dieser Befehl fordert neu an und übernimmt das Zertifikat danach gleich ins Ticketsystem:
+
+```bash
+certbot certonly --manual --preferred-challenges dns --cert-name helpdesk.example.com -d helpdesk.example.com --force-renewal && bash /opt/ticket-system/app/scripts/import-certificate.sh helpdesk.example.com
+```
+
+- Den TXT-Eintrag durch den neu angezeigten Wert ersetzen und erst Enter drücken, wenn er öffentlich sichtbar ist.
+- Ohne `--force-renewal` fragt certbot bei mehr als 30 Tagen Restlaufzeit nach und behält mit Enter das alte Zertifikat.
+- Let’s Encrypt stellt derzeit für 90 Tage aus, ab dem 10.02.2027 für 64 und ab dem 16.02.2028 für 45 Tage. Ab drei
+  Wochen vor dem Ablauf warnt die Seite Adresse & HTTPS.
+- Der Zeitplan von certbot (`certbot.timer`) kann ein solches Zertifikat nicht erneuern und meldet kurz vor dem Ablauf
+  Fehler. Sie ändern nichts am Zertifikat.
+
+**Erneuern von selbst** geht ohne Cloudflare nur mit einem certbot-Plugin für den eigenen DNS-Anbieter. Debian 13 liefert
+Plugins für deSEC, Infomaniak, Google Cloud DNS, Route 53 und eigene DNS-Server nach RFC 2136
+(`apt-cache search certbot-dns`). Vollständiges Beispiel für eine Domain, deren DNS bei deSEC liegt:
+
+1. Das Zertifikat einmal wie oben übernehmen.
+2. Plugin installieren und eine nur für root lesbare Datei für das Token anlegen:
+
+   ```bash
+   apt-get install -y python3-certbot-dns-desec
+   install -d -m 700 /etc/letsencrypt/secrets
+   install -m 600 /dev/null /etc/letsencrypt/secrets/desec.ini
+   nano /etc/letsencrypt/secrets/desec.ini
+   ```
+
+   Inhalt der Datei ist eine Zeile mit dem Token aus dem deSEC-Konto: `dns_desec_token = DEIN-TOKEN`
+3. Mit dem Plugin anfordern. Ab jetzt erneuert `certbot.timer` das Zertifikat und übergibt es dem Ticketsystem:
+
+   ```bash
+   certbot certonly --authenticator dns-desec --dns-desec-credentials /etc/letsencrypt/secrets/desec.ini --cert-name helpdesk.example.com -d helpdesk.example.com --force-renewal --deploy-hook "bash /opt/ticket-system/app/scripts/import-certificate.sh"
+   ```
+
+4. Die Erneuerung einmal proben; am Zertifikat ändert das nichts:
+
+   ```bash
+   certbot renew --cert-name helpdesk.example.com --dry-run
+   ```
+
+`--deploy-hook` ist kein eigener Befehl, sondern eine Angabe für certbot. Der Hook tauscht nur das gerade benutzte
+Zertifikat aus; eine andere Auswahl in der Oberfläche bleibt bestehen. Laufen die Container in diesem Moment nicht, den
+Befehl `import-certificate.sh` mit dem Namen von Hand nachholen. Bei anderen Plugins heißen Paket, Zugangsdatei und die
+beiden Angaben für das Plugin anders; sie stehen in der Anleitung des jeweiligen Plugins.
 
 ### Reverse Proxy und Tunnel
 
@@ -595,6 +662,10 @@ angegriffen wird.
 | Takt | alle 30 Sekunden, ab dem Einschalten; ältere Einträge werden nicht nachgereicht |
 
 - Vor dem Speichern geht eine Testnachricht an den Server. Kommt sie nicht durch, wird nichts gespeichert.
+- Ob der Port geschlossen ist oder das Zertifikat nicht passt, unterscheidet die Oberfläche absichtlich nicht: Sonst ließen
+  sich darüber andere Server im Netz ausforschen. Die Ursache zeigt `docker logs --since 10m ticket-system-app-1 2>&1 | grep SIEM`
+  (Containername: `docker ps`).
+- Ausgehandelt wird TLS 1.3, sofern der Protokollserver es kann, sonst TLS 1.2. Ältere Versionen werden abgelehnt.
 - Fällt der Protokollserver aus, holt das Ticketsystem die Einträge nach, solange sie hier noch nicht gelöscht sind. Einzelne
   können dabei doppelt ankommen; `id` ist eindeutig. Beginn und Ende eines Ausfalls stehen im Systemprotokoll
   (`audit.forward_failed`, `audit.forward_restored`).

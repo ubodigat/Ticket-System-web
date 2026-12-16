@@ -47,7 +47,7 @@ const setupRequestSchema = z.object({
   // Virenscanner: ohne Angabe an (Security-Audit I-5); bei zu wenig Arbeitsspeicher bleibt er aus.
   antivirus: z.enum(['on', 'off']).default('on'),
   // Fuer wen die Zwei-Faktor-Anmeldung Pflicht ist; spaeter unter Systemeinstellungen > Sicherheit aenderbar.
-  mfaPolicy: z.enum(['all', 'admin', 'none']).default('admin'),
+  mfaPolicy: z.enum(['all', 'admin', 'none']).default('all'),
   imprintUrl: legalUrlSchema.default(''),
   privacyUrl: legalUrlSchema.default('')
 });

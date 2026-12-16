@@ -10,7 +10,7 @@ oder Datenbank). Auf diesem Server **als root** ausführen; Docker und alle ben�
 installiert der Befehl selbst. Empfohlen: mindestens 4 GB RAM, mit Virenscanner 6 GB.
 
 ```bash
-bash -c 'set -euo pipefail; if ! command -v curl >/dev/null; then apt-get update && apt-get install -y curl ca-certificates; fi; f=$(mktemp); trap "rm -f \"$f\"" EXIT; curl -fsSL https://raw.githubusercontent.com/ubodigat/Ticket-System-web/main/install/install.sh -o "$f"; printf "%s  %s\n" "db6f4574346fd80e6aff7de630e9254c016309f2848fe19f6efcb33cafc46b8b" "$f" | sha256sum -c -; INSTALL_MANIFEST_SHA256=bfc3bbfdf2f3cf788c3190a2487c6e8ad2f9ad1464c4490689f788566dae5d35 bash "$f"'
+bash -c 'set -euo pipefail; if ! command -v curl >/dev/null; then apt-get update && apt-get install -y curl ca-certificates; fi; f=$(mktemp); trap "rm -f \"$f\"" EXIT; curl -fsSL https://raw.githubusercontent.com/ubodigat/Ticket-System-web/main/install/install.sh -o "$f"; printf "%s  %s\n" "c7710003eb13ace616dc30b1a3292e5bc8e82ab27593061720e45164cbe52c65" "$f" | sha256sum -c -; INSTALL_MANIFEST_SHA256=dd9247837486227d556f820b829164ca6a8517bbbd15ffaca4430f28cd78a315 bash "$f"'
 ```
 
 Der Befehl prüft das Installationsskript **vor der Ausführung** und danach alle Dateien des
@@ -36,7 +36,7 @@ Auf dem Server laufen danach genau **zwei Container**:
    Zertifikat selbst signiert ist. Den Fingerabdruck mit der Ausgabe des Installers vergleichen und
    fortfahren.
 2. **Setup ausfüllen:** Setup-Token, Unternehmen, das erste Superadmin-Konto, Zwei-Faktor-Pflicht (alle, nur Admins oder
-   keine), Virenscanner (empfohlen) und Updates. Danach anmelden.
+   keine; empfohlen: alle), Virenscanner (empfohlen) und Updates. Danach anmelden.
 3. **Adresse und Zertifikat festlegen** unter **Systemeinstellungen › Adresse & HTTPS**. Im internen
    Netz ohne eigenen Namen kann alles bleiben, wie es ist.
 

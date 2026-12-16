@@ -15,7 +15,7 @@ import { UI } from './ui.js';
 
 const t = (key, values) => Utils.esc(values ? Lang.format(key, values) : Lang.t(key));
 const ERRORS = { wrong_password: 'wrongPassword', invalid_totp_code: 'invalidMfaCode', totp_code_required: 'invalidMfaCode', rate_limited: 'backupRateLimited',
-    invalid_host: 'siemErrorHost', invalid_certificate: 'siemErrorCa', certificate_untrusted: 'siemErrorCertificate', unreachable: 'siemErrorUnreachable' };
+    invalid_host: 'siemErrorHost', invalid_certificate: 'siemErrorCa', unreachable: 'siemErrorUnreachable' };
 
 const request = async (method, body) => {
     const res = await fetch('/api/v2/system/audit-forward', {

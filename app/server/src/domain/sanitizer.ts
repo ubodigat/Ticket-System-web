@@ -39,6 +39,8 @@ export function sanitizeServerHtml(dirtyHtml: string | null | undefined): string
   return sanitizeHtml(dirtyHtml, SANITIZE_OPTIONS).trim();
 }
 
+// Eingebettet nur Rasterbilder: SVG kann Skripte und Verweise enthalten (Security-Audit I-22).
+const SIGNATURE_DATA_IMAGE = /^data:image\/(?:png|jpeg|gif);base64,[A-Za-z0-9+/\s]+={0,2}\s*$/i;
 // HTML-Signatur ausgehender E-Mails: Gestaltung, Tabellen und Bilder sind erlaubt, aber nichts, was ein
 // Mailprogramm ausfuehren, nachladen (ausser Bildern) oder als Formular anzeigen koennte.
 const STYLE_VALUE = /^(?!.*(?:url|expression|javascript|import)\s*[(:])[#\w\s.,%()'"!-]{1,200}$/i;
@@ -59,6 +61,7 @@ const SIGNATURE_OPTIONS: sanitizeHtml.IOptions = {
   allowedSchemes: ['http', 'https', 'mailto', 'tel'],
   allowedSchemesByTag: { img: ['https', 'cid', 'data'] },
   allowProtocolRelative: false,
+  exclusiveFilter: frame => frame.tag === 'img' && (!frame.attribs.src || (/^\s*data:/i.test(frame.attribs.src) && !SIGNATURE_DATA_IMAGE.test(frame.attribs.src))),
   allowedStyles: { '*': Object.fromEntries(SIGNATURE_STYLES.map(name => [name, [STYLE_VALUE]])) }
 };
 

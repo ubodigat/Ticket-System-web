@@ -84,9 +84,9 @@ describe('R-41: Zwei-Faktor-Pflicht bleibt waehlbar', () => {
       return { status: response.statusCode, body: response.json(), tables, config: JSON.parse(tables.app_settings[0].config_json ?? '{}') };
     } finally { await app.close(); }
   };
-  it('kennt Pflicht fuer alle, fuer Admins (Vorgabe) und keine Pflicht', async () => {
-    expect((await setup({})).config.securityConfig).toEqual({ mfaMode: 'either', mfaRoles: 'admin' });
-    expect((await setup({ mfaPolicy: 'all' })).config.securityConfig).toEqual({ mfaMode: 'either', mfaRoles: 'all' });
+  it('kennt Pflicht fuer alle (Vorgabe), fuer Admins und keine Pflicht', async () => {
+    expect((await setup({})).config.securityConfig).toEqual({ mfaMode: 'either', mfaRoles: 'all' });
+    expect((await setup({ mfaPolicy: 'admin' })).config.securityConfig).toEqual({ mfaMode: 'either', mfaRoles: 'admin' });
     const none = await setup({ mfaPolicy: 'none' });
     expect([none.status, none.body.mfaEnrollCode, none.config.securityConfig.mfaMode]).toEqual([201, null, 'disabled']);
     expect(none.tables.users[0].mfa_enroll_code_hash).toBeUndefined();
