@@ -182,7 +182,7 @@ Object.assign(AdminBoard, {
                 onBehalfOfUserId: onBehalfUser.id, customFieldValues
             });
             if (!newTicket) {
-                UI.toast(Lang.t('ticketCreateFailed'));
+                UI.toast(Store.lastError || Lang.t('ticketCreateFailed'));
                 return;
             }
             if (AdminBoard.createTicketFiles.length) {

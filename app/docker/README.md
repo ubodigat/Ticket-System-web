@@ -12,8 +12,8 @@ bash install/install.sh
 
 1. Erzeugt Passwörter, Cookie-Schlüssel und Installations-ID; vorhandene Werte bleiben erhalten.
 2. Erzeugt den KEK (`app/config/secrets/app.kek`), die Schlüssel der Dateiverschlüsselung von MariaDB
-   (`app/config/secrets/mariadb-encryption/`) und die Zertifikate zwischen App und MariaDB
-   (`app/config/tls/mariadb/`), siehe [Kryptografie](../docs/CRYPTOGRAPHY.md).
+   (`app/config/secrets/mariadb-encryption/`) und die Zertifikate von MariaDB (`app/config/tls/mariadb/`, nur für
+   Verbindungen innerhalb ihres Containers; die App nutzt einen Unix-Socket), siehe [Kryptografie](../docs/CRYPTOGRAPHY.md).
 3. Baut das App-Image.
 4. Erzeugt bei der Ersteinrichtung Sicherungsschlüssel und Wiederherstellungs-Kit (Pfad und Passphrase
    werden einmal angezeigt), sonst eine Datensicherung.
@@ -43,7 +43,7 @@ bash app/scripts/restore.sh --verify <kit> <datensicherung>  # Restore-Test, ver
 bash app/scripts/restore.sh <kit> <datensicherung>           # Datenbank ersetzen, danach install/install.sh
 ```
 
-Datensicherungen sind asymmetrisch verschlüsselt und enthalten weder KEK noch `.env`; beides steckt
+Datensicherungen sind asymmetrisch verschlüsselt, signiert und enthalten weder KEK noch `.env`; beides steckt
 im Wiederherstellungs-Kit, das nicht auf dem Server bleibt. Details: [Betrieb](../docs/OPERATIONS.md).
 
 ## Logs/Diagnose

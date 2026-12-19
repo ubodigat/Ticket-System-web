@@ -3,7 +3,7 @@ name: ticket-system
 # Genau zwei Container: das Ticketsystem und seine Datenbank.
 #   app      Anwendung, HTTPS, Office-Vorschau und (zuschaltbar) Virenscanner -- jeder Dienst unter
 #            eigenem, unprivilegiertem Benutzer (app/server/src/supervisor/main.ts)
-#   mariadb  Datenbank; nur fuer "app" erreichbar, ohne Verbindung nach aussen
+#   mariadb  Datenbank ohne Netzwerkanschluss; nur "app" erreicht sie, ueber einen Unix-Socket
 
 # Bounded diagnostics; database audit retention is configured separately.
 x-diagnostics: &diagnostics
@@ -13,9 +13,6 @@ x-diagnostics: &diagnostics
     max-file: "3"
 
 networks:
-  internal:
-    driver: bridge
-    internal: true
   # Festes Subnetz: ein Reverse Proxy auf demselben Server kommt ueber dessen Gateway an.
   edge:
     driver: bridge
@@ -25,15 +22,21 @@ networks:
 
 volumes:
   mariadb-data:
+  # Nur der Socket der Datenbank; Rechte siehe mariadb/Dockerfile.
+  db-socket:
   # Servereinstellungen, Zertifikate und Virensignaturen. Gehoeren zum Server, nicht zu den Daten.
   app-data:
 
 services:
   mariadb:
     logging: *diagnostics
-    image: mariadb:12.3@sha256:99c125f103f5d081ebbc9ffe064e63daf7f688ac33a5f7f29af2d7260a96debf
+    image: ticket-system-mariadb:local
+    pull_policy: never
+    build:
+      context: ./mariadb
     restart: unless-stopped
-    networks: [internal]
+    # Kein Netz (Security-Audit R-44): nichts, was sich mitschneiden oder von aussen ansprechen liesse.
+    network_mode: none
     environment:
       MARIADB_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:-}
       MARIADB_DATABASE: ${DB_NAME}
@@ -41,6 +44,7 @@ services:
       MARIADB_PASSWORD: ${DB_PASSWORD}
     volumes:
       - mariadb-data:/var/lib/mysql
+      - db-socket:/run/mysqld
       - ../config/tls/mariadb:/etc/mysql/tls:ro
       - ./mariadb:/etc/mysql/conf.d:ro
       - ../config/secrets/mariadb-encryption:/etc/mysql/encryption:ro
@@ -65,11 +69,11 @@ services:
       args:
         APP_COMMIT: ${APP_COMMIT:-unknown}
         APP_BUILT_AT: ${APP_BUILT_AT:-unknown}
-        PACKAGES_MONTH: ${PACKAGES_MONTH:-}
+        PACKAGES_STAMP: ${PACKAGES_STAMP:-}
     restart: unless-stopped
     init: true
     stop_grace_period: 30s
-    networks: [internal, edge]
+    networks: [edge]
     depends_on:
       mariadb:
         condition: service_healthy
@@ -78,16 +82,13 @@ services:
       - "${BIND_ADDRESS:-0.0.0.0}:${HTTPS_PORT:-443}:8443"
     environment:
       NODE_ENV: production
-      DB_HOST: mariadb
-      DB_PORT: "3306"
+      DB_SOCKET_PATH: /run/mysqld/mysqld.sock
       DB_NAME: ${DB_NAME}
       # Security-Audit N9: der lang laufende App-Prozess bekommt absichtlich NICHT DB_USER/DB_PASSWORD
       # (volle DDL-Rechte), nur das eingeschraenkte Laufzeit-Konto. Der Schema-Abgleich
       # (dist/cli/schema.js) laeuft separat mit den vollen Zugangsdaten per stdin.
       DB_RUNTIME_USER: ${DB_RUNTIME_USER}
       DB_RUNTIME_PASSWORD: ${DB_RUNTIME_PASSWORD}
-      DB_SSL_CA_PATH: /run/secrets/mariadb-ca.pem
-      DB_SSL_REJECT_UNAUTHORIZED: "true"
       KEK_FILE_PATH: /run/secrets/app.kek
       COOKIE_SECRET: ${COOKIE_SECRET}
       INSTALLATION_ID: ${INSTALLATION_ID}
@@ -104,7 +105,13 @@ services:
     volumes:
       - app-data:/data
       - ../config/secrets/app.kek:/run/secrets/app.kek:ro
-      - ../config/tls/mariadb/ca.pem:/run/secrets/mariadb-ca.pem:ro
+      # Nur verbinden, nichts anlegen; nocopy: Eigentuemer und Rechte legt allein das Datenbank-Image fest.
+      - type: volume
+        source: db-socket
+        target: /run/mysqld
+        read_only: true
+        volume:
+          nocopy: true
       # Austauschverzeichnis zum Host-Updater (von install.sh angelegt): Anfragen schreiben, Status nur lesen.
       - ${UPDATE_BRIDGE_HOST_DIR:-/var/lib/ticket-system-update}/requests:/run/update-bridge/requests
       - ${UPDATE_BRIDGE_HOST_DIR:-/var/lib/ticket-system-update}/state:/run/update-bridge/state:ro
@@ -117,10 +124,13 @@ services:
     tmpfs:
       - /tmp:size=512m,mode=1777
       - /run/ticket:size=1m,mode=0755
+      # Arbeitsverzeichnis der Office-Vorschau, nur fuer deren Benutzer (supervisor/services.ts).
+      - /run/office-work:size=256m,mode=0755
     mem_limit: 4g
     pids_limit: 512
     healthcheck:
-      test: ["CMD", "node", "dist/cli/server.js", "health"]
+      # Als App-Benutzer: nur er darf das Stammzertifikat lesen, mit dem die Abfrage das Zertifikat prueft.
+      test: ["CMD", "setpriv", "--reuid=10001", "--regid=10001", "--clear-groups", "node", "dist/cli/server.js", "health"]
       interval: 15s
       timeout: 10s
       retries: 5

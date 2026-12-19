@@ -16,26 +16,20 @@ import type { Env } from '../../config/env.js';
 import type { KeyProvider } from '../../crypto/keyProvider.js';
 import { ensureDek } from '../../crypto/dekService.js';
 import { fieldCipher } from '../../crypto/fieldCrypto.js';
+import { clearCookieOptions, csrfCookieName, csrfCookieOptions, deviceCookieName, deviceCookieOptions, sessionCookieName, sessionCookieOptions } from '../cookies.js';
+import { csrfTokenFor } from '../requestGuards.js';
 import { APP_JS, AUTH_CSS, LOGIN_JS } from '../assets/authPage.js';
+import { defaultThemeFromConfig } from '../../domain/appearance.js';
 import { authenticateLdap } from '../../auth/ldap.js';
 import { loadSecurityPolicy, force2faAppliesToRole, type SecurityPolicy } from '../../domain/securityPolicy.js';
 import { isAccountExpired } from '../../domain/accountValidity.js';
 import { beginAdvancedMfa, registerPasskeyRoutes } from './passkeys.js';
 import { isSourceLocked, recordSourceFailure, clearSourceFailures, accountBackoffSecondsRemaining } from '../../domain/loginThrottle.js';
+import { hashPassword } from '../../domain/passwordHash.js';
+import { legalLinksFromConfig } from '../../domain/legalLinks.js';
+import { notifyNewDevice } from '../../domain/signInNotice.js';
 import { secondFactorWait, noteSecondFactorFailure, clearSecondFactorFailures } from '../../domain/secondFactorThrottle.js';
 
-const PROD_SESSION_COOKIE = '__Host-ticket_session';
-const DEV_SESSION_COOKIE = 'ticket_session';
-const PROD_CSRF_COOKIE = '__Host-csrf_token';
-const DEV_CSRF_COOKIE = 'csrf_token';
-// Security-Audit R-11 (Rest): markiert einen Browser, der sich bereits einmal erfolgreich
-// angemeldet hat -- nur BEKANNTE Geraete werden vom kontoweiten Backoff ausgenommen, die
-// Pro-Quellnetz-Sperre (isSourceLocked) gilt unveraendert fuer alle. Ohne diese Ausnahme sperrt
-// der kontoweite Backoff auch die echte Person aus, sobald irgendjemand (auch unangemeldet,
-// verteilt ueber mehrere Netze) genug Fehlversuche fuer das Konto erzeugt hat.
-const PROD_DEVICE_COOKIE = '__Host-ticket_device';
-const DEV_DEVICE_COOKIE = 'ticket_device';
-const DEVICE_COOKIE_MAX_AGE_SECONDS = 180 * 24 * 60 * 60;
 const loginSchema = z.object({
   username: z.string().trim().min(1).max(64),
   password: z.string().min(1).max(512)
@@ -109,30 +103,20 @@ function verifyMfaPendingToken(env: Env, token: string): { uid: string } | null 
   }
 }
 
-function isHttpsRequest(req: FastifyRequest): boolean {
-  return req.protocol === 'https' || req.headers['x-forwarded-proto'] === 'https';
-}
-
-function sessionCookieName(req: FastifyRequest): string {
-  return isHttpsRequest(req) ? PROD_SESSION_COOKIE : DEV_SESSION_COOKIE;
-}
-
-export function csrfCookieName(req: FastifyRequest): string {
-  return isHttpsRequest(req) ? PROD_CSRF_COOKIE : DEV_CSRF_COOKIE;
-}
-
-function deviceCookieName(req: FastifyRequest): string {
-  return isHttpsRequest(req) ? PROD_DEVICE_COOKIE : DEV_DEVICE_COOKIE;
-}
-
 // Security-Audit R-11 (Rest): prueft, ob DIESER Browser bereits erfolgreich fuer DIESES Konto
 // angemeldet war. Signiert (faelschungssicher) und httpOnly; ein Angreifer ohne gueltige Session
 // kann sich damit nicht selbst von der Sperre ausnehmen.
 function isKnownDevice(req: FastifyRequest, userId: string): boolean {
-  const raw = req.cookies[deviceCookieName(req)] ?? req.cookies[PROD_DEVICE_COOKIE] ?? req.cookies[DEV_DEVICE_COOKIE];
-  if (!raw) return false;
-  const unsigned = req.unsignCookie(raw);
-  return !!unsigned.valid && typeof unsigned.value === 'string' && unsigned.value.startsWith(`${userId}.`);
+  return deviceAccounts(req).includes(userId);
+}
+
+// Konten, die sich in diesem Browser schon angemeldet haben ("id~id.zufall"); mehrere, damit an gemeinsam genutzten
+// Rechnern nicht jeder Wechsel als neues Geraet gilt.
+const DEVICE_MAX_ACCOUNTS = 5;
+function deviceAccounts(req: FastifyRequest): string[] {
+  const raw = req.cookies[deviceCookieName(req)];
+  const unsigned = raw ? req.unsignCookie(raw) : null;
+  return unsigned?.valid && typeof unsigned.value === 'string' ? unsigned.value.split('.')[0]!.split('~') : [];
 }
 
 function timestampMillis(value: Date | string | null | undefined): number {
@@ -141,21 +125,6 @@ function timestampMillis(value: Date | string | null | undefined): number {
   const normalized = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}/.test(value) ? value.replace(' ', 'T') : value;
   const millis = new Date(normalized).getTime();
   return Number.isFinite(millis) ? millis : 0;
-}
-
-// Browser-Cookie-maxAge in Sekunden. Das echte Zeitlimit prueft decodeSession() serverseitig bei
-// jeder Anfrage; der Fallback fuer <= 0 ist nur fuer Altkonfigurationen defensiv.
-function cookieOptions(req: FastifyRequest, sessionTimeoutMinutes: number) {
-  const secure = isHttpsRequest(req);
-  const maxAge = sessionTimeoutMinutes > 0 ? sessionTimeoutMinutes * 60 : 365 * 24 * 60 * 60;
-  return {
-    path: '/',
-    httpOnly: true,
-    sameSite: 'lax' as const,
-    secure,
-    signed: true,
-    maxAge
-  };
 }
 
 async function setupCompleted(app: FastifyInstance): Promise<boolean> {
@@ -170,7 +139,7 @@ async function setupCompleted(app: FastifyInstance): Promise<boolean> {
 async function publicSettings(app: FastifyInstance) {
   return app.db
     .selectFrom('app_settings')
-    .select(['company_name', 'portal_name', 'setup_completed_at'])
+    .select(['company_name', 'portal_name', 'config_json'])
     .where('id', '=', 1)
     .executeTakeFirstOrThrow();
 }
@@ -212,7 +181,7 @@ async function decryptUser(app: FastifyInstance, deps: AuthRouteDeps, user: {
 }
 
 async function currentUser(req: FastifyRequest, app: FastifyInstance, deps: AuthRouteDeps) {
-  const raw = req.cookies[sessionCookieName(req)] || req.cookies[PROD_SESSION_COOKIE] || req.cookies[DEV_SESSION_COOKIE];
+  const raw = req.cookies[sessionCookieName(req)];
   if (!raw) return null;
   const unsigned = req.unsignCookie(raw);
   if (!unsigned.valid || !unsigned.value) return null;
@@ -242,7 +211,7 @@ async function currentUser(req: FastifyRequest, app: FastifyInstance, deps: Auth
 let dummyPasswordHashPromise: Promise<string> | null = null;
 function getDummyPasswordHash(): Promise<string> {
   if (!dummyPasswordHashPromise) {
-    dummyPasswordHashPromise = argon2.hash(randomUUID(), { type: argon2.argon2id });
+    dummyPasswordHashPromise = hashPassword(randomUUID());
   }
   return dummyPasswordHashPromise;
 }
@@ -268,7 +237,7 @@ async function resetFailedLogins(app: Pick<FastifyInstance, 'db'>, userId: strin
   await app.db.updateTable('users').set({ failed_login_count: 0, failed_login_last_at: null }).where('id', '=', userId).execute();
 }
 
-async function issueSession(app: Pick<FastifyInstance, 'db'>, req: FastifyRequest, reply: FastifyReply, user: { id: string; username: string; role: string }, policy: SecurityPolicy): Promise<void> {
+async function issueSession(app: Pick<FastifyInstance, 'db'>, deps: AuthRouteDeps, req: FastifyRequest, reply: FastifyReply, user: { id: string; username: string; role: string }, policy: SecurityPolicy): Promise<void> {
   const role = user.role === 'superadmin' ? 'superadmin' : user.role === 'admin' ? 'admin' : 'user';
   const sid = randomUUID();
   const expiresAt = new Date(Date.now() + policy.sessionTimeoutMinutes * 60 * 1000);
@@ -284,36 +253,26 @@ async function issueSession(app: Pick<FastifyInstance, 'db'>, req: FastifyReques
   reply.setCookie(
     sessionCookieName(req),
     encodeSession({ sid, uid: user.id, username: user.username, role, iat: Date.now() }),
-    cookieOptions(req, policy.sessionTimeoutMinutes)
+    sessionCookieOptions(req, policy.sessionTimeoutMinutes)
   );
-  // CSRF-Schutz (Double-Submit-Cookie): bewusst NICHT httpOnly, da das Frontend den Wert lesen
-  // und als x-csrf-token-Header auf jede mutierende Anfrage legen muss (siehe js/utils.js
-  // installCsrfFetch()). SameSite=Lax allein schützt moderne Browser bereits gegen die meisten
-  // CSRF-Fälle, ist aber ein Single Point of Failure -- dieses Token ist die zweite,
-  // unabhängige Verteidigungsschicht (siehe app.ts onRequest-Hook, der ihn gegenprüft).
-  reply.setCookie(csrfCookieName(req), randomUUID(), {
-    path: '/',
-    httpOnly: false,
-    sameSite: 'lax',
-    secure: isHttpsRequest(req),
-    maxAge: cookieOptions(req, policy.sessionTimeoutMinutes).maxAge
-  });
+  // CSRF-Token dieser Sitzung (requestGuards.ts); die Oberflaeche liest es und schickt es als Header mit.
+  reply.setCookie(csrfCookieName(req), csrfTokenFor(deps.env.COOKIE_SECRET, sid), csrfCookieOptions(req, policy.sessionTimeoutMinutes));
   // Security-Audit R-11 (Rest): langlebiges Geraete-Cookie, unabhaengig vom Session-Timeout --
   // markiert diesen Browser fuer diese Person als "bereits erfolgreich angemeldet" (siehe
   // isKnownDevice), damit der kontoweite Backoff sie nach einem verteilten Angriff auf den
   // Benutzernamen nicht mit aussperrt.
-  reply.setCookie(deviceCookieName(req), `${user.id}.${randomBytes(16).toString('hex')}`, {
-    path: '/',
-    httpOnly: true,
-    sameSite: 'lax',
-    secure: isHttpsRequest(req),
-    signed: true,
-    maxAge: DEVICE_COOKIE_MAX_AGE_SECONDS
-  });
+  const newDevice = !isKnownDevice(req, user.id);
+  const accounts = [user.id, ...deviceAccounts(req).filter(id => id !== user.id)].slice(0, DEVICE_MAX_ACCOUNTS);
+  reply.setCookie(deviceCookieName(req), `${accounts.join('~')}.${randomBytes(16).toString('hex')}`, deviceCookieOptions(req));
   await app.db.insertInto('global_audit_log').values({
     id: randomUUID(), actor_user_id: user.id, actor_username: user.username.slice(0, 64),
-    action: 'login.success', target_type: 'auth', target_id: null, detail_json: JSON.stringify({ ip: req.ip })
+    action: 'login.success', target_type: 'auth', target_id: null, detail_json: JSON.stringify({ ip: req.ip, ...(newDevice ? { newDevice: true } : {}) })
   }).execute();
+  // Ein Fehler beim Mailversand darf niemanden von der Anmeldung abhalten.
+  if (newDevice) {
+    await notifyNewDevice({ db: app.db, env: deps.env, keyProvider: deps.keyProvider }, user.id, { userAgent: req.headers['user-agent'], ip: req.ip })
+      .catch(err => req.log.warn({ err, userId: user.id }, 'Hinweis auf neue Anmeldung konnte nicht eingereiht werden'));
+  }
 }
 
 // Unzureichendes Security Logging (Anforderungsliste: Mittel) -- fehlgeschlagene Logins landen
@@ -346,7 +305,7 @@ function loginFailure(reply: FastifyReply) {
 export function registerAuthRoutes(app: FastifyInstance, deps: AuthRouteDeps): void {
   registerPasskeyRoutes(app, deps, async (req, reply, user, db) => {
     await resetFailedLogins({ db }, user.id);
-    await issueSession({ db }, req, reply, user, await loadSecurityPolicy(db));
+    await issueSession({ db }, deps, req, reply, user, await loadSecurityPolicy(db));
     return { success: true, user: await decryptUser(app, deps, user) };
   });
   app.get('/auth/auth.css', async (_req, reply) => reply.type('text/css; charset=utf-8').send(AUTH_CSS));
@@ -470,7 +429,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRouteDeps): v
     }
 
     await resetFailedLogins(app, user.id);
-    await issueSession(app, req, reply, user, policy);
+    await issueSession(app, deps, req, reply, user, policy);
     return reply.send({ success: true, user: await decryptUser(app, deps, user), mfaSetupRequired: false });
     } catch (err) {
       app.log.error({ err }, 'Login fehlgeschlagen');
@@ -482,7 +441,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRouteDeps): v
     '/api/v1/auth/mfa-verify',
     { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } },
     async (req, reply) => {
-      const parsed = z.object({ mfaToken: z.string().min(1), code: z.string().trim().length(6) }).safeParse(req.body);
+      const parsed = z.object({ mfaToken: z.string().min(1).max(512), code: z.string().trim().regex(/^\d{6}$/) }).safeParse(req.body);
       if (!parsed.success) return authProblem(reply, 400, 'Ungültige Eingabe', 'Code ist erforderlich.');
 
       const pending = verifyMfaPendingToken(deps.env, parsed.data.mfaToken);
@@ -529,13 +488,13 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRouteDeps): v
 
       const advancedMfa = await beginAdvancedMfa(app, user, true);
       if (advancedMfa) return reply.send(advancedMfa);
-      await issueSession(app, req, reply, user, policy);
+      await issueSession(app, deps, req, reply, user, policy);
       return reply.send({ success: true, user: await decryptUser(app, deps, user) });
     }
   );
 
   app.post('/api/v1/auth/logout', async (req, reply) => {
-    const raw = req.cookies[sessionCookieName(req)] || req.cookies[PROD_SESSION_COOKIE] || req.cookies[DEV_SESSION_COOKIE];
+    const raw = req.cookies[sessionCookieName(req)];
     if (raw) {
       const unsigned = req.unsignCookie(raw);
       if (unsigned.valid && unsigned.value) {
@@ -545,15 +504,8 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRouteDeps): v
         }
       }
     }
-    // __Host-ticket_session ist ein "__Host-"-Cookie: der Browser akzeptiert dafür NUR
-    // Set-Cookie-Antworten mit dem Secure-Attribut, auch zum Löschen -- ohne "secure: true" hier
-    // verwirft der Browser die Löschung still und die Sitzung bleibt bestehen (Logout wirkungslos
-    // in Produktion/HTTPS). clearCookie() setzt das nicht automatisch, anders als setCookie()
-    // über cookieOptions().
-    reply.clearCookie(PROD_SESSION_COOKIE, { path: '/', secure: true, httpOnly: true, sameSite: 'lax' });
-    reply.clearCookie(DEV_SESSION_COOKIE, { path: '/', secure: isHttpsRequest(req), httpOnly: true, sameSite: 'lax' });
-    reply.clearCookie(PROD_CSRF_COOKIE, { path: '/', secure: true, httpOnly: false, sameSite: 'lax' });
-    reply.clearCookie(DEV_CSRF_COOKIE, { path: '/', secure: isHttpsRequest(req), httpOnly: false, sameSite: 'lax' });
+    reply.clearCookie(sessionCookieName(req), clearCookieOptions(req));
+    reply.clearCookie(csrfCookieName(req), clearCookieOptions(req, false));
     return reply.send({ success: true });
   });
 
@@ -572,9 +524,13 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRouteDeps): v
 
   app.get('/api/v1/public-settings', async (_req, reply) => {
     const settings = await publicSettings(app);
+    let config: unknown = null;
+    try { config = JSON.parse(settings.config_json || 'null'); } catch { /* Standard gilt */ }
     return reply.send({
       companyName: settings.company_name,
-      portalName: settings.portal_name
+      portalName: settings.portal_name,
+      defaultTheme: defaultThemeFromConfig(config),
+      ...legalLinksFromConfig(config)
     });
   });
 

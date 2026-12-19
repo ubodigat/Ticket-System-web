@@ -1,6 +1,7 @@
 import Fastify from 'fastify';
 import { describe, expect, it, vi } from 'vitest';
-import { registerUploadRoutes, uploadRequestSchema, MAX_UPLOAD_BYTES, UPLOAD_CHUNK_BYTES } from '../src/http/routes/uploads.js';
+import { registerUploadRoutes, uploadRequestSchema, MAX_UPLOAD_BYTES } from '../src/http/routes/uploads.js';
+import { UPLOAD_CHUNK_BYTES } from '../src/domain/uploadContent.js';
 import { fieldCipher } from '../src/crypto/fieldCrypto.js';
 import { uploadLimitBytesFromConfig } from '../src/domain/uploadLimits.js';
 import { createHash } from 'node:crypto';

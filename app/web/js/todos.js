@@ -34,6 +34,7 @@ export const TodoList = {
         button.type = 'button';
         button.onclick = () => TodoList.open().catch(error => UI.toast(error.message));
         q('.topbar-right').insertBefore(button, q('#btn-notifications') || q('.topbar-right').firstChild);
+        if (window.lucide) lucide.createIcons();
         document.addEventListener('open-todos', () => TodoList.open());
         document.addEventListener('work-timer-changed', () => { TodoList.render(); });
         await TodoList.refresh(true);
@@ -229,7 +230,7 @@ export const TodoList = {
                 const { entries } = await TodoList.request(`/${encodeURIComponent(item.id)}/time-entries`);
                 AdminBoard.openDialog({ id: 'todo-time-history', title: Lang.t('timeTracking'), icon: 'clock',
                     body: `<h4>${Utils.esc(item.content)}</h4><p>${entries.reduce((sum, entry) => sum + entry.minutes, 0)} min</p>
-                        ${entries.map(entry => `<div class="uw-review-section"><span class="hint">${Utils.esc(Utils.fmtEntryPeriod(entry))} · ${entry.minutes} min</span><p>${Utils.esc(entry.activity)}</p></div>`).join('')}` });
+                        ${entries.map(entry => `<div class="uw-review-section"><span class="hint">${Utils.esc(Utils.fmtEntryPeriod(entry))} · ${Utils.esc(entry.minutes)} min</span><p>${Utils.esc(entry.activity)}</p></div>`).join('')}` });
             } catch (error) { UI.toast(error.message); }
         });
         row.querySelector('[data-remove]')?.addEventListener('click', async () => { try { await TodoList.request(`/${item.id}`, 'DELETE'); await TodoList.refresh(); } catch (error) { UI.toast(error.message); } });
@@ -264,7 +265,7 @@ export const TodoList = {
             for (const rule of TodoList.rules.filter(r => Utils.matchesSearch(query, r))) {
                 const row = document.createElement('div'); row.className = 'todo-row';
                 row.innerHTML = `<span class="todo-rule-icon">${Icon(rule.active ? 'repeat' : 'pause', 16)}</span><div class="todo-copy"><div class="todo-title">${Utils.esc(rule.content)}</div>
-                    <div class="todo-meta-row"><span class="todo-chip">${Icon('repeat', 12)}${Lang.format('everyInterval', { count: rule.interval_count, unit: Lang.t({ day: 'days', week: 'weeks', month: 'months', year: 'years' }[rule.interval_unit]) })}</span>
+                    <div class="todo-meta-row"><span class="todo-chip">${Icon('repeat', 12)}${Lang.format('everyInterval', { count: Number(rule.interval_count), unit: Lang.t({ day: 'days', week: 'weeks', month: 'months', year: 'years' }[rule.interval_unit]) })}</span>
                     <span class="todo-chip">${rule.active ? Lang.t('active') : Lang.t('paused')}</span><time class="todo-chip">${Icon('calendar-clock', 12)}${Lang.format('nextRun', { date: Utils.esc(Utils.fmtDate(rule.next_run_at)) })}</time></div></div>
                     <div class="todo-row-actions"><button type="button" class="btn-ghost btn-icon btn-sm" data-toggle title="${rule.active ? Lang.t('pause') : Lang.t('activate')}" aria-label="${rule.active ? Lang.t('pause') : Lang.t('activate')}">${Icon(rule.active ? 'pause' : 'play', 15)}</button>
                     <button type="button" class="btn-ghost btn-icon btn-sm" data-delete title="${Lang.t('removeRecurrence')}" aria-label="${Lang.t('removeRecurrence')}">${Icon('trash-2', 15)}</button></div>`;

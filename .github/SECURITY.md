@@ -2,12 +2,10 @@
 
 ## Eine Schwachstelle melden
 
-Bitte melde Sicherheitslücken **nicht** über öffentliche Issues, sondern vertraulich:
+Bitte melde Sicherheitslücken **nicht** über öffentliche Issues, sondern vertraulich
+über [GitHub Security Advisories](https://github.com/ubodigat/Ticket-System-web/security/advisories/new) („Report a vulnerability“).
 
-- über [GitHub Security Advisories](https://github.com/ubodigat/Ticket-System-web/security/advisories/new) („Report a vulnerability“) oder
-- per E-Mail an **kontakt@ubodigat.com** (Betreff „Security“).
-
-Hilfreich sind: betroffene Version (Commit oder Release-Tag), Schritte zum Nachstellen, erwartete
+Hilfreich sind: betroffene Version (Versionsnummer oder Commit), Schritte zum Nachstellen, erwartete
 und tatsächliche Wirkung und, falls vorhanden, ein Vorschlag zur Behebung.
 
 | Schritt | Ziel |
@@ -21,7 +19,7 @@ Wer verantwortungsvoll meldet, wird auf Wunsch in [CONTRIBUTORS.md](../app/docs/
 
 ## Unterstützte Versionen
 
-Sicherheitskorrekturen gibt es für den jeweils neuesten signierten Release-Tag und für `main`.
+Sicherheitskorrekturen gibt es für den neuesten Stand von `main`.
 Installationen sollten über das Online-Update oder den Installer aktuell gehalten werden.
 
 ## Weiterführende Dokumente
@@ -29,4 +27,7 @@ Installationen sollten über das Online-Update oder den Installer aktuell gehalt
 - [Bedrohungsmodell](../app/docs/THREAT_MODEL.md)
 - [Architektur](../app/docs/ARCHITECTURE.md)
 - [Kryptografie und Schlüsselverwaltung](../app/docs/CRYPTOGRAPHY.md)
+- [Sicherheitsvorgaben und Nachweise (Entwurf)](../app/docs/SECURITY_TARGET.md)
+- [Sicherer Entwicklungsprozess](../app/docs/SECURE_DEVELOPMENT.md)
+- [ISO/IEC 27001: Beitrag des Ticketsystems](../app/docs/ISO27001.md)
 - [Betrieb: Update, Sicherung, Wiederherstellung, Schlüsselrotation](../app/docs/OPERATIONS.md)

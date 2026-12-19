@@ -9,6 +9,7 @@ Contributors: see CONTRIBUTORS.md and CHANGES.md.
 // Beteiligte, verwandte Tickets, Zusammenfuehren
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
+import { idField } from '../../../domain/inputFields.js';
 import { randomUUID } from 'node:crypto';
 import { requireSession, requireAdmin } from '../session.js';
 import { routeError } from '../routeError.js';
@@ -104,7 +105,7 @@ export function registerTicketLinkRoutes(app: FastifyInstance, helpers: TicketHe
     }
   });
 
-  const relatedTicketSchema = z.object({ related_ticket_id: z.string().min(1) });
+  const relatedTicketSchema = z.object({ related_ticket_id: idField });
 
   app.post('/api/v2/tickets/:id/related', async (req, reply) => {
     try {
@@ -147,7 +148,7 @@ export function registerTicketLinkRoutes(app: FastifyInstance, helpers: TicketHe
   // Verschiebt Nachrichten/Notizen/Teilaufgaben/Zeiten/Anhänge/Beteiligte per Fremdschlüssel-
   // Update auf das Zielticket (kein Entschlüsseln/Neu-Verschlüsseln nötig, Inhalte bleiben
   // unverändert), archiviert das Ursprungsticket und vermerkt merged_into_ticket_id.
-  const mergeTicketSchema = z.object({ target_ticket_id: z.string().min(1) });
+  const mergeTicketSchema = z.object({ target_ticket_id: idField });
 
   app.post('/api/v2/tickets/:id/merge', async (req, reply) => {
     try {

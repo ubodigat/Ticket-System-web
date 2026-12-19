@@ -37,6 +37,10 @@ export const SETUP_HTML = `<!doctype html>
       <input id="companyName" name="companyName" type="text" required maxlength="255" autocomplete="organization">
       <label for="portalName">Name des Portals (z.&nbsp;B. in der Titelzeile)</label>
       <input id="portalName" name="portalName" type="text" required maxlength="255" autocomplete="off">
+      <label for="privacyUrl">Adresse deiner Datenschutzhinweise (freiwillig, wird auf der Anmeldeseite verlinkt)</label>
+      <input id="privacyUrl" name="privacyUrl" type="url" maxlength="500" pattern="https://.+" title="Vollständige Adresse, beginnend mit https://" placeholder="https://" autocomplete="off">
+      <label for="imprintUrl">Adresse deines Impressums (freiwillig)</label>
+      <input id="imprintUrl" name="imprintUrl" type="url" maxlength="500" pattern="https://.+" title="Vollständige Adresse, beginnend mit https://" placeholder="https://" autocomplete="off">
     </fieldset>
     <fieldset>
       <legend>Erstes Administrator-Konto</legend>
@@ -58,10 +62,25 @@ export const SETUP_HTML = `<!doctype html>
       <label for="adminPasswordConfirm">Passwort wiederholen</label>
       <input id="adminPasswordConfirm" name="adminPasswordConfirm" type="password" required minlength="14" autocomplete="new-password">
     </fieldset>
+    <fieldset>
+      <legend>Zwei-Faktor-Anmeldung</legend>
+      <label class="setup-choice"><input type="radio" name="mfaPolicy" value="all" required checked>
+        <span><strong>Pflicht für alle Konten (empfohlen)</strong>Nötig, wenn in Tickets personenbezogene oder vertrauliche Daten stehen und du keinen anderen gleichwertigen Schutz hast.</span></label>
+      <label class="setup-choice"><input type="radio" name="mfaPolicy" value="admin" required>
+        <span><strong>Pflicht für Admin-Konten</strong>Alle anderen entscheiden selbst.</span></label>
+      <label class="setup-choice"><input type="radio" name="mfaPolicy" value="none" required>
+        <span><strong>Keine Pflicht</strong>Jede Person entscheidet selbst, auch Admins. Dann genügt ein gestohlenes Passwort für den Zugriff auf alle Daten. Bei personenbezogenen Daten musst du diese Wahl begründen können (Art. 32 DSGVO).</span></label>
+      <p class="hint setup-choice-hint">Lässt sich später unter Systemeinstellungen › Sicherheit ändern.</p>
+    </fieldset>
+    <fieldset id="setup-antivirus">
+      <legend>Virenscanner</legend>
+      <label class="setup-choice"><input type="checkbox" name="antivirus" value="on" checked>
+        <span><strong>Anhänge auf Schadsoftware prüfen</strong><span id="setup-antivirus-text">Empfohlen. Jede hochgeladene Datei wird vor dem Speichern geprüft. Belegt etwa 2 GB Arbeitsspeicher und lädt die Signaturen aus dem Internet.</span></span></label>
+    </fieldset>
     <fieldset id="setup-updates" hidden disabled>
       <legend>Updates</legend>
       <label class="setup-choice"><input type="radio" name="onlineUpdates" value="on" required>
-        <span><strong>Online-Updates einschalten</strong>Neue Versionen spielst du direkt in der Oberfläche ein. Jede Version wird vorher geprüft und die Datenbank gesichert.</span></label>
+        <span><strong>Online-Updates einschalten</strong><span id="setup-updates-text">Neue Versionen spielst du direkt in der Oberfläche ein. Vorher werden alle Dateien geprüft und die Datenbank gesichert.</span></span></label>
       <label class="setup-choice"><input type="radio" name="onlineUpdates" value="off" required>
         <span><strong>Online-Updates ausgeschaltet lassen</strong>Jedes Update muss zuerst als root auf dem Server freigegeben werden. Das ist die strengere Wahl.</span></label>
     </fieldset>
@@ -96,7 +115,7 @@ body {
   gap: 20px;
   align-items: center;
   justify-content: flex-start;
-  background: linear-gradient(rgba(10,14,22,.5), rgba(10,14,22,.65)), url('/picture/setup-background.png') center / cover fixed;
+  background: #0a1a33 url('/picture/setup-background.webp') center / cover fixed;
   color: var(--text);
   font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
   padding: 24px;
@@ -126,7 +145,9 @@ input {
   font-size: 0.95rem;
 }
 .setup-choice { display: flex; gap: 12px; align-items: flex-start; margin: 10px 0 0; padding: 12px; border: 1px solid var(--border); border-radius: 8px; color: var(--muted); line-height: 1.45; cursor: pointer; }
+.setup-choice-hint { margin: 10px 0 0; }
 .setup-choice:has(input:checked) { border-color: var(--accent); }
+.setup-choice:has(input:disabled) { opacity: .65; cursor: default; }
 .setup-choice input { flex: none; width: auto; margin: 3px 0 0; }
 .setup-choice strong { display: block; margin-bottom: 2px; color: var(--text); font-size: .95rem; }
 input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
@@ -192,6 +213,13 @@ const el = (tag, text, className) => { const node = document.createElement(tag);
 fetch('/api/v1/setup/status').then(res => res.json()).then(status => {
   const updates = document.getElementById('setup-updates');
   updates.hidden = updates.disabled = !status.updatesAvailable;
+  const antivirus = form.elements.antivirus;
+  if (status.antivirus === 'unavailable') document.getElementById('setup-antivirus').hidden = true;
+  if (status.antivirus === 'no_memory') {
+    antivirus.disabled = true;
+    antivirus.checked = false;
+    document.getElementById('setup-antivirus-text').textContent = 'Nicht möglich: Dafür müssen 2 GB Arbeitsspeicher frei sein. Nach einer Aufrüstung lässt er sich unter Systemeinstellungen › Adresse & HTTPS einschalten.';
+  }
 }).catch(() => {});
 const UPDATE_RESULT = {
   on: 'Online-Updates sind eingeschaltet. Neue Versionen findest du unter Systemeinstellungen › Info & Updates.',
@@ -199,15 +227,25 @@ const UPDATE_RESULT = {
   failed: 'Die Wahl zu den Online-Updates konnte nicht gespeichert werden. Bitte nach der Anmeldung unter Systemeinstellungen › Info & Updates nachholen.'
 };
 
+const ANTIVIRUS_RESULT = {
+  on: 'Der Virenscanner wird gerade vorbereitet und lädt seine Signaturen. Das dauert einige Minuten.',
+  off: 'Der Virenscanner ist ausgeschaltet: Anhänge werden nicht auf Schadsoftware geprüft.',
+  no_memory: 'Der Virenscanner ist ausgeschaltet, weil zu wenig Arbeitsspeicher frei ist.',
+  failed: 'Der Virenscanner konnte nicht eingeschaltet werden. Bitte nach der Anmeldung unter Systemeinstellungen › Adresse & HTTPS nachholen.'
+};
+
 const completed = body => {
   const done = el('section', undefined, 'setup-done');
   const next = el('a', 'Weiter zur Anmeldung', 'setup-next');
   next.href = '/login';
-  done.append(el('h2', 'Einrichtung abgeschlossen'),
-    el('p', 'Für Admin-Konten ist die Zwei-Faktor-Anmeldung Pflicht. Bei der ersten Anmeldung richtest du eine Authenticator-App oder einen Passkey ein und bestätigst das mit diesem einmaligen Code (24 Stunden gültig):'),
-    el('code', body.mfaEnrollCode || '', 'setup-code'),
-    el('p', 'Eigenen Namen, Zertifikat und Virenscanner stellst du danach unter Systemeinstellungen › Adresse & HTTPS ein.', 'hint'));
+  done.append(el('h2', 'Einrichtung abgeschlossen'));
+  if (body.mfaEnrollCode) done.append(
+    el('p', 'Für ' + (body.mfaPolicy === 'all' ? 'alle Konten' : 'Admin-Konten') + ' ist die Zwei-Faktor-Anmeldung Pflicht. Bei der ersten Anmeldung richtest du eine Authenticator-App oder einen Passkey ein und bestätigst das mit diesem einmaligen Code (24 Stunden gültig):'),
+    el('code', body.mfaEnrollCode, 'setup-code'));
+  else done.append(el('p', 'Die Zwei-Faktor-Anmeldung ist freiwillig. Richte sie für dein Superadmin-Konto trotzdem ein: nach der Anmeldung in deinen Einstellungen unter Sicherheit.'));
+  done.append(el('p', 'Eigenen Namen, Zertifikat und Virenscanner stellst du danach unter Systemeinstellungen › Adresse & HTTPS ein.', 'hint'));
   if (UPDATE_RESULT[body.onlineUpdates]) done.append(el('p', UPDATE_RESULT[body.onlineUpdates], 'hint'));
+  if (ANTIVIRUS_RESULT[body.antivirus]) done.append(el('p', ANTIVIRUS_RESULT[body.antivirus], 'hint'));
   done.append(next);
   form.replaceWith(done);
 };
@@ -218,6 +256,9 @@ form.addEventListener('submit', async (event) => {
   const { adminPasswordConfirm, ...data } = Object.fromEntries(new FormData(form).entries());
   if (data.adminPassword !== adminPasswordConfirm) return fail('Die Passwörter stimmen nicht überein.');
   data.setupToken = data.setupToken.trim();
+  data.privacyUrl = data.privacyUrl.trim();
+  data.imprintUrl = data.imprintUrl.trim();
+  data.antivirus = form.elements.antivirus.checked ? 'on' : 'off';
   submitBtn.disabled = true;
   try {
     const res = await fetch('/api/v1/setup/complete', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(data) });

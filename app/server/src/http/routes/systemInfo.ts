@@ -11,6 +11,7 @@ import type { UsersRouteDeps } from './users.js';
 import type { ServerRuntime } from '../../domain/serverRuntime.js';
 import { isSmtpConfigured } from '../../mail/mailer.js';
 import { isLdapEnabled } from '../../auth/ldap.js';
+import { createUpdateBridge } from './update.js';
 
 const SERVER_PACKAGES = ['fastify', 'kysely', 'mysql2', 'argon2', 'zod', 'nodemailer', 'sanitize-html', '@simplewebauthn/server', 'ldapts', 'pdfjs-dist'];
 
@@ -49,6 +50,15 @@ async function safe<T>(work: () => Promise<T>): Promise<T | null> {
   try { return await work(); } catch { return null; }
 }
 
+// Ergebnis der taeglichen Paketaktualisierung (app/scripts/refresh-packages.sh); null = auf dem Server nicht eingerichtet.
+const PACKAGE_ERRORS = ['busy', 'not_running', 'code_changed', 'check_failed', 'disk_full', 'build_failed', 'backup_failed', 'restart_failed', 'rollback_failed'];
+function packageState(state: Record<string, string> | null) {
+  const date = (value: string | undefined) => (value && /^\d{4}-\d{2}-\d{2}T[\d:]+Z$/.test(value) ? value : null);
+  if (!date(state?.checkedAt)) return null;
+  const ok = state!.ok === '1';
+  return { ok, checkedAt: date(state!.checkedAt), updatedAt: date(state!.updatedAt), error: ok ? null : PACKAGE_ERRORS.includes(state!.error ?? '') ? state!.error! : 'failed' };
+}
+
 // Nur Superadmins: Versions- und Infrastrukturangaben erleichtern sonst gezielte Angriffe.
 export function registerSystemInfoRoutes(app: FastifyInstance, deps: UsersRouteDeps & { server: ServerRuntime }): void {
   app.get('/api/v2/system/info', async (req, reply) => {
@@ -79,9 +89,10 @@ export function registerSystemInfoRoutes(app: FastifyInstance, deps: UsersRouteD
       const builtAt = process.env.APP_BUILT_AT && process.env.APP_BUILT_AT !== 'unknown' ? process.env.APP_BUILT_AT : null;
       return reply.header('cache-control', 'no-store').send({
         app: { version, commit, builtAt },
+        systemPackages: packageState(await createUpdateBridge(deps.env.UPDATE_BRIDGE_DIR).read('packages.env')),
         runtime: { node: process.version, platform: `${platform()} ${arch()}`, kernel: release(),
           uptimeSeconds: Math.round(process.uptime()), memoryMb: Math.round(process.memoryUsage().rss / 1048576) },
-        database: { version: databaseVersion, tls: !!sslCipher, cipher: sslCipher || null,
+        database: { version: databaseVersion, local: !!deps.env.DB_SOCKET_PATH, tls: !!sslCipher, cipher: sslCipher || null,
           schema: { applied: appliedSchema, expected: SCHEMA_FINGERPRINT, upToDate: appliedSchema === SCHEMA_FINGERPRINT },
           reencryptPending: reencryptOpen === true },
         installation: { installationId: deps.env.INSTALLATION_ID, environment: deps.env.NODE_ENV,

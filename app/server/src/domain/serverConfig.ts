@@ -12,7 +12,7 @@ Contributors: see CONTRIBUTORS.md and CHANGES.md.
 //
 // Bewusst nur das, was man in der Praxis braucht:
 //   Adresse      eigener Name (DNS) oder leer = IP-Adresse des Servers
-//   Zertifikat   selbst signiert | Let's Encrypt | eigenes Zertifikat
+//   Zertifikat   selbst signiert | Let's Encrypt (Pruefung ueber Port 443 oder per DNS) | eigenes Zertifikat
 //   Proxy        optional die Adresse eines vorgeschalteten Reverse Proxys oder Tunnels
 import { X509Certificate, createPrivateKey } from 'node:crypto';
 import { isIP } from 'node:net';
@@ -28,8 +28,13 @@ const EMAIL_RE = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,63}$/;
 export const isIpv4 = (value: string): boolean => IPV4_RE.test(value);
 export const isHostName = (value: string): boolean => value.length <= 253 && HOST_RE.test(value) && !/^[0-9.]+$/.test(value);
 
-export const CERTIFICATE_KINDS = ['internal', 'letsencrypt', 'custom'] as const;
+export const CERTIFICATE_KINDS = ['internal', 'letsencrypt', 'letsencrypt_dns', 'custom'] as const;
 export type CertificateKind = typeof CERTIFICATE_KINDS[number];
+// Zertifikate, die der eingebaute Webserver selbst holt und erneuert.
+export const isAcme = (kind: CertificateKind): boolean => kind === 'letsencrypt' || kind === 'letsencrypt_dns';
+// Oeffentliche Nameserver fuer die DNS-Bestaetigung: Das interne DNS kennt fuer die Adresse oft nur den
+// internen Eintrag und wuerde die Suche nach der oeffentlichen Zone in die Irre fuehren.
+export const DNS_RESOLVERS = ['1.1.1.1', '1.0.0.1'] as const;
 
 const emptyToUndefined = (value: unknown) => (typeof value === 'string' && value.trim() === '' ? undefined : value);
 
@@ -41,10 +46,12 @@ export const webConfigSchema = z.object({
   // Genau eine Adresse oder ein Netz von /16 bis /32: breitere Netze wuerden zu vielen Geraeten erlauben,
   // Client-Adressen vorzutaeuschen. 127.0.0.1 = Proxy auf demselben Server.
   proxy: z.preprocess(emptyToUndefined, z.string().trim().regex(PROXY_RE, 'invalid_proxy')
-    .refine(value => value === '127.0.0.1' || !/^(0|127|255)\./.test(value), 'invalid_proxy').optional())
+    .refine(value => value === '127.0.0.1' || !/^(0|127|255)\./.test(value), 'invalid_proxy').optional()),
+  // Nur Geraete mit quantensicherem Schluesselaustausch zulassen; ohne Angabe aus.
+  pqOnly: z.boolean().optional()
 }).strict().superRefine((value, ctx) => {
   const issue = (message: string, path: string) => ctx.addIssue({ code: 'custom', message, path: [path] });
-  if (value.certificate === 'letsencrypt') {
+  if (isAcme(value.certificate)) {
     if (!value.address || isIpv4(value.address)) issue('domain_required', 'address');
     else if (/\.(local|lan|home|internal|intranet|localdomain|test|invalid|example|localhost)$/.test(value.address)) issue('domain_not_public', 'address');
     if (!value.email) issue('email_required', 'email');
@@ -60,8 +67,14 @@ export interface WebServerPaths {
   adminListen: string;
   appUpstream: string;
   storage: string;
+  // Eigenes, hochgeladenes Zertifikat
   certFile: string;
   keyFile: string;
+  // Selbst signiertes Zertifikat der Installation (domain/localCertificates.ts)
+  localCertFile: string;
+  localKeyFile: string;
+  // Cloudflare-Token im fluechtigen Verzeichnis (domain/dnsToken.ts); in der Konfiguration steht nur der Pfad.
+  dnsTokenFile: string;
   port: number;
 }
 
@@ -78,6 +91,11 @@ export function publicUrl(config: WebConfig, facts: ServerFacts): string {
   const host = config.address ?? facts.addresses[0] ?? 'localhost';
   // Hinter einem Proxy sieht der Browser immer dessen Port 443.
   return `https://${host}${config.proxy || facts.httpsPort === 443 ? '' : `:${facts.httpsPort}`}`;
+}
+
+// Adressen, fuer die das selbst signierte Zertifikat gebraucht wird (localhost kommt immer dazu).
+export function localAddresses(config: WebConfig, facts: ServerFacts): string[] {
+  return [...new Set([...facts.addresses, ...(config.address && (config.certificate === 'internal' || isIpv4(config.address)) ? [config.address] : [])])];
 }
 
 // Erste Adresse eines IPv4-Netzes plus eins (Gateway des Docker-Netzes), z. B. 172.30.250.0/24 -> 172.30.250.1.
@@ -119,7 +137,8 @@ export function normalizeCustomCertificate(certificatePem: string, keyPem: strin
 // Konfiguration des eingebauten Webservers (Caddyfile). Alle eingesetzten Werte sind vorher streng
 // geprueft (nur Namen, IPv4-Adressen, Zahlen, E-Mail-Adresse) -- es gelangt kein freier Text hinein.
 //
-// Nur HTTPS: Port 80 wird nicht geoeffnet, Let's Encrypt prueft ueber Port 443 (TLS-ALPN-01).
+// Nur HTTPS: Port 80 wird nicht geoeffnet. Let's Encrypt prueft ueber Port 443 (TLS-ALPN-01) oder, ohne dass der
+// Server aus dem Internet erreichbar ist, ueber einen DNS-Eintrag (DNS-01).
 // Ueber die IP-Adresse des Servers bleibt die Oberflaeche immer erreichbar (selbst signiert) -- ein
 // Tippfehler bei Name, Zertifikat oder Proxy sperrt deshalb niemanden aus.
 export function buildCaddyfile(config: WebConfig, facts: ServerFacts, paths: WebServerPaths): string {
@@ -130,22 +149,31 @@ export function buildCaddyfile(config: WebConfig, facts: ServerFacts, paths: Web
   const ownSite = config.address !== undefined && (config.certificate === 'custom' || !isIpv4(config.address));
   const addresses = [...new Set([...facts.addresses, ...(config.address && isIpv4(config.address) ? [config.address] : []), '127.0.0.1', 'localhost'])]
     .filter(address => !ownSite || address !== config.address);
-  const acme = config.certificate === 'letsencrypt';
-  const tls = acme ? ['\ttls {', '\t\tissuer acme {', `\t\t\temail ${config.email}`, '\t\t\tdisable_http_challenge', '\t\t}', '\t}']
-    : [config.certificate === 'custom' ? `\ttls "${paths.certFile}" "${paths.keyFile}"` : '\ttls internal'];
+  const dns = config.certificate === 'letsencrypt_dns';
+  if (dns && !/^\/[^"`\\{}\r\n]+$/.test(paths.dnsTokenFile)) throw new Error('invalid_dns_token_file');
+  // Nur TLS 1.3: Den quantensicheren Schluesselaustausch (X25519MLKEM768, in Caddy voreingestellt und bevorzugt) gibt
+  // es nur dort. Aeltere Geraete ohne ihn bekommen X25519, aber nie TLS 1.2 oder aelter -- mit pqOnly gar keine Verbindung.
+  const limits = ['\t\tprotocols tls1.3', ...(config.pqOnly ? ['\t\tcurves x25519mlkem768'] : [])];
+  const files = (cert: string, key: string, rules = limits) => [`\ttls "${cert}" "${key}" {`, ...rules, '\t}'];
+  const local = files(paths.localCertFile, paths.localKeyFile);
+  const tls = isAcme(config.certificate) ? ['\ttls {', '\t\tissuer acme {', `\t\t\temail ${config.email}`, '\t\t\tdisable_http_challenge',
+      ...(dns ? ['\t\t\tdisable_tlsalpn_challenge', `\t\t\tdns cloudflare "{file.${paths.dnsTokenFile}}"`, `\t\t\tresolvers ${DNS_RESOLVERS.join(' ')}`] : []), '\t\t}', ...limits, '\t}']
+    : config.certificate === 'custom' ? files(paths.certFile, paths.keyFile) : local;
 
   const lines = [
     '{',
     `\tadmin ${paths.adminListen}`,
     '\tpersist_config off',
     `\tstorage file_system "${paths.storage}"`,
-    '\tskip_install_trust',
     `\thttps_port ${paths.port}`,
     '\tauto_https disable_redirects',
     // Aufruf ueber die IP-Adresse schickt keinen Servernamen mit.
     `\tdefault_sni ${addresses[0]}`,
     '\tservers {',
     '\t\tprotocols h1 h2',
+    // Langsame oder uebergrosse Anfragen belegen keine Verbindungen (Slowloris). Anhaenge duerfen laenger dauern,
+    // deshalb gilt die Frist nur fuer die Kopfzeilen und fuer ungenutzte Verbindungen.
+    '\t\tmax_header_size 32KB', '\t\ttimeouts {', '\t\t\tread_header 10s', '\t\t\tidle 2m', '\t\t}',
     // Nur dem eingetragenen Proxy wird die Client-Adresse geglaubt. "strict" liest die Kette von rechts:
     // eine vom Client selbst vorangestellte Adresse kann die echte nicht ueberdecken.
     ...(proxy ? [`\t\ttrusted_proxies static ${proxy}`, '\t\ttrusted_proxies_strict', '\t\tclient_ip_headers X-Forwarded-For'] : []),
@@ -178,11 +206,23 @@ export function buildCaddyfile(config: WebConfig, facts: ServerFacts, paths: Web
     '}',
     ''
   ];
+  // Reihenfolge wichtig: Caddy nummeriert Zertifikate in der Reihenfolge, in der sie hier stehen, und merkt sich
+  // die Nummer ueber ein Neuladen hinweg. Das selbst signierte steht in jeder Variante und deshalb immer zuerst.
+  // Sonst bekaeme ein neu hochgeladenes Zertifikat dessen bisherige Nummer, und fuer den eigenen Namen wuerde
+  // bis zum naechsten Neustart weiter das selbst signierte ausgeliefert.
+  // "localhost" bleibt auch bei pqOnly ohne diese Einschraenkung: Dort prueft der Installer mit dem curl des Servers, ob alles
+  // laeuft, und das kann den neuen Schluesselaustausch je nach Betriebssystem noch nicht. Aufrufe ueber eine IP-Adresse nennen
+  // keinen Namen und zaehlen deshalb zur ersten Adresse des Servers (default_sni oben).
+  const loopback = ['127.0.0.1', 'localhost'];
+  const remote = addresses.filter(address => !loopback.includes(address));
+  if (config.pqOnly) {
+    lines.push(`${loopback.join(', ')} {`, ...files(paths.localCertFile, paths.localKeyFile, ['\t\tprotocols tls1.3']), '\timport app', '}', '');
+    if (remote.length) lines.push(`${remote.join(', ')} {`, ...local, '\timport app', '}', '');
+  } else lines.push(`${addresses.join(', ')} {`, ...local, '\timport app', '}', '');
   if (ownSite) lines.push(`${config.address} {`, ...tls, '\timport app', '}', '');
-  lines.push(`${addresses.join(', ')} {`, '\ttls internal', '\timport app', '}', '');
   // Alles andere: der Server kennt diesen Namen nicht. Nur reine IP-Adressen (z. B. nach einem
   // Adresswechsel des Servers) kommen noch durch, fremde Namen nie (Schutz vor DNS-Rebinding).
-  lines.push(':' + paths.port + ' {', '\ttls internal', '\t@ip header_regexp Host ^[0-9.]+(:[0-9]+)?$', '\thandle @ip {', '\t\timport app', '\t}',
+  lines.push(':' + paths.port + ' {', ...local, '\t@ip header_regexp Host ^[0-9.]+(:[0-9]+)?$', '\thandle @ip {', '\t\timport app', '\t}',
     '\thandle {', '\t\trespond "Diese Adresse ist hier nicht eingerichtet." 421', '\t}', '}', '');
   return lines.join('\n');
 }

@@ -7,8 +7,8 @@ The Initial Developer of the Original Code is U:Bodigat. All portions of the cod
 Contributors: see CONTRIBUTORS.md and CHANGES.md.
 */
 // Office-Vorschau: wandelt genau eine hochgeladene Office-Datei in ein PDF um. Laeuft als eigener
-// Benutzer ohne Zugriff auf Schluessel, Datenbank und App; angesprochen nur ueber einen Unix-Socket,
-// den ausser diesem Dienst nur die App oeffnen darf.
+// Benutzer ohne Zugriff auf Schluessel, Datenbank und App, ohne Netzwerk und nur mit den noetigsten Dateien
+// (sandbox.ts); angesprochen nur ueber einen Unix-Socket, den ausser diesem Dienst nur die App oeffnen darf.
 //
 // Jede Umwandlung bekommt ein frisches, leeres Profil in einem eigenen Verzeichnis, das danach geloescht
 // wird. Makros, aktive Inhalte und Verweise auf andere Dateien oder Adressen sind abgeschaltet.
@@ -24,6 +24,8 @@ export const OFFICE_EXTENSIONS = ['docx', 'doc', 'odt', 'xlsx', 'xls', 'ods', 'p
 const MAX_INPUT_BYTES = 16 * 1024 * 1024;
 const MAX_OUTPUT_BYTES = 32 * 1024 * 1024;
 const TIMEOUT_MS = 40_000;
+// Grenzen je Umwandlung: 2 GB Adressraum, 60 s Rechenzeit, 128 MB je Datei, kein Speicherabbild.
+export const OFFICE_LIMITS = ['--as=2147483648', '--cpu=60', '--fsize=134217728', '--nofile=1024', '--core=0'] as const;
 
 const item = (path: string, name: string, value: string) =>
   `<item oor:path="${path}"><prop oor:name="${name}" oor:op="fuse"><value>${value}</value></prop></item>`;
@@ -35,6 +37,11 @@ ${item('/org.openoffice.Office.Common/Security/Scripting', 'MacroSecurityLevel',
 ${item('/org.openoffice.Office.Common/Security/Scripting', 'DisableActiveContent', 'true')}
 ${item('/org.openoffice.Office.Common/Security/Scripting', 'BlockUntrustedRefererLinks', 'true')}
 ${item('/org.openoffice.Office.Common/Misc', 'FirstRun', 'false')}
+${item('/org.openoffice.Inet/Settings', 'ooInetProxyType', '2')}
+${item('/org.openoffice.Inet/Settings', 'ooInetHTTPProxyName', '127.0.0.1')}
+${item('/org.openoffice.Inet/Settings', 'ooInetHTTPProxyPort', '9')}
+${item('/org.openoffice.Inet/Settings', 'ooInetHTTPSProxyName', '127.0.0.1')}
+${item('/org.openoffice.Inet/Settings', 'ooInetHTTPSProxyPort', '9')}
 ${item('/org.openoffice.Office.Writer/Content/Update', 'Link', '0')}
 ${item('/org.openoffice.Office.Calc/Content/Update', 'Link', '1')}
 </oor:items>
@@ -69,9 +76,9 @@ export async function convert(input: Buffer, extension: string, command = 'soffi
     await writeFile(join(profile, 'user', 'registrymodifications.xcu'), OFFICE_PROFILE);
     const file = join(work, `document.${extension}`);
     await writeFile(file, input, { mode: 0o600 });
-    const child = spawn(command, officeArguments(pathToFileURL(profile).href, work, file, extension), {
+    const child = spawn('prlimit', [...OFFICE_LIMITS, '--', command, ...officeArguments(pathToFileURL(profile).href, work, file, extension)], {
       cwd: work, detached: true, stdio: 'ignore',
-      // Ein nicht erreichbarer Proxy verhindert, dass ein Dokument Inhalte aus dem Netz nachlaedt.
+      // Das Netz sperrt der Kernel; der nicht erreichbare Proxy laesst Versuche sofort scheitern.
       env: { PATH: process.env.PATH, HOME: work, TMPDIR: work, LANG: 'C.UTF-8', SAL_USE_VCLPLUGIN: 'svp',
         http_proxy: 'http://127.0.0.1:9', https_proxy: 'http://127.0.0.1:9', no_proxy: '' }
     });

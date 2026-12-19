@@ -30,11 +30,11 @@ const snippet = (text, words) => {
     return `… ${excerpt(text.slice(start))}`;
 };
 const escapeRegExp = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-// Suchbegriffe hervorheben (Text wird vorher maskiert).
+// Suchbegriffe hervorheben: erst zerlegen, dann jeden Teil einzeln maskieren.
 const highlight = (text, words) => {
-    let html = Utils.esc(text);
-    for (const word of words) html = html.replace(new RegExp(escapeRegExp(Utils.esc(word)), 'gi'), match => `<mark>${match}</mark>`);
-    return html;
+    if (!words.length) return Utils.esc(text);
+    const pattern = new RegExp(`(${words.map(escapeRegExp).join('|')})`, 'gi');
+    return String(text).split(pattern).map((part, index) => index % 2 ? `<mark>${Utils.esc(part)}</mark>` : Utils.esc(part)).join('');
 };
 const readingMinutes = text => Math.max(1, Math.round(text.split(/\s+/).filter(Boolean).length / 200));
 const fileSize = bytes => !bytes ? '' : bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB`
@@ -194,7 +194,7 @@ export const KbSearch = {
                         <span title="${Utils.esc(Lang.t('kbCreatedBy'))}">${Icon('user-round', 13)}${Utils.esc(a.createdByName || '–')}</span>
                         <span title="${Utils.esc(Lang.format('kbUpdatedOn', { date: Utils.fmtDate(a.updatedAt || a.createdAt) }))}">${Icon('history', 13)}${Utils.esc(relative(time(a.updatedAt || a.createdAt)))}</span>
                         <span title="${Utils.esc(Lang.t('kbReadingTime'))}">${Icon('clock', 13)}${Utils.esc(Lang.format('kbMinutes', { count: readingMinutes(a.plain) }))}</span>
-                        ${a.linkedTicketCount ? `<span title="${Utils.esc(Lang.t('kbLinkedTickets'))}">${Icon('ticket', 13)}${a.linkedTicketCount}</span>` : ''}
+                        ${a.linkedTicketCount ? `<span title="${Utils.esc(Lang.t('kbLinkedTickets'))}">${Icon('ticket', 13)}${Utils.esc(a.linkedTicketCount)}</span>` : ''}
                     </span>
                 </button>`).join('') : `<div class="empty-state compact kb-empty">${Icon('search-x', 22)}<strong>${Utils.esc(Lang.t('noArticlesFound'))}</strong><span>${Utils.esc(Lang.t('kbNoResultsHint'))}</span></div>`;
             list.querySelectorAll('.kb-tile').forEach(tile => tile.onclick = () => {
@@ -261,7 +261,7 @@ export const KbSearch = {
                             <div><dt>${Icon('user-round', 13)}${Utils.esc(Lang.t('kbCreatedBy'))}</dt><dd>${Utils.esc(article.createdByName || '–')}</dd></div>
                             <div><dt>${Icon('calendar-plus', 13)}${Utils.esc(Lang.t('kbCreatedAt'))}</dt><dd>${Utils.esc(Utils.fmtDate(article.createdAt))}</dd></div>
                             <div><dt>${Icon('history', 13)}${Utils.esc(Lang.t('kbUpdatedAt'))}</dt><dd>${Utils.esc(Utils.fmtDate(article.updatedAt || article.createdAt))}</dd></div>
-                            <div><dt>${Icon('ticket', 13)}${Utils.esc(Lang.t('kbLinkedTickets'))}</dt><dd id="kba-ticket-count">${article.linkedTicketCount || 0}</dd></div>
+                            <div><dt>${Icon('ticket', 13)}${Utils.esc(Lang.t('kbLinkedTickets'))}</dt><dd id="kba-ticket-count">${Utils.esc(article.linkedTicketCount || 0)}</dd></div>
                             <div class="kb-info-category"><dt>${Icon('folder', 13)}${Utils.esc(Lang.t('kbCategories'))}</dt><dd>${canEdit ? '<div id="kba-category"></div>' : Utils.esc(article.categories.join(', ') || Lang.t('kbNoCategory'))}</dd></div>
                         </dl>
                     </section>
@@ -511,7 +511,7 @@ export const KbSearch = {
                         <label for="kbe-body">${Lang.t('content')}</label>
                         <div class="note-toolbar kb-editor-toolbar" role="toolbar" aria-label="${Utils.esc(Lang.t('formattingToggle'))}">
                             ${EDITOR_TOOLS.map(tool => tool === '|' ? '<span class="toolbar-sep" aria-hidden="true"></span>'
-                                : `<button type="button" class="btn-ghost btn-icon btn-sm" data-tool="${tool[0]}" title="${Utils.esc(Lang.t(tool[2]))}" aria-label="${Utils.esc(Lang.t(tool[2]))}">${Icon(tool[1], 15)}</button>`).join('')}
+                                : `<button type="button" class="btn-ghost btn-icon btn-sm" data-tool="${Utils.esc(tool[0])}" title="${Utils.esc(Lang.t(tool[2]))}" aria-label="${Utils.esc(Lang.t(tool[2]))}">${Icon(tool[1], 15)}</button>`).join('')}
                             <span class="toolbar-sep" aria-hidden="true"></span>
                         </div>
                         <div id="kbe-body" class="rich-editor kb-rich-editor" contenteditable="true" data-placeholder="${Lang.t('richEditorPlaceholder')}">${article ? Utils.sanitizeRichHtml(article.body) : draft ? Utils.sanitizeRichHtml(draft.body || '') : ''}</div>

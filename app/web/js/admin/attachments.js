@@ -196,14 +196,18 @@ Object.assign(AdminBoard, {
         body.replaceChildren();
         modal.classList.add('open');
         const savedId = attachment.attachmentId || attachment.id;
-        if (savedId && /\.(pdf|docx|doc|odt|xlsx|xls|ods|pptx|ppt|odp)$/.test(name)) {
-            const documentUrl = `/api/v2/attachments/${encodeURIComponent(savedId)}/preview`;
+        const unsavedType = savedId ? null : /\.(docx|xlsx|pptx|odt|ods|odp)$/.exec(name)?.[1];
+        if (unsavedType || (savedId && /\.(pdf|docx|doc|odt|xlsx|xls|ods|pptx|ppt|odp)$/.test(name))) {
+            const documentUrl = savedId ? `/api/v2/attachments/${encodeURIComponent(savedId)}/preview` : null;
             body.textContent = Lang.t('documentPreviewGenerating');
             try {
-                const response = await fetch(documentUrl, { credentials: 'same-origin' });
+                // Noch nicht gespeicherte Dateien wandelt der Server um, ohne sie zu behalten.
+                const response = documentUrl ? await fetch(documentUrl, { credentials: 'same-origin' })
+                    : await fetch(`/api/v2/previews/office?type=${unsavedType}`, { method: 'POST', credentials: 'same-origin',
+                        headers: { 'content-type': 'application/octet-stream' }, body: previewBlob });
                 if (!response.ok || !response.headers.get('content-type')?.includes('application/pdf')) throw new Error('preview_unavailable');
                 AdminBoard._pdfViewer = await renderPdfPreview(await response.arrayBuffer(), body);
-                topOpen.href = documentUrl;
+                if (documentUrl) topOpen.href = documentUrl; else topOpen.style.display = 'none';
                 if (window.lucide) lucide.createIcons();
                 return;
             } catch {

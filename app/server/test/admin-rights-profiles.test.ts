@@ -1,6 +1,7 @@
 /*
 The contents of this file are subject to the Common Public Attribution License Version 1.0 (the “License”); you may not use this file except in compliance with the License. You may obtain a copy of the License at https://opensource.org/license/CPAL-1.0.
 */
+import { readFileSync } from 'node:fs';
 import Fastify from 'fastify';
 import { describe, expect, it } from 'vitest';
 import { memoryDb } from './helpers/memoryDb.js';
@@ -79,6 +80,9 @@ describe('permission catalog', () => {
     expect(visibleContactFields(viewer('a1', [], { canManageUsers: true }), config).size).toBe(CONTACT_FIELDS.length);
     expect(visibleContactFields(viewer('a1', [], { role: 'superadmin' }), config).size).toBe(CONTACT_FIELDS.length);
     expect(visibleContactFields(viewer('a1', [], { role: 'user' }), config).size).toBe(0);
+    // Datenminimierung: ohne Auswahl nur das Noetige, in der Oberflaeche dieselbe Vorgabe.
+    expect(DEFAULT_CONTACT_FIELDS).toEqual(['email', 'phone', 'department']);
+    expect(readFileSync(new URL('../../web/js/admin/system-settings.js', import.meta.url), 'utf8')).toContain(`DEFAULT_CONTACT_FIELDS: ['${DEFAULT_CONTACT_FIELDS.join("', '")}']`);
     expect([...visibleContactFields(viewer('a1'), { contactVisibility: { defaults: ['notAField'] } })].sort()).toEqual([...DEFAULT_CONTACT_FIELDS].sort());
   });
   it('derives the priority from impact and urgency and validates FAQ entries', () => {
@@ -201,7 +205,8 @@ describe('contact details for admins', () => {
     const f = await prepared({});
     try {
       const card = (await f.app.inject(`/api/v2/users/${TARGET}/contact-card`)).json().user;
-      expect(card.fields).toMatchObject({ phone: '0123 45', department: 'IT', building: 'B1' });
+      expect(card.fields).toMatchObject({ phone: '0123 45', department: 'IT' });
+      expect(card.fields.building).toBeUndefined();
       expect(card.fields.employeeNumber).toBeUndefined();
       f.setConfig({ contactVisibility: { defaults: ['phone'], users: { [ADMIN]: ['department'] } } });
       expect((await f.app.inject(`/api/v2/users/${TARGET}/contact-card`)).json().user.fields).toEqual({ department: 'IT' });

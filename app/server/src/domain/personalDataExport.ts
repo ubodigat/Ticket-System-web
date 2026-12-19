@@ -22,9 +22,12 @@ interface Section {
   readonly owner: string;
   readonly columns: readonly string[];
   readonly orderBy?: string;
+  // Eindeutige Spalte innerhalb der Person (Standard: id)
+  readonly unique?: string;
 }
 
 export const EXPORT_ROW_LIMIT = 10_000;
+const PAGE_ROWS = 200;
 
 const SECTIONS: readonly Section[] = [
   { key: 'account', table: 'users', owner: 'id', columns: ['id', 'username', 'name_enc', 'email_enc', 'role', 'department', 'phone', 'mobile',
@@ -32,10 +35,10 @@ const SECTIONS: readonly Section[] = [
     'account_valid_until', 'account_archived', 'avatar_preset', 'avatar_mime',
     'avatar_updated_at', 'created_at', 'updated_at'] },
   { key: 'preferences', table: 'user_preferences', owner: 'user_id', columns: ['user_id', 'value_enc'] },
-  { key: 'groups', table: 'user_groups', owner: 'user_id', columns: ['group_id', 'created_at'] },
+  { key: 'groups', table: 'user_groups', owner: 'user_id', columns: ['group_id', 'created_at'], unique: 'group_id' },
   { key: 'absences', table: 'user_absences', owner: 'user_id', columns: ['id', 'active', 'from_at', 'until_at', 'substitute_user_id', 'visible', 'ended_at', 'created_at'], orderBy: 'created_at' },
   { key: 'sessions', table: 'sessions', owner: 'user_id', columns: ['user_agent', 'ip_address', 'created_at', 'expires_at', 'revoked_at', 'last_seen_at'], orderBy: 'created_at' },
-  { key: 'trustedDevices', table: 'mfa_devices', owner: 'user_id', columns: ['verified_at'], orderBy: 'verified_at' },
+  { key: 'trustedDevices', table: 'mfa_devices', owner: 'user_id', columns: ['verified_at'], unique: 'token_hash', orderBy: 'verified_at' },
   { key: 'notifications', table: 'notifications', owner: 'recipient_user_id', columns: ['id', 'type', 'ticket_number', 'message', 'is_read', 'created_at'], orderBy: 'created_at' },
   { key: 'tickets', table: 'tickets', owner: 'created_by_user_id', columns: ['id', 'ticket_number', 'title', 'description', 'status', 'priority', 'category',
     'type', 'custom_fields_json', 'approval_status', 'created_at', 'updated_at', 'closed_at', 'archived_at'], orderBy: 'created_at' },
@@ -53,7 +56,9 @@ export const exportSections = (): readonly Section[] => SECTIONS;
 
 export interface ExportDeps { db: Kysely<Database>; keyProvider: KeyProvider; installationId: string }
 
-export async function buildPersonalDataExport(deps: ExportDeps, uid: string) {
+// Liefert das JSON-Dokument stueckweise (Security-Audit I-2): auch bei zehntausenden Nachrichten entsteht es nie
+// als Ganzes im Arbeitsspeicher. truncated (Abschnitte ueber EXPORT_ROW_LIMIT) steht deshalb am Ende.
+export async function* personalDataExport(deps: ExportDeps, uid: string): AsyncGenerator<string> {
   const deks = new Map<string, ResolvedDek>();
   const dekFor = async (purpose: string) => {
     if (!deks.has(purpose)) deks.set(purpose, await ensureDek(deps.db, deps.keyProvider, purpose));
@@ -80,38 +85,63 @@ export async function buildPersonalDataExport(deps: ExportDeps, uid: string) {
     return value;
   }
 
-  const result: Record<string, unknown> = {};
+  const convert = async (section: { table: string; columns: readonly string[] }, row: Record<string, unknown>) => {
+    const entry: Record<string, unknown> = {};
+    for (const column of section.columns) entry[column.replace(/_enc$/, '')] = await plain(section.table, column, row);
+    return entry;
+  };
+  const json = (value: unknown) => JSON.stringify(value);
+
   const truncated: string[] = [];
   const ownTicketIds: string[] = [];
+  yield `{"format":"ticket-system-personal-data-1","exportedAt":${json(new Date().toISOString())},"subject":${json(uid)}`;
   for (const section of SECTIONS) {
-    let query = (deps.db as Kysely<any>).selectFrom(section.table).select([...section.columns]).where(section.owner, '=', uid);
-    if (section.orderBy) query = query.orderBy(section.orderBy, 'desc');
-    const rows = await query.limit(EXPORT_ROW_LIMIT + 1).execute() as Record<string, unknown>[];
-    if (rows.length > EXPORT_ROW_LIMIT) { truncated.push(section.key); rows.length = EXPORT_ROW_LIMIT; }
-    const out = [];
-    for (const row of rows) {
-      const entry: Record<string, unknown> = {};
-      for (const column of section.columns) entry[column.replace(/_enc$/, '')] = await plain(section.table, column, row);
-      out.push(entry);
+    const single = section.key === 'account' || section.key === 'preferences';
+    const page = (offset: number, limit: number) => {
+      let query = (deps.db as Kysely<any>).selectFrom(section.table).select([...section.columns]).where(section.owner, '=', uid);
+      if (section.orderBy) query = query.orderBy(section.orderBy, 'desc');
+      // Eindeutige Reihenfolge, sonst fehlen zwischen zwei Seiten Zeilen oder stehen doppelt da.
+      if (!single) query = query.orderBy(section.unique ?? 'id');
+      return query.limit(limit).offset(offset).execute() as Promise<Record<string, unknown>[]>;
+    };
+    yield `,${json(section.key)}:`;
+    if (single) {
+      const row = (await page(0, 1))[0];
+      yield row ? json(await convert(section, row)) : 'null';
+      continue;
     }
-    if (section.key === 'tickets') ownTicketIds.push(...rows.map(row => String(row.id)));
-    result[section.key] = section.key === 'account' || section.key === 'preferences' ? out[0] ?? null : out;
+    yield '[';
+    let count = 0;
+    for await (const row of paged(page)) {
+      if (count === EXPORT_ROW_LIMIT) { truncated.push(section.key); break; }
+      if (section.key === 'tickets') ownTicketIds.push(String(row.id));
+      yield `${count++ ? ',' : ''}\n${json(await convert(section, row))}`;
+    }
+    yield ']';
   }
 
   // Gespraech in den eigenen Tickets (auch Antworten des Supports, die die Person ohnehin sieht) --
   // keine internen Notizen.
-  const conversation = [];
-  for (let index = 0; index < ownTicketIds.length && conversation.length <= EXPORT_ROW_LIMIT; index += 500) {
-    const rows = await deps.db.selectFrom('ticket_messages').select(['id', 'ticket_id', 'sender_username', 'sender_role', 'content', 'created_at', 'edited_at'])
-      .where('ticket_id', 'in', ownTicketIds.slice(index, index + 500)).orderBy('created_at', 'asc').execute() as Record<string, unknown>[];
-    for (const row of rows) {
-      conversation.push({ id: row.id, ticket_id: row.ticket_id, sender_username: row.sender_username, sender_role: row.sender_role,
-        content: await plain('ticket_messages', 'content', row), created_at: await plain('ticket_messages', 'created_at', row),
-        edited_at: await plain('ticket_messages', 'edited_at', row) });
+  yield ',"ticketConversations":[';
+  const conversation = { table: 'ticket_messages', columns: ['id', 'ticket_id', 'sender_username', 'sender_role', 'content', 'created_at', 'edited_at'] } as const;
+  let count = 0;
+  conversations: for (let index = 0; index < ownTicketIds.length; index += 100) {
+    const ids = ownTicketIds.slice(index, index + 100);
+    const page = (offset: number, limit: number) => deps.db.selectFrom('ticket_messages').select([...conversation.columns]).where('ticket_id', 'in', ids)
+      .orderBy('ticket_id').orderBy('created_at').orderBy('id').limit(limit).offset(offset).execute() as Promise<Record<string, unknown>[]>;
+    for await (const row of paged(page)) {
+      if (count === EXPORT_ROW_LIMIT) { truncated.push('ticketConversations'); break conversations; }
+      yield `${count++ ? ',' : ''}\n${json(await convert(conversation, row))}`;
     }
   }
-  if (conversation.length > EXPORT_ROW_LIMIT) { truncated.push('ticketConversations'); conversation.length = EXPORT_ROW_LIMIT; }
-  result.ticketConversations = conversation;
+  yield `],"truncated":${json(truncated)}}\n`;
+}
 
-  return { format: 'ticket-system-personal-data-1', exportedAt: new Date().toISOString(), subject: uid, truncated, ...result };
+// Zeilen seitenweise holen: im Arbeitsspeicher liegt immer nur eine Seite.
+async function* paged(page: (offset: number, limit: number) => Promise<Record<string, unknown>[]>): AsyncGenerator<Record<string, unknown>> {
+  for (let offset = 0; ; offset += PAGE_ROWS) {
+    const rows = await page(offset, PAGE_ROWS);
+    yield* rows;
+    if (rows.length < PAGE_ROWS) return;
+  }
 }

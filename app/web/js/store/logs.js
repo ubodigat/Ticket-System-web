@@ -97,6 +97,8 @@ Object.assign(Store, {
         'category.created': ['Kategorie erstellt', 'Category created'],
         'category.updated': ['Kategorie bearbeitet', 'Category updated'],
         'settings.updated': ['Systemeinstellungen gespeichert', 'System settings saved'],
+        'setup.completed': ['Ersteinrichtung abgeschlossen', 'Initial setup completed'],
+        'security.mfa_weakened': ['Zwei-Faktor-Pflicht abgeschwächt', 'Two-factor requirement weakened'],
         'settings.smtp_updated': ['SMTP-Einstellungen gespeichert', 'SMTP settings saved'],
         'settings.ldap_updated': ['LDAP-Einstellungen gespeichert', 'LDAP settings saved'],
         'mail.queued': ['E-Mail versendet', 'Email sent'],
@@ -108,6 +110,11 @@ Object.assign(Store, {
         'update.policy_changed': ['Online-Updates ein- oder ausgeschaltet', 'Online updates switched on or off'],
         'update.run_rejected_commit_mismatch': ['Update abgelehnt: Zielversion stimmt nicht', 'Update rejected: target version mismatch'],
         'update.repair_triggered': ['Aktuellen Stand erneut ausgerollt', 'Current version redeployed'],
+        'audit.forward_changed': ['Protokollübertragung (SIEM) geändert', 'Log forwarding (SIEM) changed'],
+        'audit.forward_failed': ['Protokollübertragung (SIEM) unterbrochen', 'Log forwarding (SIEM) interrupted'],
+        'audit.forward_restored': ['Protokollübertragung (SIEM) läuft wieder', 'Log forwarding (SIEM) restored'],
+        'backup.target_changed': ['Externe Sicherungskopie geändert', 'Offsite backup copy changed'],
+        'backup.copy_triggered': ['Sicherung erneut extern kopiert', 'Backup copied offsite again'],
         'update.rollback_triggered': ['Rollback gestartet', 'Rollback started'],
         'POST /api/v1/auth/logout': ['Abgemeldet', 'Signed out'],
         'POST /api/v1/setup/complete': ['Ersteinrichtung abgeschlossen', 'Initial setup completed'],
@@ -122,6 +129,7 @@ Object.assign(Store, {
         'GET /api/v2/attachments/:id': ['Anhang abgerufen', 'Attachment downloaded'],
         'DELETE /api/v2/attachments/:id': ['Anhang gelöscht', 'Attachment deleted'],
         'GET /api/v2/attachments/:id/preview': ['Anhangvorschau geöffnet', 'Attachment preview opened'],
+        'POST /api/v2/previews/office': ['Vorschau einer Datei vor dem Speichern', 'Preview of a file before saving'],
         'POST /api/v2/attachments': ['Anhang hochgeladen', 'Attachment uploaded'],
         'GET /api/v2/audit-log': ['Systemprotokoll eingesehen', 'System log viewed'],
         'POST /api/v2/list-views': ['Listenansicht gespeichert', 'List view saved'],
@@ -187,6 +195,9 @@ Object.assign(Store, {
         'DELETE /api/v2/todos/:id': ['Aufgabe gelöscht', 'Task deleted'],
         'POST /api/v2/update/run': ['Update starten', 'Start update'],
         'POST /api/v2/update/repair': ['Stand erneut ausrollen', 'Redeploy current version'],
+        'PUT /api/v2/system/audit-forward': ['Protokollübertragung (SIEM) ändern', 'Change log forwarding (SIEM)'],
+        'PUT /api/v2/system/backup-target': ['Externe Sicherungskopie ändern', 'Change offsite backup copy'],
+        'POST /api/v2/system/backup-target/copy': ['Sicherung extern kopieren', 'Copy backup offsite'],
         'POST /api/v2/update/rollback': ['Rollback starten', 'Start rollback'],
         'POST /api/v2/uploads': ['Datei-Upload begonnen', 'File upload started'],
         'PUT /api/v2/retention': ['Aufbewahrungsregeln ändern', 'Change retention rules'],
@@ -251,7 +262,7 @@ Object.assign(Store, {
             : /^(ticket|attachment|approval)/.test(key) || /\/(tickets|attachments|uploads|incidents|approvals|work-timers)/.test(path) ? 'tickets'
             : /^(user|group|account)/.test(key) || /\/(users|groups|account-requests|absences)/.test(path) ? 'users'
             : key.startsWith('kb.') || /\/(kb|text-blocks)/.test(path) ? 'kb'
-            : /^(update|settings|backup|system)/.test(key) || /\/(settings|system|update|backup)/.test(path) ? 'system'
+            : /^(update|settings|setup|security|backup|system)/.test(key) || /\/(settings|system|update|backup)/.test(path) ? 'system'
             : 'other';
         const kind = key.startsWith('login.') || key.startsWith('mfa.') || /\/(auth|mfa|passkeys)/.test(path) ? 'auth'
             : method === 'GET' ? 'read'

@@ -36,12 +36,12 @@ function buildDb() {
 
 // Simuliert den Host-Dienst (app/scripts/updater): beantwortet Anfragen aus requests/ in state/.
 // armed: auf dem Server freigegebener Commit (Standard: der neue Stand), null = keine Freigabe.
-async function fakeHost(options: { remote?: string; accept?: string; silent?: boolean; signingKeys?: 0 | 1; extra?: string; armed?: string | null; policy?: string } = {}) {
+async function fakeHost(options: { remote?: string; accept?: string; silent?: boolean; extra?: string; armed?: string | null; policy?: string } = {}) {
   const dir = await mkdtemp(join(tmpdir(), 'update-bridge-'));
   await mkdir(join(dir, 'requests')); await mkdir(join(dir, 'state'));
   await writeFile(join(dir, 'state', 'agent.env'), 'enabled=1\n');
   const handled: string[] = [];
-  const timer = setInterval(async () => {
+  const answer = async () => {
     if (options.silent) return;
     for (const name of (await readdir(join(dir, 'requests'))).filter(file => file.endsWith('.req'))) {
       const line = (await readFile(join(dir, 'requests', name), 'utf8')).trim();
@@ -49,14 +49,17 @@ async function fakeHost(options: { remote?: string; accept?: string; silent?: bo
       handled.push(line);
       const [action, nonce] = line.split(' ');
       if (action === 'status') {
-        await writeFile(join(dir, 'state', 'status.env'), `nonce=${nonce}\npolicy=${options.policy ?? 'approve'}\n${armedLines(options.armed === undefined ? (options.remote ?? commit) : options.armed)}signingKeys=${options.signingKeys ?? 0}\nbranch=main\nlocalCommit=${other}\nremoteCommit=${options.remote ?? commit}\ncommitsBehind=1\n${options.extra ?? ''}`);
+        await writeFile(join(dir, 'state', 'status.env'), `nonce=${nonce}\npolicy=${options.policy ?? 'approve'}\n${armedLines(options.armed === undefined ? (options.remote ?? commit) : options.armed)}branch=main\nlocalCommit=${other}\nremoteCommit=${options.remote ?? commit}\ncommitsBehind=1\n${options.extra ?? ''}`);
       } else {
         await writeFile(join(dir, 'state', 'accepted.env'), `nonce=${nonce}\nresult=${options.accept ?? 'started'}\n`);
         await writeFile(join(dir, 'state', 'job.env'), `nonce=${nonce}\naction=${action}\nrunning=0\nok=1\nfailed=0\nstep=done\n`);
       }
     }
-  }, 20);
-  cleanups.push(async () => { clearInterval(timer); await rm(dir, { recursive: true, force: true }); });
+  };
+  // Durchlaeufe nacheinander: ueberlappende wuerden dieselbe Anfrage zweimal loeschen.
+  let stopped = false;
+  const loop = (async () => { while (!stopped) { await answer(); await new Promise(resolve => setTimeout(resolve, 20)); } })();
+  cleanups.push(async () => { stopped = true; await loop; await rm(dir, { recursive: true, force: true }); });
   return { dir, handled };
 }
 
@@ -114,8 +117,8 @@ describe('update routes (host updater bridge, Security-Audit N-3)', () => {
   it('warns while a recovery kit is still on the server, also before updates are unlocked', async () => {
     const withKit = await fakeHost({ extra: 'recoveryKits=2\n' });
     expect((await request(withKit.dir, 'superadmin', 'GET', 'status')).response.json()).toMatchObject({ enabled: true, recoveryKits: 2 });
-    const unsigned = await fakeHost({ signingKeys: 0, extra: 'recoveryKits=1\n' });
-    expect((await request(unsigned.dir, 'superadmin', 'GET', 'status')).response.json()).toMatchObject({ signatureRequired: false, recoveryKits: 1 });
+    const locked = await fakeHost({ armed: null, extra: 'recoveryKits=1\n' });
+    expect((await request(locked.dir, 'superadmin', 'GET', 'status')).response.json()).toMatchObject({ armed: false, recoveryKits: 1 });
     const clean = await fakeHost({ extra: 'recoveryKits=garbage\n' });
     expect((await request(clean.dir, 'superadmin', 'GET', 'status')).response.json()).toMatchObject({ recoveryKits: 0 });
   });
@@ -129,9 +132,9 @@ describe('update routes (host updater bridge, Security-Audit N-3)', () => {
   });
 
   it('reports the approval given on the server and refuses to update without it', async () => {
-    const approved = await fakeHost({ signingKeys: 1 });
+    const approved = await fakeHost();
     expect((await request(approved.dir, 'superadmin', 'GET', 'status')).response.json())
-      .toMatchObject({ armed: true, armedCommit: commit, armedUntil: '2026-12-01T10:00:00Z', signatureRequired: true, updateAvailable: true });
+      .toMatchObject({ armed: true, armedCommit: commit, armedUntil: '2026-12-01T10:00:00Z', updateAvailable: true });
     const locked = await fakeHost({ armed: null });
     expect((await request(locked.dir, 'superadmin', 'GET', 'status')).response.json()).toMatchObject({ armed: false, armedCommit: null, updateAvailable: true });
     const run = await request(locked.dir, 'superadmin', 'POST', 'run', { ...stepUp, expected_commit: commit });
