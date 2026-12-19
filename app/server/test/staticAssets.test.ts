@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync,
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { SETUP_CSS } from '../src/http/assets/setupPage.js';
 import { loadWebAssets, registerStaticAssetRoutes } from '../src/http/routes/staticAssets.js';
 
 const root = new URL('../../web/', import.meta.url);
@@ -30,6 +31,13 @@ describe('public frontend module delivery', () => {
       expect((await app.inject({ method: 'GET', url: path })).statusCode).toBe(404);
     }
   );
+
+  it('serves the setup background as an image the setup page refers to', async () => {
+    const path = /url\('(\/picture\/[^']+)'\)/.exec(SETUP_CSS)![1]!;
+    const response = await app.inject({ method: 'GET', url: path });
+    expect(response.statusCode).toBe(200);
+    expect(response.headers['content-type']).toBe('image/webp');
+  });
 
   it('joins the style parts in name order into one stylesheet', async () => {
     const parts = readdirSync(new URL('css/', root)).sort();

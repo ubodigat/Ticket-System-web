@@ -46,8 +46,9 @@ export const retentionConfigSchema = z.object({
   accountsDays: days(30).nullable(),
   accountRequestsDays: days(1).nullable(),
   notificationsDays: days(1).nullable(),
-  // Untergrenze beim Protokoll: Spuren sollen sich nicht sofort verwischen lassen.
-  logs: z.object({ requests: days(7, 3650), audit: days(30, 3650), ticketActivity: days(30, 3650), ipAddresses: days(1, 365), sessions: days(1, 365) }).strict()
+  // Untergrenzen beim Protokoll: Spuren sollen sich nicht sofort verwischen lassen. Sicherheitsereignisse
+  // bleiben mindestens ein Jahr, weil Vorfaelle oft erst nach Monaten auffallen (Security-Audit I-6).
+  logs: z.object({ requests: days(7, 3650), audit: days(RETENTION_DAYS.audit, 3650), ticketActivity: days(30, 3650), ipAddresses: days(1, 365), sessions: days(1, 365) }).strict()
 }).strict();
 export type RetentionConfig = z.infer<typeof retentionConfigSchema>;
 export type StoredRetentionConfig = RetentionConfig & { notBefore?: string };
@@ -60,7 +61,9 @@ export const DEFAULT_RETENTION: RetentionConfig = {
 export function retentionFromConfig(config: Record<string, unknown> | null | undefined): StoredRetentionConfig {
   const stored = (config?.retentionConfig ?? null) as Record<string, unknown> | null;
   if (!stored) return DEFAULT_RETENTION;
-  const { notBefore, ...rest } = stored;
+  const { notBefore, ...rest } = stored as Record<string, any>;
+  // Frueher gespeicherte kuerzere Fristen anheben, statt deshalb alle Regeln zu verwerfen.
+  if (Number.isInteger(rest.logs?.audit)) rest.logs = { ...rest.logs, audit: Math.max(rest.logs.audit, RETENTION_DAYS.audit) };
   const parsed = retentionConfigSchema.safeParse(rest);
   // Unlesbare Regeln: lieber nichts loeschen als das Falsche.
   if (!parsed.success) return DEFAULT_RETENTION;

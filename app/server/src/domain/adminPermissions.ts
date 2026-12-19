@@ -26,7 +26,7 @@ export const userPermissionsSchema = z.object({
 // nicht steht (Sicherheit, E-Mail, LDAP, Module, Selbstverwaltung, Sichtbarkeit von
 // Kontaktdaten), bleibt Superadmins vorbehalten.
 export const SETTINGS_SECTION_KEYS: Readonly<Record<string, readonly string[]>> = {
-  settingsGeneral: ['portalName', 'autoArchiveClosedAfterDays', 'uploadConfig', 'avatarConfig', 'timeTrackingConfig', 'defaultPrio',
+  settingsGeneral: ['portalName', 'autoArchiveClosedAfterDays', 'uploadConfig', 'avatarConfig', 'appearanceConfig', 'timeTrackingConfig', 'defaultPrio',
     'waitingReminderDays', 'waitingAutoCloseDays', 'waitingAfterAction', 'waitingReminderEnabled'],
   settingsTicketForm: ['ticketFormConfig'],
   settingsSla: ['slaHoursByPriority', 'showSlaToUsers', 'businessHours', 'slaCalendars'],
@@ -73,8 +73,8 @@ export function hasAnySettingsPermission(permissions: Record<string, unknown>): 
 export const CONTACT_FIELDS = ['email', 'phone', 'mobile', 'department', 'jobTitle', 'officeLocation', 'building', 'room',
   'supervisor', 'groups', 'workTimes', 'availability', 'employeeNumber', 'costCenter', 'entryDate'] as const;
 export type ContactField = typeof CONTACT_FIELDS[number];
-export const DEFAULT_CONTACT_FIELDS: readonly ContactField[] = ['email', 'phone', 'mobile', 'department', 'jobTitle', 'officeLocation',
-  'building', 'room', 'supervisor', 'groups', 'workTimes', 'availability'];
+// Ohne eigene Auswahl nur, was fuer Rueckfragen noetig ist (Datenminimierung, Security-Audit I-3).
+export const DEFAULT_CONTACT_FIELDS: readonly ContactField[] = ['email', 'phone', 'department'];
 
 const contactFieldList = z.array(z.enum(CONTACT_FIELDS)).max(CONTACT_FIELDS.length);
 export const contactVisibilitySchema = z.object({

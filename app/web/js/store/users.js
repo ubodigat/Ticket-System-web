@@ -38,7 +38,11 @@ Object.assign(Store, {
                 }
             }
             const res = await fetch('/api/v2/users/me', { credentials: 'same-origin' });
-            if (!res.ok) { Store._meCache = null; return null; }
+            // Nur 401/403 heisst "nicht angemeldet". Startet der Server gerade neu (5xx), bleibt der letzte Stand.
+            if (!res.ok) {
+                if (res.status === 401 || res.status === 403) Store._meCache = null;
+                return Store._meCache;
+            }
             const payload = await res.json();
             const user = payload.user ? Store.mapApiUserToLegacy(payload.user) : null;
             if (user) Utils.setAvatar(user, user.avatar);

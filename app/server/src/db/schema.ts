@@ -125,7 +125,9 @@ export const TABLES: readonly TableDefinition[] = [
       ['ldap_bind_password_enc', 'varbinary(1024) DEFAULT NULL'],
       ['ldap_base_dn', 'varchar(255) DEFAULT NULL'],
       ['ldap_user_filter', 'varchar(255) DEFAULT NULL'],
-      ['mail_secrets_enc', 'mediumblob DEFAULT NULL']
+      ['mail_secrets_enc', 'mediumblob DEFAULT NULL'],
+      ['audit_forward_json', 'text DEFAULT NULL'],
+      ['audit_forward_cursor', 'varchar(64) DEFAULT NULL']
     ],
     primaryKey: ['id']
   },

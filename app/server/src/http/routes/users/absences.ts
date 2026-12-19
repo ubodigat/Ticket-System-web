@@ -9,6 +9,7 @@ Contributors: see CONTRIBUTORS.md and CHANGES.md.
 // Abwesenheit und Vertretung
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
+import { optionalIdField } from '../../../domain/inputFields.js';
 import { randomUUID } from 'node:crypto';
 import { requireSession, requireAdmin } from '../session.js';
 import { loadTicketScope, scopeAllowsTicket } from '../../../domain/ticketAccess.js';
@@ -21,7 +22,7 @@ const setAbsenceSchema = z.object({
   append: z.boolean().default(false),
   from_at: z.string().datetime().nullable().optional(),
   until_at: z.string().datetime().nullable().optional(),
-  substitute_user_id: z.string().nullable().optional(),
+  substitute_user_id: optionalIdField.nullable().optional(),
   visible: z.boolean().default(false)
 });
 

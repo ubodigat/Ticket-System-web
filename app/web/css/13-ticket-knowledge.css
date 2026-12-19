@@ -132,6 +132,7 @@
 .cpal-origin:hover, .cpal-origin:focus-within { opacity: 1; }
 .cpal-origin strong { color: var(--text); font-weight: 600; }
 .cpal-origin__meta { font-size: 10.5px; }
+.legal-links { display: flex; flex-wrap: wrap; justify-content: inherit; gap: 2px 12px; font-size: 12px; }
 .cpal-origin a { color: inherit; text-decoration: underline; text-underline-offset: 2px; overflow-wrap: anywhere; }
 .cpal-origin a:hover, .cpal-origin a:focus-visible { color: var(--primary); }
 .confirm-detail { margin-top: 12px; padding: 12px; background: var(--input-bg); border: 1px solid var(--border); border-radius: 6px; overflow-wrap: anywhere; font-weight: 600; }
@@ -159,6 +160,9 @@
 .work-timer-dialog .modal-footer { margin-top: 18px; }
 .work-timer-dialog [role="alert"] { color: var(--danger, #ef4444); }
 .mfa-methods { display: flex; flex-wrap: wrap; gap: 12px; margin: 16px 0; }
+.mfa-address-hint { flex-basis: 100%; padding: 12px 14px; border: 1px solid var(--border); border-radius: 10px; }
+.mfa-address-hint p { margin: 0; overflow-wrap: anywhere; }
+.mfa-address-hint a { display: inline-flex; max-width: 100%; margin-top: 12px; text-decoration: none; overflow-wrap: anywhere; }
 .mfa-recovery-codes { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; }
 .managed-list, #tb-search, #rec-search { margin-top: 20px; }
 #tb-search, #rec-search, #s-absence-search { margin-bottom: 14px; }
@@ -485,6 +489,8 @@ input.is-invalid { border-color: var(--danger) !important; }
 .backup-card > button { margin-top: auto; }
 .backup-card.is-danger .module-icon { background: rgba(var(--danger-rgb), .12); color: var(--danger); }
 .backup-card .hint { margin: 2px 0 0; }
+.upd-backup button { margin-top: 10px; }
+.bt-form .srv-guides { margin-bottom: 18px; }
 .backup-actions { justify-content: flex-end; margin-top: 8px; }
 .backup-hash-label { display: block; margin: 12px 0 6px; font-weight: 600; font-size: var(--fs-sm); }
 .backup-hash code { word-break: break-all; white-space: pre-wrap; font-size: var(--fs-sm); }

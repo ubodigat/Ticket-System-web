@@ -4,6 +4,7 @@ import type { Database } from '../../db/types.js';
 import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { isIP } from 'node:net';
 import { z } from 'zod';
+import { passwordField, singleLine } from '../../domain/inputFields.js';
 import { Secret, TOTP } from 'otpauth';
 import QRCode from 'qrcode';
 import { generateRegistrationOptions, verifyRegistrationResponse, generateAuthenticationOptions, verifyAuthenticationResponse,
@@ -16,7 +17,7 @@ import { fieldCipher } from '../../crypto/fieldCrypto.js';
 import { queueUserMail } from '../../mail/queue.js';
 import { verifyAndConsumeTotp } from '../../domain/totp.js';
 import { loadSecurityPolicy, force2faAppliesToRole } from '../../domain/securityPolicy.js';
-import { isSourceLocked, recordSourceFailure, clearSourceFailures } from '../../domain/loginThrottle.js';
+import { isSourceLocked, clearSourceFailures } from '../../domain/loginThrottle.js';
 import { isAccountExpired } from '../../domain/accountValidity.js';
 import { mfaSatisfied, type MfaMode } from '../../domain/mfaPolicy.js';
 import { secondFactorWait, noteSecondFactorFailure, clearSecondFactorFailures } from '../../domain/secondFactorThrottle.js';
@@ -30,7 +31,17 @@ const deviceCookie = '__Host-ticket_mfa_device';
 type Proof = { totp: boolean; passkey: boolean; passwordVersion?: string; recovering?: boolean; challenge?: string; operation?: 'register' | 'authenticate'; pendingSecret?: string;
   // Security-Audit R-25: Nachweis vor der Ersteinrichtung (Mail- oder Admin-Code).
   enrollVerified?: boolean; enrollCodeHash?: string; enrollCodeExpires?: number; enrollAttempts?: number; enrollSends?: number; enrollSentAt?: number };
-const tokenSchema = z.object({ token: z.string().regex(/^[A-Za-z0-9_-]{43}$/) }).passthrough();
+const tokenSchema = z.object({ token: z.string().regex(/^[A-Za-z0-9_-]{43}$/) });
+const sixDigits = tokenSchema.extend({ code: z.string().regex(/^\d{6}$/) });
+const enrollCodeBody = tokenSchema.extend({ code: z.string().trim().min(6).max(32) });
+const recoveryBody = tokenSchema.extend({ code: z.string().min(32).max(64) });
+const passkeyOptionsBody = tokenSchema.extend({ register: z.boolean().default(false) });
+// Nur die aeussere Form -- Inhalt und Signatur prueft @simplewebauthn/server.
+const passkeyVerifyBody = tokenSchema.extend({
+  credential: z.looseObject({ id: z.string().min(1).max(1400) }),
+  label: singleLine(100).optional()
+});
+const passkeyRemoveBody = tokenSchema.extend({ id: z.string().min(1).max(700) });
 const limits = { config: { rateLimit: { max: 15, timeWindow: '5 minutes' } } };
 
 async function policyFor(app: FastifyInstance, user: { role: string; totp_enabled: boolean }, count: number) {
@@ -72,6 +83,11 @@ export function registerPasskeyRoutes(app: FastifyInstance, deps: MfaRouteDeps,
     const url = new URL(deps.env.WEBAUTHN_ORIGIN);
     if (isIP(url.hostname) || (url.protocol !== 'https:' && url.hostname !== 'localhost')) throw { statusCode: 409, message: 'Passkeys benötigen einen HTTPS-Domainnamen statt einer IP-Adresse.' };
     return { origin: url.origin, rpID: url.hostname };
+  }
+  // Adresse, unter der Passkeys funktionieren. Die Oberflaeche ist zusaetzlich ueber die IP-Adresse des
+  // Servers erreichbar; dort lehnt jeder Browser Passkeys ab, deshalb weist sie auf diese Adresse hin.
+  function passkeyOrigin(): string | null {
+    try { return relyingParty().origin; } catch { return null; }
   }
   async function flowFor(body: unknown) {
     const { token } = tokenSchema.parse(body);
@@ -136,7 +152,7 @@ export function registerPasskeyRoutes(app: FastifyInstance, deps: MfaRouteDeps,
         satisfied: mfaSatisfied(policy.mode, state, freshDevice) && (!policy.forceTotp || state.totp) && (!state.recovering || state.totp),
         enrollmentRequired: !user.totp_enabled && !credentials.length && !state.recovering && !state.enrollVerified,
         enrollMailAvailable: await isSmtpConfigured(mailDeps()),
-        passkeysAvailable: !!deps.env.WEBAUTHN_ORIGIN && !isIP(new URL(deps.env.WEBAUTHN_ORIGIN).hostname) };
+        passkeyOrigin: passkeyOrigin() };
     } catch (error) { return fail(reply, error); }
   });
   app.post('/api/v2/mfa/login/totp-setup', limits, async (req, reply) => {
@@ -178,7 +194,7 @@ export function registerPasskeyRoutes(app: FastifyInstance, deps: MfaRouteDeps,
     try {
       const { user, state, flow } = await flowFor(req.body);
       if (flow.purpose !== 'login' || user.totp_enabled) return reply.code(409).send({ error: 'totp_already_enabled' });
-      const code = z.string().trim().min(6).max(32).parse((req.body as any).code);
+      const { code } = enrollCodeBody.parse(req.body);
       if (await isSourceLocked(app.db, user.id, req.ip)) return reply.code(429).send({ error: 'too_many_attempts' });
       if (await secondFactorBlocked(reply, user.id)) return reply;
       const mailCodeUsable = !!state.enrollCodeHash && (state.enrollCodeExpires ?? 0) > Date.now() && (state.enrollAttempts ?? 0) < MAIL_CODE_MAX_ATTEMPTS;
@@ -204,7 +220,7 @@ export function registerPasskeyRoutes(app: FastifyInstance, deps: MfaRouteDeps,
   });
   app.post('/api/v2/mfa/login/totp', limits, async (req, reply) => {
     try {
-      const { user, state, flow } = await flowFor(req.body); const code = z.string().regex(/^\d{6}$/).parse((req.body as any).code);
+      const { user, state, flow } = await flowFor(req.body); const { code } = sixDigits.parse(req.body);
       if (await isSourceLocked(app.db, user.id, req.ip)) return reply.code(429).send({ error: 'too_many_attempts' });
       if (await secondFactorBlocked(reply, user.id)) return reply;
       let enrolledNow = false;
@@ -236,7 +252,7 @@ export function registerPasskeyRoutes(app: FastifyInstance, deps: MfaRouteDeps,
     try {
       const { user, state, flow } = await flowFor(req.body); const { rpID } = relyingParty();
       const keys = await app.db.selectFrom('user_passkeys').selectAll().where('user_id', '=', user.id).execute();
-      const operation = (req.body as any).register ? 'register' : 'authenticate';
+      const operation = passkeyOptionsBody.parse(req.body).register ? 'register' : 'authenticate';
       if (operation === 'register' && keys.length >= 20) return reply.code(409).send({ error: 'passkey_limit_reached' });
       if (operation === 'register' && !user.totp_enabled) return reply.code(409).send({ error: 'enable_totp_first' });
       if (operation === 'register' && (keys.length > 0 || user.totp_enabled) && !state.totp && !state.passkey) return reply.code(403).send({ error: 'existing_factor_required' });
@@ -253,22 +269,22 @@ export function registerPasskeyRoutes(app: FastifyInstance, deps: MfaRouteDeps,
   app.post('/api/v2/mfa/passkeys/verify', limits, async (req, reply) => {
     try {
       const { user, state, flow } = await flowFor(req.body); const { rpID, origin } = relyingParty();
+      const { credential: response, label } = passkeyVerifyBody.parse(req.body);
       if (!state.challenge || !state.operation) return reply.code(409).send({ error: 'challenge_required' });
       if (await isSourceLocked(app.db, user.id, req.ip)) return reply.code(429).send({ error: 'too_many_attempts' });
       if (await secondFactorBlocked(reply, user.id)) return reply;
       const expectedChallenge = state.challenge; const operation = state.operation;
       delete state.challenge; delete state.operation; await save(flow, state); // Consume before verification; failed assertions need a new challenge.
       try {
-        const response = (req.body as any).credential;
         if (operation === 'register') {
-          const result = await verifyRegistrationResponse({ response: response as RegistrationResponseJSON, expectedChallenge,
+          const result = await verifyRegistrationResponse({ response: response as unknown as RegistrationResponseJSON, expectedChallenge,
             expectedOrigin: origin, expectedRPID: rpID, requireUserVerification: true });
           if (!result.verified || !result.registrationInfo) throw new Error('invalid_registration');
           const credential = result.registrationInfo.credential;
           if (credential.id.length > 700) throw new Error('credential_id_too_long');
           await withLiveFlow(flow, state, async trx => {
             await trx.insertInto('user_passkeys').values({ id: credential.id, user_id: user.id, public_key: Buffer.from(credential.publicKey),
-              counter: credential.counter, transports_json: JSON.stringify(credential.transports || []), label: z.string().trim().min(1).max(100).parse((req.body as any).label || 'Passkey') }).execute();
+              counter: credential.counter, transports_json: JSON.stringify(credential.transports || []), label: label || 'Passkey' }).execute();
             state.passkey = true;
             await trx.updateTable('mfa_flows').set({ state_json: JSON.stringify(state) }).where('token_hash', '=', flow.token_hash).execute();
             await trx.insertInto('global_audit_log').values({ id: randomUUID(), actor_user_id: user.id, actor_username: user.username,
@@ -277,8 +293,8 @@ export function registerPasskeyRoutes(app: FastifyInstance, deps: MfaRouteDeps,
           await securityMail(user.id, 'Passkey hinzugefuegt',
             'Fuer dein Konto wurde ein neuer Passkey registriert. Warst du das nicht, melde dich sofort beim Support.');
         } else {
-          const credential = await app.db.selectFrom('user_passkeys').selectAll().where('user_id', '=', user.id).where('id', '=', String(response?.id)).executeTakeFirstOrThrow();
-          const result = await verifyAuthenticationResponse({ response: response as AuthenticationResponseJSON, expectedChallenge,
+          const credential = await app.db.selectFrom('user_passkeys').selectAll().where('user_id', '=', user.id).where('id', '=', response.id).executeTakeFirstOrThrow();
+          const result = await verifyAuthenticationResponse({ response: response as unknown as AuthenticationResponseJSON, expectedChallenge,
             expectedOrigin: origin, expectedRPID: rpID, requireUserVerification: true,
             credential: { id: credential.id, publicKey: new Uint8Array(credential.public_key), counter: Number(credential.counter), transports: JSON.parse(credential.transports_json) } });
           if (!result.verified) throw new Error('invalid_assertion');
@@ -326,7 +342,7 @@ export function registerPasskeyRoutes(app: FastifyInstance, deps: MfaRouteDeps,
   // Adding/removing methods always requires a fresh password AND an existing TOTP proof.
   app.post('/api/v2/mfa/manage', limits, async (req, reply) => {
     try {
-      const session = requireSession(req); const body = z.object({ password: z.string().min(1), code: z.string().regex(/^\d{6}$/) }).parse(req.body);
+      const session = requireSession(req); const body = z.object({ password: passwordField, code: z.string().regex(/^\d{6}$/) }).parse(req.body);
       const user = await app.db.selectFrom('users').selectAll().where('id', '=', session.uid).executeTakeFirstOrThrow();
       if (await verifyStepUpPassword(app, user.id, req.ip, user.password_hash, body.password) !== 'ok') return reply.code(401).send({ error: 'invalid_password' });
       if (!user.totp_enabled || !user.totp_secret_enc) return reply.code(409).send({ error: 'enable_totp_first' });
@@ -341,7 +357,7 @@ export function registerPasskeyRoutes(app: FastifyInstance, deps: MfaRouteDeps,
     } catch (error) { return fail(reply, error); }
   });
   app.get('/api/v2/mfa/passkeys', async (req, reply) => {
-    try { const { uid } = requireSession(req); return { keys: await app.db.selectFrom('user_passkeys').select(['id', 'label', 'created_at']).where('user_id', '=', uid).execute() }; }
+    try { const { uid } = requireSession(req); return { origin: passkeyOrigin(), keys: await app.db.selectFrom('user_passkeys').select(['id', 'label', 'created_at']).where('user_id', '=', uid).execute() }; }
     catch (error) { return fail(reply, error); }
   });
   // Wiederherstellungscodes haben 128 Bit Zufall -- ein ungeschluesselter SHA-256 genuegt und bleibt nach
@@ -368,7 +384,7 @@ export function registerPasskeyRoutes(app: FastifyInstance, deps: MfaRouteDeps,
     try {
       const { user, flow, state } = await flowFor(req.body);
       if (flow.purpose !== 'login') return reply.code(403).send({ error: 'login_flow_required' });
-      const code = z.string().min(32).max(64).parse((req.body as any).code);
+      const { code } = recoveryBody.parse(req.body);
       if (await isSourceLocked(app.db, user.id, req.ip)) return reply.code(429).send({ error: 'too_many_attempts' });
       if (await secondFactorBlocked(reply, user.id)) return reply;
       const valid = await withLiveFlow(flow, state, async trx => {
@@ -391,7 +407,7 @@ export function registerPasskeyRoutes(app: FastifyInstance, deps: MfaRouteDeps,
     try {
       const session = requireSession(req); const { user, flow, state } = await flowFor(req.body);
       if (flow.purpose !== 'manage' || user.id !== session.uid) return reply.code(403).send({ error: 'step_up_required' });
-      const id = z.string().max(700).parse((req.body as any).id);
+      const { id } = passkeyRemoveBody.parse(req.body);
       await withLiveFlow(flow, state, async trx => {
         const used = await trx.deleteFrom('mfa_flows').where('token_hash', '=', flow.token_hash).executeTakeFirst();
         if (Number(used.numDeletedRows) !== 1) throw new Error('step_up_expired');

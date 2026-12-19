@@ -18,9 +18,11 @@ import type { Database } from '../db/types.js';
 //   Neustart beginnt nur dieses grobe Limit neu.
 // Feste Zeitfenster; der Schluessel wird gehasht (IP-Adressen landen nicht im Klartext in der DB).
 type Callback = (error: Error | null, result: { current: number; ttl: number } | null) => void;
-interface RouteOptions { routeInfo: { method: string; url: string } }
+interface RouteOptions { routeInfo: { method?: string; url?: string }; bucket?: string }
 
 export function createRateLimitStore(db: Kysely<Database>) {
+  // Gemeinsame Toepfe (rateLimits.ts): Routen mit demselben Namen teilen sich einen Zaehler im Speicher.
+  const buckets = new Map<string, MemoryWindowStore>();
   class MemoryWindowStore {
     readonly #counters = new Map<string, { count: number; resetAt: number }>();
     incr(key: string, callback: Callback, timeWindow: number) {
@@ -35,7 +37,11 @@ export function createRateLimitStore(db: Kysely<Database>) {
       callback(null, { current: entry.count, ttl: entry.resetAt - now });
     }
     child(routeOptions: RouteOptions) {
-      return new DatabaseWindowStore(`${routeOptions.routeInfo.method} ${routeOptions.routeInfo.url}`);
+      const name = routeOptions.bucket;
+      if (!name) return new DatabaseWindowStore(`${routeOptions.routeInfo.method} ${routeOptions.routeInfo.url}`);
+      const bucket = buckets.get(name) ?? new MemoryWindowStore();
+      buckets.set(name, bucket);
+      return bucket;
     }
   }
 

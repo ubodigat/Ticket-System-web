@@ -5,7 +5,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import Fastify from 'fastify';
 import { describe, expect, it, vi } from 'vitest';
 import { fieldCipher } from '../src/crypto/fieldCrypto.js';
-import { buildPersonalDataExport, exportSections, NEVER_EXPORTED } from '../src/domain/personalDataExport.js';
+import { personalDataExport, exportSections, NEVER_EXPORTED } from '../src/domain/personalDataExport.js';
 import { registerPrivacyRoutes } from '../src/http/routes/privacy.js';
 import { testDek } from './helpers/testDek.js';
 import { TABLES } from '../src/db/schema.js';
@@ -17,7 +17,7 @@ import { validateUploadedFile, validateUploadedStream } from '../src/domain/file
 import { scanBuffer } from '../src/domain/antivirus.js';
 
 // Regressionstests zum Security-Audit vom 04.11.2026 (Stand d174169): R-29, R-30, R-31 und die
-// offenen Punkte der Checkliste. R-14 (signierte Releases) prueft app/tests/release-signature.sh.
+// offenen Punkte der Checkliste.
 const repo = new URL('../../../', import.meta.url);
 const read = (path: string) => readFileSync(new URL(path, repo), 'utf8');
 
@@ -117,12 +117,13 @@ describe('R-29: uploads are checked as a stream', () => {
         socket.on('data', chunk => {
           buffer = Buffer.concat([buffer, chunk]);
           if (!buffer.subarray(0, 10).equals(Buffer.from('zINSTREAM\0'))) return;
+          // Wie der echte clamd: auf Befehle mit z-Vorsatz endet auch die Antwort mit einem Nullzeichen.
           // Erst auswerten, wenn der Null-Laenge-Block (Ende) vollstaendig angekommen ist.
           const parts: Buffer[] = [];
           let offset = 10;
           while (buffer.length >= offset + 4) {
             const length = buffer.readUInt32BE(offset);
-            if (length === 0) { received.push(...parts); socket.end(verdict); return; }
+            if (length === 0) { received.push(...parts); socket.end(`${verdict}\0`); return; }
             if (buffer.length < offset + 4 + length) return;
             parts.push(buffer.subarray(offset + 4, offset + 4 + length));
             offset += 4 + length;
@@ -163,14 +164,18 @@ describe('R-31: build context and runtime image', () => {
 describe('personal data export (GDPR Art. 15/20)', () => {
   const enc = (value: string, tableName: string, recordId: string, fieldName: string) =>
     fieldCipher.encryptField(value, testDek(), { installationId: 'inst', tableName, recordId, fieldName });
-  // Fake mit Filterung nach '=' / 'in' und Ketten fuer orderBy/limit; liefert absichtlich ALLE Spalten.
-  function exportDb(tables: Record<string, any[]>) {
+  // Fake mit Filterung nach '=' / 'in' und limit/offset; liefert absichtlich ALLE Spalten.
+  function exportDb(tables: Record<string, any[]>, limits: number[] = []) {
     return {
       selectFrom: (table: string) => {
         const where: Array<[string, string, unknown]> = [];
-        const chain: any = { select: () => chain, orderBy: () => chain, limit: () => chain,
+        let from = 0;
+        let size = Infinity;
+        const chain: any = { select: () => chain, orderBy: () => chain,
+          limit: (value: number) => { size = value; limits.push(value); return chain; },
+          offset: (value: number) => { from = value; return chain; },
           where: (key: string, op: string, value: unknown) => { where.push([key, op, value]); return chain; },
-          execute: async () => (tables[table] || []).filter(row => where.every(([key, op, value]) => op === 'in' ? (value as unknown[]).includes(row[key]) : row[key] === value)) };
+          execute: async () => (tables[table] || []).filter(row => where.every(([key, op, value]) => op === 'in' ? (value as unknown[]).includes(row[key]) : row[key] === value)).slice(from, from + size) };
         return chain;
       }
     } as any;
@@ -193,7 +198,8 @@ describe('personal data export (GDPR Art. 15/20)', () => {
   };
 
   it('exports everything of the person, decrypted -- and nothing secret or foreign', async () => {
-    const data = await buildPersonalDataExport({ db: exportDb(tables), keyProvider: {} as any, installationId: 'inst' }, 'u1') as any;
+    const data = await collect(exportDb(tables));
+    expect(data.truncated).toEqual([]);
     expect(data.account).toMatchObject({ username: 'alice', name: 'Alice Example', email: 'alice@example.org' });
     expect(data.tickets.map((ticket: any) => ticket.title)).toEqual(['Drucker defekt']);
     expect(data.ticketConversations.map((message: any) => message.content)).toEqual(['Wir kuemmern uns']);
@@ -205,12 +211,28 @@ describe('personal data export (GDPR Art. 15/20)', () => {
     }
   });
 
+  const collect = async (db: any) => {
+    let text = '';
+    for await (const part of personalDataExport({ db, keyProvider: {} as any, installationId: 'inst' }, 'u1')) text += part;
+    return JSON.parse(text);
+  };
+
+  it('reads page by page and says what was cut off', async () => {
+    const many = Array.from({ length: 10_300 }, (_, index) => ({ id: `n${index}`, recipient_user_id: 'u1', type: 'x', is_read: 0 }));
+    const limits: number[] = [];
+    const data = await collect(exportDb({ ...tables, notifications: many }, limits));
+    expect(data.notifications).toHaveLength(10_000);
+    expect(new Set(data.notifications.map((row: any) => row.id)).size).toBe(10_000);
+    expect(data.truncated).toEqual(['notifications']);
+    expect(Math.max(...limits)).toBeLessThanOrEqual(200);
+  });
+
   it('only names tables and columns that exist in the schema', () => {
     for (const section of exportSections()) {
       const table = TABLES.find(entry => entry.name === section.table);
       expect(table, section.table).toBeDefined();
       const columns = new Set(table!.columns.map(([name]) => name));
-      for (const column of [section.owner, ...section.columns, ...(section.orderBy ? [section.orderBy] : [])]) expect(columns.has(column), section.table + '.' + column).toBe(true);
+      for (const column of [section.owner, ...section.columns, ...(section.orderBy ? [section.orderBy] : []), ...(['account', 'preferences'].includes(section.key) ? [] : [section.unique ?? 'id'])]) expect(columns.has(column), section.table + '.' + column).toBe(true);
     }
   });
 

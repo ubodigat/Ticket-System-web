@@ -1,21 +1,28 @@
 import Fastify from 'fastify';
 import { describe, expect, it, vi } from 'vitest';
 import { registerExtrasV2Routes } from '../src/http/routes/extras.js';
+import { UPLOAD_CHUNK_BYTES } from '../src/domain/uploadContent.js';
 import { fieldCipher } from '../src/crypto/fieldCrypto.js';
 import { testDek } from './helpers/testDek.js';
 
 vi.mock('../src/crypto/dekService.js', () => ({ ensureDek: async () => ({ purpose: 'test', keyVersion: 1, rawDek: Buffer.alloc(32, 7), keys: new Map([[1, Buffer.alloc(32, 7)]]) }) }));
 const uid = 'owner';
-async function requestAttachment({ method = 'DELETE', role = 'admin', uploader = uid, owner = uid, preview = false, noteId = null }:
-  { method?: 'GET' | 'DELETE'; role?: 'user' | 'admin' | 'superadmin'; uploader?: string; owner?: string; preview?: boolean; noteId?: string | null } = {}) {
+async function requestAttachment({ method = 'DELETE', role = 'admin', uploader = uid, owner = uid, preview = false, noteId = null, upload }:
+  { upload?: { name: string; size: number; parts: Buffer[] }; method?: 'GET' | 'DELETE'; role?: 'user' | 'admin' | 'superadmin'; uploader?: string; owner?: string; preview?: boolean; noteId?: string | null } = {}) {
   const context = (fieldName: string) => ({ installationId: 'test', tableName: 'attachments', recordId: 'file', fieldName });
   const file = { id: 'file', uploaded_by_user_id: uploader, ticket_id: 'ticket', note_id: noteId,
-    filename: fieldCipher.encryptField('document.xlsx', testDek(), context('filename')) };
+    filename: fieldCipher.encryptField(upload?.name ?? 'document.xlsx', testDek(), context('filename')), size_bytes: upload?.size ?? 10,
+    data_b64: fieldCipher.encryptField(JSON.stringify({ storage: 'chunks-v1' }), testDek(), context('data')) };
+  const chunk = (part: number) => ({ data_enc: fieldCipher.encryptField(upload!.parts[part]!.toString('base64'), testDek(),
+    { installationId: 'test', tableName: 'file_uploads', recordId: `file:${part}`, fieldName: 'data' }) });
   const deleted: unknown[][] = [];
   const db: any = {
     selectFrom: (table: string) => {
-      const chain: any = { select: () => chain, selectAll: () => chain, where: () => chain,
-        executeTakeFirst: async () => table === 'attachments' ? file : { created_by_user_id: owner } };
+      let part = 0;
+      const chain: any = { select: () => chain, selectAll: () => chain,
+        where: (key: string, _op: string, value: number) => { if (key === 'part') part = value; return chain; },
+        executeTakeFirstOrThrow: async () => { if (!upload?.parts[part]) throw new Error('no_result'); return chunk(part); },
+        executeTakeFirst: async () => table === 'attachments' ? file : table === 'file_uploads' ? upload && { id: 'file', size_bytes: upload.size } : { created_by_user_id: owner } };
       return chain;
     },
     deleteFrom: () => {
@@ -60,6 +67,18 @@ describe('attachment ownership enforcement', () => {
   it('reports missing conversion configuration instead of pretending to render Office documents', async () => {
     const result = await requestAttachment({ method: 'GET', preview: true });
     expect(result.response.statusCode).toBe(503); expect(result.response.json().error).toBe('preview_not_configured');
+  });
+
+  it('previews chunked uploads from their stored parts and never a shortened file', async () => {
+    const first = Buffer.alloc(UPLOAD_CHUNK_BYTES, 65); first.write('%PDF-1.7');
+    const rest = Buffer.from('second part');
+    const size = first.length + rest.length;
+    const good = await requestAttachment({ method: 'GET', preview: true, upload: { name: 'plan.pdf', size, parts: [first, rest] } });
+    expect(good.response.statusCode).toBe(200);
+    expect(good.response.rawPayload.equals(Buffer.concat([first, rest]))).toBe(true);
+    for (const parts of [[first], [first, rest.subarray(1)]]) {
+      expect((await requestAttachment({ method: 'GET', preview: true, upload: { name: 'plan.pdf', size, parts } })).response.statusCode).toBe(500);
+    }
   });
 
   it('rejects uploads with blocked extensions or malicious binary content', async () => {

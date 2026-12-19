@@ -15,7 +15,5 @@ app/backups/
 app/recovery-kit-*
 # Reste aelterer Installationen (vor der neuen Ordnerstruktur)
 /ops/
-# Von app/scripts/create-release.sh erzeugte Release-Assets (werden an das GitHub-Release gehaengt).
-release-assets/
 .DS_Store
 Thumbs.db

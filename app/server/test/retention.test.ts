@@ -38,9 +38,15 @@ describe('Aufbewahrungsregeln', () => {
     expect(retentionConfigSchema.safeParse(strict).success).toBe(true);
     const bad = [
       { categories: [strict.categories[0], strict.categories[0]] }, { tickets: { action: 'delete', days: 0 } }, { tickets: { action: 'delete', days: 1.5 } },
-      { accountsDays: 5 }, { logs: { ...strict.logs, audit: 1 } }, { logs: { ...strict.logs, requests: 0 } }
+      { accountsDays: 5 }, { logs: { ...strict.logs, audit: 364 } }, { logs: { ...strict.logs, requests: 0 } }
     ];
     for (const change of bad) expect(retentionConfigSchema.safeParse({ ...strict, ...change }).success, JSON.stringify(change)).toBe(false);
+  });
+
+  it('hebt frueher gespeicherte kuerzere Protokollfristen an und behaelt die uebrigen Regeln', () => {
+    const stored = retentionFromConfig({ retentionConfig: { ...strict, logs: { ...strict.logs, audit: 30 } } });
+    expect(stored.logs.audit).toBe(365);
+    expect(stored.tickets).toEqual(strict.tickets);
   });
 
   it('wendet Kategorieregeln statt der allgemeinen Regel an, auch wenn sie "aufbewahren" heissen', () => {

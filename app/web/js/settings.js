@@ -471,7 +471,8 @@ export const Settings = {
                 b.onclick = async () => {
                     const s = await Store.getSettings();
                     s.theme = b.dataset.val;
-                    await Store.saveSettings(s);
+                    // Auch merken, wenn es gerade dem Standard entspricht: der kann sich spaeter aendern.
+                    await Store.saveSettings(s, 'theme');
                     Settings.apply(s);
                     Settings.renderState(modal, s);
                 };
@@ -813,7 +814,7 @@ export const Settings = {
             { kind: 'upload', url: avatar.custom ? `/api/v2/users/${encodeURIComponent(user.id)}/avatar?v=${encodeURIComponent(avatar.custom)}` : null, label: Lang.t('avatarUpload'), active: !!avatar.custom }
         ];
         const grid = modal.querySelector('#s-avatar-grid');
-        grid.innerHTML = tiles.map((tile, index) => `<button type="button" class="avatar-choice${tile.active ? ' active' : ''}${tile.kind === 'upload' ? ' is-upload' : ''}" data-index="${index}" aria-pressed="${tile.active}" title="${Utils.esc(tile.label)}" aria-label="${Utils.esc(tile.label)}">${tile.url ? `<img src="${Utils.esc(tile.url)}" alt="">` : Icon('image-plus', 20)}${tile.kind === 'upload' && tile.url ? `<span class="avatar-choice-badge">${Icon('upload', 12)}</span>` : ''}${tile.kind === 'auto' ? `<span class="avatar-choice-badge">${Icon('sparkles', 12)}</span>` : ''}</button>`).join('');
+        grid.innerHTML = tiles.map((tile, index) => `<button type="button" class="avatar-choice${tile.active ? ' active' : ''}${tile.kind === 'upload' ? ' is-upload' : ''}" data-index="${index}" aria-pressed="${Utils.esc(tile.active)}" title="${Utils.esc(tile.label)}" aria-label="${Utils.esc(tile.label)}">${tile.url ? `<img src="${Utils.esc(tile.url)}" alt="">` : Icon('image-plus', 20)}${tile.kind === 'upload' && tile.url ? `<span class="avatar-choice-badge">${Icon('upload', 12)}</span>` : ''}${tile.kind === 'auto' ? `<span class="avatar-choice-badge">${Icon('sparkles', 12)}</span>` : ''}</button>`).join('');
         const applied = result => {
             if (!result) return UI.toast(Lang.t('avatarUploadFailed'));
             user.avatar = result;

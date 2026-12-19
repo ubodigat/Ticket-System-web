@@ -217,6 +217,9 @@ async function validateFileContent(params: {
     if (!isTextual && detected.mime !== expectedMime && !isOfficeZip) {
       throw { statusCode: 400, message: 'content_mismatch' };
     }
+  } else if (!isTextual) {
+    // Word-, PDF- oder Bilddatei ohne erkennbaren Inhalt dieser Art
+    throw { statusCode: 400, message: 'content_mismatch' };
   }
 
   // Niemals den vom Browser übermittelten deklarierten MIME-Typ übernehmen

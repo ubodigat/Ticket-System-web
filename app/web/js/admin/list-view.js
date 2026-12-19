@@ -286,7 +286,7 @@ Object.assign(AdminBoard, {
                 <td>${Utils.esc((Array.isArray(t.category) ? t.category : [t.category]).filter(Boolean).join(', ') || '-')}${team ? ` <span class="t-team">${Icon('route', 10)}${Utils.esc(team.name)}</span>` : ''}</td>
                 <td>${Utils.esc(nameFor(t.owner))}</td>
                 <td>${Utils.esc(Utils.fmtDate(t.createdAt))}</td>
-                <td data-module="sla">${countdown ? `<span class="sla-mini-badge sla-badge-${countdown.tone}" title="${Lang.t('deadline')}: ${Utils.esc(countdown.dueDateLabel)}">${Utils.esc(countdown.dueDateLabel)} · ${Utils.esc(countdown.label)}</span>` : '-'}</td>
+                <td data-module="sla">${countdown ? `<span class="sla-mini-badge sla-badge-${Utils.esc(countdown.tone)}" title="${Lang.t('deadline')}: ${Utils.esc(countdown.dueDateLabel)}">${Utils.esc(countdown.dueDateLabel)} · ${Utils.esc(countdown.label)}</span>` : '-'}</td>
             </tr>${children.map(child => rowHtml(child, { parentId: t.id })).join('')}`;
         };
         const topLevel = visible.filter(t => !(t.linkedIncidentId && incidentIds.has(t.linkedIncidentId) && t.id !== t.linkedIncidentId));
@@ -416,7 +416,7 @@ Object.assign(AdminBoard, {
                     <div class="row-title" title="${Utils.esc(t.title)}">${Utils.esc(t.ticketNumber || t.id)} · ${Utils.esc(t.title)}</div>
                     <div class="ticket-row-cats">${cats}</div>
                 </div>
-                <div><span class="status-badge">${Lang.status(t.status)}</span></div>
+                <div><span class="status-badge">${Utils.esc(Lang.status(t.status))}</span></div>
                 <div class="date">${Utils.fmtDate(t.createdAt)}</div>
                 <div class="date">${t.archivedAt ? Utils.fmtDate(t.archivedAt) : '-'}</div>
                 <div class="row-sub">${Utils.esc(nameOf(t.author))}</div>`;

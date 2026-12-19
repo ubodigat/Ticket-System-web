@@ -122,7 +122,7 @@ Object.assign(AdminBoard, {
             const entries = res && res.ok ? (await res.json()).entries || [] : [];
             totalMinutes = entries.reduce((sum, e) => sum + (e.minutes || 0), 0);
             timeEntries = entries.map(e => `
-                <div class="p-entry"><strong>${Utils.esc(nameFor(e.username))}</strong> <span>${Utils.esc(Utils.fmtEntryPeriod(e))} · ${fmtMinutesPrint(e.minutes)}</span>
+                <div class="p-entry"><strong>${Utils.esc(nameFor(e.username))}</strong> <span>${Utils.esc(Utils.fmtEntryPeriod(e))} · ${Utils.esc(fmtMinutesPrint(e.minutes))}</span>
                 ${e.note ? `<p>${Utils.esc(e.note)}</p>` : ''}</div>`).join('');
         }
         const participants = [...new Set([t.owner, ...(t.participants || [])].filter(Boolean))].map(nameFor).join(', ') || '-';
