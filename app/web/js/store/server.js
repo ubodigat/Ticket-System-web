@@ -101,8 +101,9 @@ Object.assign(Store, {
         if (!res) return { error: 'network' };
         if (res.status === 429) return { error: 'rate_limited' };
         if (!res.ok) return { error: (await res.json().catch(() => ({}))).error || 'failed' };
-        const name = /filename="([^"]+)"/.exec(res.headers.get('content-disposition') || '')?.[1] || 'ticketsystem-sicherung.tsbackup';
-        return { blob: await res.blob(), name, hash: res.headers.get('x-backup-sha256') || '', passphrase: res.headers.get('x-backup-passphrase') || '' };
+        const { id, name, sha256, passphrase } = await res.json().catch(() => ({}));
+        if (!id || !sha256 || !passphrase) return { error: 'failed' };
+        return { url: `/api/v2/system/backup/download/${encodeURIComponent(id)}`, name, hash: sha256, passphrase };
     },
     uploadBackup: async (file) => {
         const res = await fetch('/api/v2/system/backup/upload', {
@@ -127,6 +128,30 @@ Object.assign(Store, {
         if (res.status === 429) return { error: 'rate_limited' };
         const payload = await res.json().catch(() => ({}));
         return res.ok ? { ok: true, ...payload } : { error: payload.error || 'failed' };
+    },
+    // Externe Kopie der Datensicherungen (NAS oder eigenes Backup-Programm).
+    getBackupTarget: async () => {
+        const res = await fetch('/api/v2/system/backup-target', { credentials: 'same-origin' }).catch(() => null);
+        if (!res) return { httpStatus: 0 };
+        return { ...await res.json().catch(() => ({})), httpStatus: res.status };
+    },
+    saveBackupTarget: async (target, { password, totpCode }) => {
+        const res = await fetch('/api/v2/system/backup-target', {
+            method: 'PUT', credentials: 'same-origin',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ target, password, totp_code: totpCode || undefined })
+        }).catch(() => null);
+        if (!res) return { httpStatus: 0 };
+        return { ...await res.json().catch(() => ({})), httpStatus: res.status };
+    },
+    copyBackupNow: async ({ password, totpCode }) => {
+        const res = await fetch('/api/v2/system/backup-target/copy', {
+            method: 'POST', credentials: 'same-origin',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ password, totp_code: totpCode || undefined })
+        }).catch(() => null);
+        if (!res) return { httpStatus: 0 };
+        return { ...await res.json().catch(() => ({})), httpStatus: res.status };
     },
     discardBackupUpload: async () => {
         await fetch('/api/v2/system/backup/upload', { method: 'DELETE', credentials: 'same-origin' }).catch(() => null);

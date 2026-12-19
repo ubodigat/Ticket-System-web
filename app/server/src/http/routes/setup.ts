@@ -8,7 +8,6 @@ Contributors: see CONTRIBUTORS.md and CHANGES.md.
 */
 import { randomUUID, timingSafeEqual } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
-import * as argon2 from 'argon2';
 import { z } from 'zod';
 import type { Env } from '../../config/env.js';
 import type { KeyProvider } from '../../crypto/keyProvider.js';
@@ -16,8 +15,11 @@ import { ensureDek } from '../../crypto/dekService.js';
 import { fieldCipher, computeBlindIndex } from '../../crypto/fieldCrypto.js';
 import { SETUP_HTML, SETUP_CSS, SETUP_JS } from '../assets/setupPage.js';
 import { ADMIN_CODE_TTL_MS, enrollCodeHash, generateAdminEnrollCode } from '../../domain/mfaEnrollment.js';
-import { SETUP_MFA_POLICY } from '../../domain/securityPolicy.js';
-import { logUpdateAction, requestUpdatePolicy, updateAgent } from './update.js';
+import { SETUP_MFA_CHOICES } from '../../domain/securityPolicy.js';
+import { hashPassword } from '../../domain/passwordHash.js';
+import { isGuessablePassword } from '../../domain/passwordBlocklist.js';
+import { legalUrlSchema } from '../../domain/legalLinks.js';
+import { logUpdateAction, requestUpdatePolicy, updateAgentAvailable } from './update.js';
 import type { ServerRuntime } from '../../domain/serverRuntime.js';
 
 // Setup-Wizard gemäß docs/ARCHITECTURE.md: erscheint einmalig nach der Installation, fragt
@@ -43,8 +45,13 @@ const setupRequestSchema = z.object({
   // Online-Updates von Anfang an erlauben; sonst braucht jedes Update eine Freigabe auf dem Server.
   onlineUpdates: z.enum(['on', 'off']).default('off'),
   // Virenscanner: ohne Angabe an (Security-Audit I-5); bei zu wenig Arbeitsspeicher bleibt er aus.
-  antivirus: z.enum(['on', 'off']).default('on')
+  antivirus: z.enum(['on', 'off']).default('on'),
+  // Fuer wen die Zwei-Faktor-Anmeldung Pflicht ist; spaeter unter Systemeinstellungen > Sicherheit aenderbar.
+  mfaPolicy: z.enum(['all', 'admin', 'none']).default('all'),
+  imprintUrl: legalUrlSchema.default(''),
+  privacyUrl: legalUrlSchema.default('')
 });
+const FIELD_HINTS: Record<string, string> = { https_url_required: 'Impressum und Datenschutzhinweise brauchen eine vollständige Adresse, die mit https:// beginnt.' };
 
 export interface SetupRouteDeps {
   env: Env;
@@ -73,8 +80,7 @@ export function registerSetupRoutes(app: FastifyInstance, deps: SetupRouteDeps):
     // verrät nicht den Token selbst (der steht nur in .env / der install.sh-Konsolenausgabe).
     const completed = Boolean(row?.setup_completed_at);
     if (completed) return reply.send({ completed, tokenRequired: Boolean(deps.env.SETUP_TOKEN) });
-    const updates = await updateAgent(deps.env.UPDATE_BRIDGE_DIR);
-    return reply.send({ completed, tokenRequired: Boolean(deps.env.SETUP_TOKEN), updatesAvailable: updates.available, updatesSigned: updates.signing,
+    return reply.send({ completed, tokenRequired: Boolean(deps.env.SETUP_TOKEN), updatesAvailable: await updateAgentAvailable(deps.env.UPDATE_BRIDGE_DIR),
       antivirus: await deps.server.antivirusPossible() });
   });
 
@@ -90,7 +96,7 @@ export function registerSetupRoutes(app: FastifyInstance, deps: SetupRouteDeps):
         type: 'about:blank',
         title: 'Ungültige Eingabe',
         status: 400,
-        detail: parsed.error.issues.map(i => i.message).join('; ')
+        detail: [...new Set(parsed.error.issues.map(i => FIELD_HINTS[i.message] ?? i.message))].join('; ')
       });
     }
     const input = parsed.data;
@@ -122,8 +128,18 @@ export function registerSetupRoutes(app: FastifyInstance, deps: SetupRouteDeps):
       }
     }
 
+    if (isGuessablePassword(input.adminPassword, [input.adminUsername, input.adminName, input.adminEmail, input.companyName, input.portalName])) {
+      return reply.code(400).send({
+        type: 'about:blank',
+        title: 'Passwort zu leicht zu erraten',
+        status: 400,
+        detail: 'Dieses Passwort ist zu leicht zu erraten (häufig verwendet, wiederholt sich oder besteht aus deinen Angaben). Nimm zum Beispiel vier zufällige Wörter.'
+      });
+    }
+
     try {
-      const mfaEnrollCode = generateAdminEnrollCode();
+      const mfaRequired = input.mfaPolicy !== 'none';
+      const mfaEnrollCode = mfaRequired ? generateAdminEnrollCode() : null;
       const result = await app.db.transaction().execute(async trx => {
         // Zeile sperren, solange die Transaktion läuft -- verhindert, dass zwei parallele
         // Einrichtungsversuche beide durchlaufen (serverseitige Prüfung).
@@ -155,7 +171,7 @@ export function registerSetupRoutes(app: FastifyInstance, deps: SetupRouteDeps):
           .execute();
 
         const userId = randomUUID();
-        const passwordHash = await argon2.hash(input.adminPassword, { type: argon2.argon2id });
+        const passwordHash = await hashPassword(input.adminPassword);
 
         const nameCtx = {
           installationId: deps.env.INSTALLATION_ID,
@@ -186,8 +202,8 @@ export function registerSetupRoutes(app: FastifyInstance, deps: SetupRouteDeps):
             // Einrichtungscode fuer den zweiten Faktor: die Person hat sich gerade mit dem
             // Setup-Token ausgewiesen; ohne Mailversand und ohne weitere Admins gaebe es sonst
             // keinen Weg, die verpflichtende Ersteinrichtung abzuschliessen.
-            mfa_enroll_code_hash: enrollCodeHash(deps.env.COOKIE_SECRET, userId, mfaEnrollCode, 'admin'),
-            mfa_enroll_code_expires_at: new Date(Date.now() + ADMIN_CODE_TTL_MS),
+            ...(mfaEnrollCode ? { mfa_enroll_code_hash: enrollCodeHash(deps.env.COOKIE_SECRET, userId, mfaEnrollCode, 'admin'),
+              mfa_enroll_code_expires_at: new Date(Date.now() + ADMIN_CODE_TTL_MS) } : {}),
             installation_id: deps.env.INSTALLATION_ID
           })
           .execute();
@@ -198,12 +214,18 @@ export function registerSetupRoutes(app: FastifyInstance, deps: SetupRouteDeps):
           .set({
             company_name: input.companyName,
             portal_name: input.portalName,
-            // Zwei-Faktor-Anmeldung ist fuer Admin-Konten von Anfang an Pflicht.
-            config_json: JSON.stringify({ securityConfig: SETUP_MFA_POLICY }),
+            config_json: JSON.stringify({ securityConfig: SETUP_MFA_CHOICES[input.mfaPolicy],
+              ...(input.imprintUrl || input.privacyUrl ? { companyBrandingConfig: { imprintUrl: input.imprintUrl, privacyUrl: input.privacyUrl } } : {}) }),
             setup_completed_at: new Date()
           })
           .where('id', '=', 1)
           .execute();
+
+        // Die Wahl gehoert ins Protokoll: wer sie getroffen hat und wie sie ausfiel.
+        await trx.insertInto('global_audit_log').values({
+          id: randomUUID(), actor_user_id: userId, actor_username: input.adminUsername, action: 'setup.completed',
+          target_type: 'settings', target_id: '1', detail_json: JSON.stringify({ mfaPolicy: input.mfaPolicy, ip: req.ip })
+        }).execute();
 
         return { alreadyCompleted: false as const, userId };
       });
@@ -220,7 +242,7 @@ export function registerSetupRoutes(app: FastifyInstance, deps: SetupRouteDeps):
       // Die Wahl gilt ab jetzt auf dem Server. Antwortet der Update-Dienst nicht, ist die Einrichtung trotzdem
       // abgeschlossen; nachholen laesst sie sich unter Systemeinstellungen > Info & Updates.
       let onlineUpdates: 'on' | 'off' | 'failed' | 'unavailable' = 'unavailable';
-      if ((await updateAgent(deps.env.UPDATE_BRIDGE_DIR)).available) {
+      if (await updateAgentAvailable(deps.env.UPDATE_BRIDGE_DIR)) {
         const policy = input.onlineUpdates === 'on' ? 'always' : 'approve';
         const applied = await requestUpdatePolicy(deps.env.UPDATE_BRIDGE_DIR, policy).catch(() => 'failed') === 'ok';
         onlineUpdates = applied ? input.onlineUpdates : 'failed';
@@ -230,7 +252,7 @@ export function registerSetupRoutes(app: FastifyInstance, deps: SetupRouteDeps):
       const possible = await deps.server.antivirusPossible();
       const antivirus = input.antivirus === 'off' ? 'off' : possible !== 'yes' ? possible
         : await deps.server.setAntivirus(true).then(() => 'on' as const).catch(() => 'failed' as const);
-      return reply.code(201).send({ success: true, mfaEnrollCode, onlineUpdates, antivirus });
+      return reply.code(201).send({ success: true, mfaPolicy: input.mfaPolicy, mfaEnrollCode, onlineUpdates, antivirus });
     } catch (err) {
       app.log.error({ err }, 'Einrichtung fehlgeschlagen');
       return reply.code(500).send({

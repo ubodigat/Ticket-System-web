@@ -13,6 +13,7 @@ import { Store } from '../store.js';
 import { UI } from '../ui.js';
 import { ServerSettings } from '../server-settings.js';
 import { RetentionSettings } from '../retention-settings.js';
+import { AuditForwardSettings } from '../audit-forward-settings.js';
 import { ticketNumberFormatProblem, buildTicketNumberPreview } from '../ticket-helpers.js';
 import { AdminBoard } from './core.js';
 import { settingsMarkup } from './settings-markup.js';
@@ -22,7 +23,7 @@ import { saveSystemSettings } from './settings-save.js';
 // Einmalig nach dem Aufbau: Navigation, Suche, Rechte und Knoepfe.
 async function bindSystemSettings(modal, { isSuper, allowedTabs, can }) {
     modal.querySelector('#sys-save-head').onclick = () => q('#sys-save')?.click();
-    modal.querySelector('#sys-update').addEventListener('click', AdminBoard.handleCopyClick);
+    ['#sys-update', '#sys-backup'].forEach(id => modal.querySelector(id).addEventListener('click', AdminBoard.handleCopyClick));
     modal.querySelector('#sys-backup-create').onclick = () => AdminBoard.openBackupCreate();
     modal.querySelector('#sys-backup-restore').onclick = () => AdminBoard.openBackupRestore();
     const company = modal.querySelector('#sys-company');
@@ -113,8 +114,9 @@ async function bindSystemSettings(modal, { isSuper, allowedTabs, can }) {
             q('#' + btn.dataset.tab).classList.add('active');
             if (btn.dataset.tab === 'sys-update') { AdminBoard.renderSystemInfo(); AdminBoard.renderUpdateStatus(); }
             else clearTimeout(AdminBoard.updatePollTimer);
+            if (btn.dataset.tab === 'sys-backup') AdminBoard.renderBackupStatus();
             if (btn.dataset.tab === 'sys-categories') AdminBoard.renderCategorySettings();
-            if (btn.dataset.tab === 'sys-retention') RetentionSettings.open(AdminBoard.confirmStepUp);
+            if (btn.dataset.tab === 'sys-retention') { RetentionSettings.open(AdminBoard.confirmStepUp); AuditForwardSettings.open(AdminBoard.confirmStepUp); }
             if (btn.dataset.tab === 'sys-domain') ServerSettings.open(AdminBoard.confirmStepUp);
             else ServerSettings.stop();
             if (window.lucide) lucide.createIcons();
@@ -295,7 +297,9 @@ Object.assign(AdminBoard, {
         try { error = JSON.parse(raw || '{}'); } catch { error = {}; }
         if (error.error === 'ticket_number_too_long') return Lang.format('ticketNumberTooLong', { example: error.example || '', max: error.max || 32 });
         if (error.error === 'padding_too_low') return Lang.format('ticketPaddingTooLow', { min: error.minRequired || '' });
+        if (error.error === 'passkey_policy_requires_configured_https_domain') return Lang.t('passkeyPolicyNeedsAddress');
         if (error.error === 'invalid_company_logo') return Lang.t('companyLogoInvalid');
+        if (raw?.includes('https_url_required')) return Lang.t('legalUrlInvalid');
         const fields = error.details?.fieldErrors || {};
         const ticketField = ['ticketNumberFormat', 'ticketNumberCategoryFormats', 'ticketNumberCategoryCodes'].find(key => fields[key]);
         if (ticketField) {
@@ -324,7 +328,7 @@ Object.assign(AdminBoard, {
     // Reiter der Systemeinstellungen, die eine Person oeffnen darf (Superadmin: alle).
     settingsTabs: (user) => {
         const all = ['sys-general', 'sys-ticketform', 'sys-categories', 'sys-modules', 'sys-sla', 'sys-approvals', 'sys-security',
-            'sys-profiles', 'sys-notifications', 'sys-email', 'sys-ldap', 'sys-company', 'sys-retention', 'sys-domain', 'sys-update'];
+            'sys-profiles', 'sys-notifications', 'sys-email', 'sys-ldap', 'sys-company', 'sys-retention', 'sys-domain', 'sys-backup', 'sys-update'];
         if (user?.role === 'superadmin') return all;
         if (user?.role !== 'admin') return [];
         // Reiter abgeschalteter Module gibt es fuer Admins nicht (nur Superadmins schalten Module um).

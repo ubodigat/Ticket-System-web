@@ -8,7 +8,7 @@ import { buildCaddyfile, gatewayOf, normalizeCustomCertificate, publicUrl, webCo
 const codes = (value: unknown) => { const result = webConfigSchema.safeParse(value); return result.success ? [] : result.error.issues.map(issue => issue.message); };
 const facts = { addresses: ['192.0.2.10', '10.0.0.5'], httpsPort: 443, localGateway: '172.30.250.1' };
 const paths = { adminListen: 'unix//run/ticket/web/admin.sock|0660', appUpstream: 'unix//run/ticket/app/app.sock', storage: '/data/caddy', certFile: '/data/server/cert.pem', keyFile: '/data/server/key.pem',
-  localCertFile: '/data/server/local-cert.pem', localKeyFile: '/data/server/local-key.pem', port: 8443 };
+  localCertFile: '/data/server/local-cert.pem', localKeyFile: '/data/server/local-key.pem', dnsTokenFile: '/run/ticket/app/dns-token', port: 8443 };
 const build = (config: WebConfig, override = {}) => buildCaddyfile(config, { ...facts, ...override }, paths);
 
 describe('Adresse & HTTPS: Eingaben', () => {
@@ -26,6 +26,8 @@ describe('Adresse & HTTPS: Eingaben', () => {
     expect(codes({ certificate: 'letsencrypt', address: '192.0.2.10', email: 'it@example.com' })).toEqual(['domain_required']);
     expect(codes({ certificate: 'letsencrypt', address: 'helpdesk.local', email: 'it@example.com' })).toEqual(['domain_not_public']);
     expect(codes({ certificate: 'custom' })).toEqual(['address_required']);
+    expect(codes({ certificate: 'letsencrypt_dns' })).toEqual(['domain_required', 'email_required']);
+    expect(codes({ certificate: 'letsencrypt_dns', address: 'helpdesk.local', email: 'it@example.com' })).toEqual(['domain_not_public']);
   });
   it('lehnt alles ab, was die Konfiguration veraendern koennte', () => {
     for (const address of ['https://a.example.test', 'a.example.test:8443', 'a.example.test\nadmin :2019', 'a.example.test {', '*.example.test', '256.0.0.1', 'a b.test', '{$HOME}.test', 'a..test']) {
@@ -59,13 +61,16 @@ describe('Adresse & HTTPS: angezeigte Adresse', () => {
 describe('Adresse & HTTPS: Webserver-Konfiguration', () => {
   it('bietet in keiner Variante HTTP an', () => {
     for (const config of [{ certificate: 'internal' }, { certificate: 'letsencrypt', address: 'a.example.com', email: 'it@example.com' },
-      { certificate: 'custom', address: 'a.example.com', proxy: '192.0.2.5' }] as WebConfig[]) {
+      { certificate: 'letsencrypt_dns', address: 'a.example.com', email: 'it@example.com' }, { certificate: 'custom', address: 'a.example.com', proxy: '192.0.2.5' }] as WebConfig[]) {
       const text = build(config);
       expect(text).toContain('auto_https disable_redirects');
       expect(text).toContain('protocols h1 h2');
+      expect(text).toContain('\t\tmax_header_size 32KB\n\t\ttimeouts {\n\t\t\tread_header 10s\n\t\t\tidle 2m\n\t\t}\n');
       expect(text).not.toMatch(/http:\/\/|http_port|:80\b/);
       // Security-Audit R-35: die unbeschraenkte eigene Zertifizierungsstelle von Caddy kommt nie zum Einsatz.
       expect(text).not.toContain('tls internal');
+      // Jede Adresse verlangt TLS 1.3; sonst gaebe es dort keinen quantensicheren Schluesselaustausch.
+      expect(text.match(/^\ttls /gm)!.length).toBe(text.match(/^\t\tprotocols tls1\.3$/gm)!.length);
       // Geschweifte Klammern paarweise (ein Tippfehler im Erzeuger faellt so schon hier auf).
       expect(text.split('{').length).toBe(text.split('}').length);
     }
@@ -75,6 +80,32 @@ describe('Adresse & HTTPS: Webserver-Konfiguration', () => {
     expect(text).toMatch(/^support\.example\.com \{\n\ttls \{\n\t\tissuer acme \{\n\t\t\temail it@example\.com\n\t\t\tdisable_http_challenge/m);
     expect(text).toMatch(/^192\.0\.2\.10, 10\.0\.0\.5, 127\.0\.0\.1, localhost \{\n\ttls "\/data\/server\/local-cert\.pem" "\/data\/server\/local-key\.pem"/m);
     expect(text).toContain('default_sni 192.0.2.10');
+  });
+  it('laesst auf Wunsch nur quantensichere Verbindungen zu, ausser fuer die Pruefung auf dem Server selbst', () => {
+    for (const config of [{ certificate: 'internal' }, { certificate: 'letsencrypt', address: 'a.example.com', email: 'it@example.com' }, { certificate: 'custom', address: 'a.example.com' }] as WebConfig[]) {
+      expect(build(config)).not.toContain('curves');
+      const text = build({ ...config, pqOnly: true });
+      const sites = [...text.matchAll(/^([^\s{(][^{\n]*) \{\n((?:\t.*\n)+)\}/gm)].map(match => ({ name: match[1]!, pq: match[2]!.includes('\t\tcurves x25519mlkem768\n') }));
+      expect(sites.length).toBe(config.address ? 4 : 3);
+      for (const site of sites) expect(site.pq, site.name).toBe(site.name !== '127.0.0.1, localhost');
+      expect(text.match(/^\ttls .*$/m)?.[0]).toBe('\ttls "/data/server/local-cert.pem" "/data/server/local-key.pem" {');
+    }
+    expect(codes({ certificate: 'internal', pqOnly: 'ja' })).not.toEqual([]);
+  });
+  it('nennt das selbst signierte Zertifikat immer zuerst, damit seine Nummer im Webserver gleich bleibt', () => {
+    for (const config of [{ certificate: 'internal', address: 'a.example.test' }, { certificate: 'custom', address: 'a.example.test' }, { certificate: 'custom', address: '192.0.2.10' },
+      { certificate: 'letsencrypt', address: 'a.example.com', email: 'it@example.com' }] as WebConfig[]) {
+      expect(build(config).match(/^\ttls .*$/m)?.[0]).toBe('\ttls "/data/server/local-cert.pem" "/data/server/local-key.pem" {');
+    }
+  });
+  it('bestaetigt per DNS, ohne dass das Token in der Konfiguration steht', () => {
+    const text = build({ certificate: 'letsencrypt_dns', address: 'support.example.com', email: 'it@example.com' });
+    expect(text).toContain('\t\t\tdns cloudflare "{file./run/ticket/app/dns-token}"\n');
+    // Nie ueber das interne DNS: dort zeigt die Adresse auf eine andere Zone.
+    expect(text).toContain('\t\t\tresolvers 1.1.1.1 1.0.0.1\n');
+    for (const challenge of ['disable_http_challenge', 'disable_tlsalpn_challenge']) expect(text).toContain(challenge);
+    expect(build({ certificate: 'letsencrypt', address: 'support.example.com', email: 'it@example.com' })).not.toMatch(/cloudflare|disable_tlsalpn/);
+    expect(() => buildCaddyfile({ certificate: 'letsencrypt_dns', address: 'a.example.com', email: 'it@example.com' }, facts, { ...paths, dnsTokenFile: '/x} evil' })).toThrow();
   });
   it('legt keine Adresse doppelt an', () => {
     for (const config of [{ certificate: 'internal', address: '192.0.2.10' }, { certificate: 'custom', address: '192.0.2.10' },

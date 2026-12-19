@@ -103,8 +103,13 @@ try {
   // Sicherung ueber die echte Route (Passwort + 2FA); die Passphrase erzeugt immer der Server.
   const created = await a.app.inject({ method: 'POST', url: '/api/v2/system/backup', payload: { ...(await stepUp(a.uid, a.totpSecret)), passphrase: 'wird ignoriert' } });
   assert.equal(created.statusCode, 200, created.body);
-  const file = created.rawPayload;
-  const GENERATED = created.headers['x-backup-passphrase'];
+  const { id: downloadId, passphrase: GENERATED, sha256 } = created.json();
+  assert.equal(created.headers['x-backup-passphrase'], undefined);
+  assert.equal((await a.app.inject({ method: 'GET', url: `/api/v2/system/backup/download/${randomUUID()}` })).statusCode, 404);
+  const download = await a.app.inject({ method: 'GET', url: `/api/v2/system/backup/download/${downloadId}` });
+  assert.equal(download.statusCode, 200, download.body);
+  const file = download.rawPayload;
+  assert.equal((await a.app.inject({ method: 'GET', url: `/api/v2/system/backup/download/${downloadId}` })).statusCode, 404, 'Sicherung zweimal abholbar');
   assert.match(GENERATED, /^([A-Za-z2-9]{5}-){5}[A-Za-z2-9]{5}$/);
   // Geloescht wird unmittelbar nach dem Ende des Downloads.
   for (let i = 0; i < 40 && (await readdir(join(temp, 'a', 'backup-tmp'))).length; i++) await new Promise(resolve => setTimeout(resolve, 50));
@@ -112,7 +117,6 @@ try {
   assert.ok(!JSON.stringify(await db.selectFrom('global_audit_log').selectAll().execute()).includes(GENERATED), 'Passphrase im Protokoll');
   const path = join(temp, 'backup.tsbackup');
   await writeFile(path, file);
-  const sha256 = created.headers['x-backup-sha256'];
   const { header: createdHeader } = await readBackupHeader(path);
   assert.equal(createdHeader.format, 2);
   assert.equal(createdHeader.kdf.N, 2 ** 18);

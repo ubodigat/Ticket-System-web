@@ -1,50 +1,62 @@
 # Prüfstand und Grenzen
 
-Stand: 13.12.2026. Diese Seite nennt, was automatisch geprüft wird und was jede Installation selbst prüfen
+Stand: 15.12.2026. Diese Seite nennt, was automatisch geprüft wird und was jede Installation selbst prüfen
 muss. Erfolgreiche Tests und ein leerer Schwachstellenscan garantieren weder Fehlerfreiheit noch das Fehlen
 aller Sicherheitslücken.
 
-Zum Image-Scan-Fix vom 13.12.2026: Die lokalen Scan-Regressionstests (Docker-Testersatz),
-Shell-Syntaxprüfung und 14 bestehende Tests in `security-audit-2026-11-04.test.ts` bestehen.
-Der Caddy-Build mit korrigiertem `x/net` sowie der vollständige Grype-Scan wurden lokal nicht
-ausgeführt; das muss der nächste Container-Job in GitHub Actions bestätigen. Der bereitgestellte
-Logauszug zeigt nur einen Medium-Fund und nicht die vollständige Liste, die zum Exitcode 2 führte.
-
 ## Automatisch in der CI bei jeder Änderung
-
-Zum MariaDB-Scan-Fix vom 13.12.2026: Scan-Regressionen, Installer-Regressionen, Shell-Syntax und
-24 vorhandene Sicherheits-/Supervisor-Tests bestehen lokal. Der separate Online-Updater-Test
-ist hier durch Windows-Dateirechte (`install: cannot change permissions`) blockiert. Der tatsächliche
-MariaDB-Paketupdate-Build, die Verschlüsselungsintegration und Grype laufen erst in der Linux-CI.
-
-Der Caddy-Build prüft zusätzlich fehlende Datei-Capabilities und startet das fertige Binary im
-Laufzeit-Image als Web-Benutzer mit leerem Capability-Bounding-Set und `no-new-privs`.
-Dies deckt den im CI-Lauf #170 aufgetretenen `spawn EPERM` ab. Dieser Linux-Starttest wird
-beim nächsten Container-Build ausgeführt; er wurde auf dem lokalen Windows-PC nicht ausgeführt.
 
 | Bereich | Prüfung | Grenze |
 | --- | --- | --- |
 | Server | Typprüfung, Build und Tests unter `app/server/test/` | Die Datenbank ist hier ein Testersatz |
 | Oberfläche | `app/server/test/web-structure.test.ts`: Syntax aller Module, Importe, unbekannte Namen, Sprachschlüssel und ob jeder API-Aufruf zu einer vorhandenen Server-Route passt | Keine echte Bedienung, Datenfelder werden nicht verglichen |
+| Schutz vor XSS | `app/server/test/html-templates.test.ts` verfolgt jeden in HTML eingesetzten Wert bis zur Quelle | Statische Analyse; wenige von Hand geprüfte Stellen stehen mit Begründung im Test |
+| Schutz jeder Anfrage | `app/server/test/request-hardening.test.ts`: Herkunft, CSRF-Token, Cookies, Kennungen, Begrenzung jeder verändernden Route, Header | Ohne echten Browser und ohne Webserver davor |
 | Datenbank | `app/tests/mariadb-*.mjs` gegen eine echte MariaDB: Schema-Abgleich, Sicherung und Wiederherstellung, gleichzeitige Ticketnummern, Blättern, Auswertung, Löschregeln (UTC und Europe/Berlin) | Kleine Datenmengen, kein Lasttest |
 | Dateiverschlüsselung | `app/tests/mariadb-encryption-at-rest.sh` sucht Klartext in den Datenbankdateien | Host-Datenträger nicht enthalten |
-| Container | `app/tests/container.sh` baut das Image, installiert beide Container und prüft Adresse, Zertifikate, Vorschau, Virenscanner und die Abschottung der Office-Vorschau | Kein echtes Let’s-Encrypt-Zertifikat |
-| Installer und Betrieb | Shell-Tests unter `app/tests/` für Installer, Sicherung, Updater und Signaturen | Docker ist teilweise simuliert |
+| Caddy | Der Build prüft die ersetzten Module im fertigen Programm und startet es als Web-Benutzer ohne Linux-Rechte | – |
+| Container | `app/tests/container.sh` baut das Image, installiert beide Container und prüft Adresse, Zertifikate (auch den Wechsel im laufenden Betrieb), Vorschau, Virenscanner, Node.js-Version und die Abschottung der Office-Vorschau | Kein echtes Let’s-Encrypt-Zertifikat |
+| Installer und Betrieb | Shell-Tests unter `app/tests/` für Installer, Sicherung und Updater | Docker ist teilweise simuliert |
+| Zertifikat vom Server | `app/tests/import-certificate.sh` mit nachgebildetem Docker; `app/tests/container.sh` mit echten Containern | certbot selbst wird nicht ausgeführt |
+| Verschlüsselung | `app/tests/container.sh`: quantensicherer Schlüsselaustausch, auch erzwungen, Ablehnung von TLS 1.2, Datenbank ohne Netz, Sicherung mit ML-KEM-1024 und Restore-Test; `app/tests/backup-roundtrip.sh`: beide Schichten einzeln, Signatur, veränderte und fremd signierte Sicherungen | Kein Test mit echten Browsern, keine unabhängige Prüfung der Kryptografie |
+| Updates | `app/tests/online-updates.sh`: Freigabe je Update, dauerhafte Erlaubnis, veränderte und zusätzliche Dateien werden abgelehnt | Ohne systemd und ohne GitHub (lokales Repository) |
+| Systempakete | `app/tests/refresh-packages.sh` mit nachgebildetem Docker: keine Updates, Neubau, jeder Fehlerfall mit Rückkehr, veränderter Code; `app/tests/container.sh` mit echten Containern | Der nächtliche Lauf selbst zeigt sich erst auf dem Server |
+| Protokollübertragung (SIEM) | `app/server/test/audit-forward.test.ts` mit einer TLS-Gegenstelle: Format, Reihenfolge, Ausfall, nicht vertrauenswürdiges Zertifikat; `app/tests/mariadb-security.mjs` mit echter Datenbank | Kein bestimmtes SIEM-Produkt |
+| Übernahme von Dependabot | `app/server/test/dependabot-automerge.test.ts` prüft Regeln und Ablauf mit nachgebildeter GitHub-API | Der Ablauf auf GitHub selbst zeigt sich erst beim ersten Pull Request |
+| Externe Kopie | `app/tests/backup-target.sh` mit nachgebildeter Freigabe; `app/tests/backup-target-samba.sh` mit echtem Samba-Server, `smbclient`, systemd-Abschottung und Ablehnung von AES-128 | Kein echtes NAS, kein Windows-Server |
 | Abhängigkeiten | `npm audit`, OSV-Scan, Scan der Container-Images (`app/tests/image-scan.sh`, zusätzlich wöchentlich) | Nur bekannte Schwachstellen; noch nicht behebbare werden nur gemeldet |
+| Laufende Oberfläche | `app/tests/dast.sh`: OWASP ZAP gegen die frisch installierten Container | Nur passiv und ohne Anmeldung, kein Penetrationstest |
+| Statische Codeanalyse | CodeQL in der Standardeinrichtung von GitHub | Steht nicht im Workflow, sondern in den Einstellungen des Repositorys |
+
+### Nachweise herunterladen
+
+An jedem Lauf der CI auf GitHub hängen unter **Artifacts** die Stückliste der npm-Pakete (`sbom-npm`) sowie die Stücklisten
+beider Images mit allen bekannten Schwachstellen, auch ohne verfügbare Korrektur, und der ZAP-Bericht
+(`sbom-and-security-reports`). Für Läufe auf `main` gibt es zusätzlich einen Herkunftsnachweis für Installationsskript und
+Manifest:
+
+```bash
+gh attestation verify install/install.sh --repo ubodigat/Ticket-System-web
+```
+
+Er belegt, dass die Dateien aus diesem Repository stammen und die CI bestanden haben. Installer und Updater werten ihn nicht aus.
 
 ## Nicht automatisch geprüft
 
+- **Unabhängige Prüfung:** Ein Penetrationstest oder Audit durch Dritte hat bisher nicht stattgefunden.
 - **Bedienung im Browser:** Es gibt noch keine automatischen Oberflächentests. Nach einem Update die eigenen
   Abläufe kurz durchgehen.
 - **Barrierefreiheit:** keine vollständige Prüfung nach WCAG 2.2 AA.
 - **Last:** kein Nachweis für bestimmte Benutzer- oder Ticketzahlen.
-- **Externe Dienste:** SMTP, LDAP, Passkey-Geräte, Let’s Encrypt, Reverse Proxy und Tunnel hängen von
-  der eigenen Umgebung ab und müssen dort getestet werden.
+- **Externe Dienste:** SMTP, LDAP, Passkey-Geräte, Let’s Encrypt (auch per DNS über Cloudflare), Reverse Proxy, Tunnel,
+  NAS-Geräte und Backup-Programme (Veeam, Synology Active Backup) hängen von der eigenen Umgebung ab und müssen dort getestet werden.
 
 ## Nach der Installation selbst prüfen
 
 1. Anmelden, Ticket anlegen, Anhang hochladen und die Vorschau öffnen.
 2. Test-E-Mail unter Systemeinstellungen › E-Mail senden, falls eingerichtet.
 3. Den Restore-Test der automatischen Sicherung ausführen ([Wiederherstellung](OPERATIONS.md#wiederherstellung)).
-4. Adresse und Zertifikat von einem Arbeitsplatz aus öffnen
+4. Die externe Kopie einrichten und nachsehen, ob die Datei am Ziel liegt
+   ([Externe Kopie](OPERATIONS.md#externe-kopie)).
+5. Adresse und Zertifikat von einem Arbeitsplatz aus öffnen
    ([Wenn die Seite nicht erreichbar ist](OPERATIONS.md#wenn-die-seite-nicht-erreichbar-ist)).

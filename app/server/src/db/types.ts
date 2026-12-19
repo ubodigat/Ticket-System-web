@@ -187,6 +187,9 @@ export interface AppSettingsTable {
   ldap_bind_password_enc: Nullable<Buffer>;
   ldap_base_dn: Nullable<string>;
   ldap_user_filter: Nullable<string>;
+  // Uebertragung des Systemprotokolls an ein SIEM (domain/auditForward.ts): Einstellung und letzter uebertragener Eintrag.
+  audit_forward_json: Nullable<string>;
+  audit_forward_cursor: Nullable<string>;
   created_at: CreatedAt;
   updated_at: UpdatedAt;
 }

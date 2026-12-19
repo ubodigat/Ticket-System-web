@@ -29,4 +29,5 @@ import './admin/groups-categories.js';
 import './admin/system-settings.js';
 import './admin/updates.js';
 import './admin/backup.js';
+import './admin/backup-target.js';
 export { AdminBoard } from './admin/core.js';

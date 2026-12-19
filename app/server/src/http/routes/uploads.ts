@@ -72,7 +72,7 @@ export function registerUploadRoutes(app: FastifyInstance, deps: ExtrasRouteDeps
       .where('created_at', '<', new Date(Date.now() - 86400000)).execute();
     for (const row of stale) if (row.id !== current) await app.db.deleteFrom('file_uploads').where('id', '=', row.id).execute();
   }
-  app.post('/api/v2/uploads', { config: { rateLimit: { max: 12, timeWindow: '1 hour', keyGenerator: req => req.ticketSession?.uid ?? req.ip } } }, async (req, reply) => {
+  app.post('/api/v2/uploads', { config: { rateLimit: { max: 12, timeWindow: '1 hour' } } }, async (req, reply) => {
     try {
       const actor = requireSession(req); const parsed = uploadRequestSchema.safeParse(req.body);
       if (!parsed.success) return reply.code(400).send({ error: 'invalid_upload', details: parsed.error.flatten() });
@@ -114,7 +114,7 @@ export function registerUploadRoutes(app: FastifyInstance, deps: ExtrasRouteDeps
           await parentAccess(actor, upload);
         } catch (error) { return routeError(app, reply, error); }
       },
-      config: { rateLimit: { max: 300, timeWindow: '1 minute', keyGenerator: req => req.ticketSession?.uid ?? req.ip } } }, async (req, reply) => {
+      config: { rateLimit: { max: 300, timeWindow: '1 minute' } } }, async (req, reply) => {
       try {
         const actor = requireSession(req); const { id, part } = req.params as { id: string; part: string };
         const index = Number(part); const buffer = req.body as Buffer;
@@ -138,7 +138,7 @@ export function registerUploadRoutes(app: FastifyInstance, deps: ExtrasRouteDeps
   // vorher blockierte ein einziger Abschluss alle anderen Konten. Security-Audit R-29: die Datei wird
   // dabei nie als Ganzes gehalten, sondern Teilstueck fuer Teilstueck (je hoechstens 8 MB) geprueft.
   const completing = new Set<string>();
-  app.post('/api/v2/uploads/:id/complete', { config: { rateLimit: { max: 12, timeWindow: '10 minutes', keyGenerator: req => req.ticketSession?.uid ?? req.ip } } }, async (req, reply) => {
+  app.post('/api/v2/uploads/:id/complete', { config: { rateLimit: { max: 12, timeWindow: '10 minutes' } } }, async (req, reply) => {
     let acquiredBy: string | null = null;
     try {
       const actor = requireSession(req); const { id } = req.params as { id: string };

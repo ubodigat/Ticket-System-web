@@ -17,7 +17,7 @@ import { validateUploadedFile, validateUploadedStream } from '../src/domain/file
 import { scanBuffer } from '../src/domain/antivirus.js';
 
 // Regressionstests zum Security-Audit vom 04.11.2026 (Stand d174169): R-29, R-30, R-31 und die
-// offenen Punkte der Checkliste. R-14 (signierte Releases) prueft app/tests/release-signature.sh.
+// offenen Punkte der Checkliste.
 const repo = new URL('../../../', import.meta.url);
 const read = (path: string) => readFileSync(new URL(path, repo), 'utf8');
 

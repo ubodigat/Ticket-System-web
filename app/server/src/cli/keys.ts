@@ -9,6 +9,9 @@ Contributors: see CONTRIBUTORS.md and CHANGES.md.
 import { loadEnv } from '../config/env.js';
 import { createDb } from '../db/connection.js';
 import { appendKekVersion, createFileKeyProvider, retireKekVersions } from '../crypto/keyProvider.js';
+import { join } from 'node:path';
+import { DNS_TOKEN_FILE, rewrapDnsToken } from '../domain/dnsToken.js';
+import { DATA } from '../supervisor/services.js';
 import { cryptoStatus, pruneRetiredDeks, reencryptAll, rewrapAllDeks, rotateAllDeks, rotateDek } from '../crypto/rotation.js';
 
 // Schluesselverwaltung (Review 11/2026, Punkt 3). Ablauf nach einem Schluessel-Leak:
@@ -24,6 +27,8 @@ async function main(): Promise<void> {
   const [command, argument] = process.argv.slice(2);
   if (!command) { console.error(USAGE); process.exitCode = 2; return; }
   const env = loadEnv();
+  // Liegt ausserhalb der Datenbank, haengt aber an derselben KEK.
+  const rewrapServerToken = () => rewrapDnsToken(createFileKeyProvider(env.KEK_FILE_PATH), join(env.DATA_DIR ?? `${DATA}/server`, DNS_TOKEN_FILE));
   const db = createDb(env, env.DB_USER && env.DB_PASSWORD ? 'schema' : 'runtime');
   try {
     switch (command) {
@@ -38,6 +43,7 @@ async function main(): Promise<void> {
       case 'rotate-kek': {
         const version = await appendKekVersion(env.KEK_FILE_PATH);
         const count = await rewrapAllDeks(db, createFileKeyProvider(env.KEK_FILE_PATH));
+        if (!(await rewrapServerToken())) console.error('WARNUNG: Das Cloudflare-Token ist nicht lesbar. Bitte in der Oberflaeche unter "Adresse & HTTPS" neu eintragen.');
         console.log(`Neue KEK-Version ${version}; ${count} DEK(s) neu umhuellt. Alte KEK erst nach "keys retire-kek" entfernen.`);
         break;
       }
@@ -68,6 +74,7 @@ async function main(): Promise<void> {
         if (status.dekKekVersions.some(version => version !== status.currentKek) || status.unboundWraps > 0) {
           throw new Error('Noch nicht alle DEKs sind mit der aktuellen KEK umhuellt -- zuerst "keys rotate-kek" abschliessen.');
         }
+        await rewrapServerToken();
         const removed = await retireKekVersions(env.KEK_FILE_PATH, new Set([status.currentKek]));
         console.log(removed.length ? `KEK-Version(en) ${removed.join(', ')} entfernt.` : 'Keine alte KEK-Version vorhanden.');
         break;

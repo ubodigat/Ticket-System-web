@@ -20,12 +20,14 @@ import { resolve4 } from 'node:dns/promises';
 import { availableMemoryMb } from './serverMemory.js';
 import { join } from 'node:path';
 import type { Env } from '../config/env.js';
+import type { KeyProvider } from '../crypto/keyProvider.js';
+import { DNS_TOKEN_FILE, checkDnsToken, isDnsToken, openDnsToken, sealDnsToken } from './dnsToken.js';
 import {
-  DEFAULT_WEB_CONFIG, buildCaddyfile, gatewayOf, isHostName, isIpv4, localAddresses, normalizeCustomCertificate, publicUrl, webConfigSchema,
+  DEFAULT_WEB_CONFIG, buildCaddyfile, gatewayOf, isAcme, isHostName, isIpv4, localAddresses, normalizeCustomCertificate, publicUrl, webConfigSchema,
   type ServerFacts, type WebConfig, type WebServerPaths
 } from './serverConfig.js';
 import { caCovers, certificateUsable, createLocalCa, issueLocalCertificate, parseLocalCa } from './localCertificates.js';
-import { storedCertificate, trustedCertificate, type CertificateInfo } from './webProbe.js';
+import { servesCertificate, storedCertificate, trustedCertificate, type CertificateInfo } from './webProbe.js';
 
 // Der Scanner haelt seine Signaturen im Arbeitsspeicher. Reicht er nicht, wuerde das Betriebssystem
 // beliebige Prozesse beenden -- dann waere das ganze Ticketsystem weg. Deshalb vorher pruefen.
@@ -41,10 +43,14 @@ interface StoredState { web: WebConfig; antivirus: { enabled: boolean; activated
 
 export interface RuntimeOptions {
   env: Env;
+  // Fuer das Cloudflare-Token der DNS-Bestaetigung; ohne ihn gibt es diese Auswahl nicht.
+  keyProvider?: KeyProvider | undefined;
   link?: SupervisorLink | undefined;
   log?: { warn(data: unknown, message: string): void; error(data: unknown, message: string): void };
   // Nur fuer Tests.
   loadConfig?: (caddyfile: string) => Promise<void>;
+  fetcher?: typeof fetch;
+  servesCertificate?: typeof servesCertificate;
   pollMs?: number;
 }
 
@@ -54,15 +60,17 @@ const RENEW_CHECK_MS = 12 * 60 * 60 * 1000;
 function failure(statusCode: number, message: string): { statusCode: number; message: string } { return { statusCode, message }; }
 
 export function createServerRuntime(options: RuntimeOptions) {
-  const { env, link, log } = options;
+  const { env, link, log, keyProvider } = options;
   const managed = !!env.DATA_DIR && (!!env.CADDY_ADMIN_SOCKET || !!options.loadConfig);
   const dir = env.DATA_DIR ?? '';
   const stateFile = join(dir, 'server.json');
   const paths: WebServerPaths = {
     adminListen: `unix/${env.CADDY_ADMIN_SOCKET ?? ''}|0660`, appUpstream: `unix/${env.LISTEN_SOCKET ?? ''}`,
     storage: env.CADDY_STORAGE_DIR ?? '/data/caddy', certFile: join(dir, 'cert.pem'), keyFile: join(dir, 'key.pem'),
-    localCertFile: join(dir, 'local-cert.pem'), localKeyFile: join(dir, 'local-key.pem'), port: 8443
+    localCertFile: join(dir, 'local-cert.pem'), localKeyFile: join(dir, 'local-key.pem'),
+    dnsTokenFile: env.DNS_TOKEN_FILE ?? '', port: 8443
   };
+  const sealedTokenFile = join(dir, DNS_TOKEN_FILE);
   const caFile = join(dir, LOCAL_CA_FILE);
   const facts: ServerFacts = {
     addresses: (env.SERVER_ADDRESSES ?? '').split(',').map(value => value.trim()).filter(isIpv4).slice(0, 8),
@@ -130,8 +138,29 @@ export function createServerRuntime(options: RuntimeOptions) {
   // Zertifikat fuer die eingestellte Adresse. Let's Encrypt: Caddy holt es selbst, deshalb zaehlt, was er
   // ausliefert (erst wenn es gueltig ist); die anderen Zertifikate hat die App selbst hinterlegt.
   async function currentCertificate(): Promise<CertificateInfo | null> {
-    if (state.web.certificate !== 'letsencrypt') return storedCertificate(await readText(state.web.certificate === 'custom' ? paths.certFile : paths.localCertFile));
+    if (!isAcme(state.web.certificate)) return storedCertificate(await readText(state.web.certificate === 'custom' ? paths.certFile : paths.localCertFile));
     return options.loadConfig || !state.web.address ? null : trustedCertificate(state.web.address, paths.port);
+  }
+  // Was beim Browser wirklich ankommt, nicht was gespeichert ist. Ueber eine IP-Adresse laesst sich das im
+  // Container nicht pruefen (null): Dort antwortet der Webserver je nach Netzwerkadresse verschieden.
+  const delivers = options.servesCertificate ?? (options.loadConfig ? null : servesCertificate);
+  async function delivery(config: WebConfig): Promise<{ active: boolean; trusted: boolean } | null> {
+    if (!delivers || config.certificate !== 'custom' || !config.address || !isHostName(config.address)) return null;
+    const pem = await readText(paths.certFile);
+    const [active, trusted] = await Promise.all([pem !== null && delivers(pem, config.address, paths.port), options.loadConfig ? null : trustedCertificate(config.address, paths.port)]);
+    return { active, trusted: trusted !== null };
+  }
+  // Nach dem Hochladen: Der Webserver uebernimmt neue Einstellungen fuer neue Verbindungen sofort; ein paar
+  // Versuche fangen eine kurze Verzoegerung ab. Kommt das Zertifikat nicht an, gilt die Aenderung als gescheitert.
+  async function requireDelivery(config: WebConfig): Promise<void> {
+    if (!delivers || config.certificate !== 'custom' || !config.address || !isHostName(config.address)) return;
+    const pem = await readText(paths.certFile) ?? '';
+    for (let attempt = 1; attempt <= 10; attempt++) {
+      if (await delivers(pem, config.address, paths.port)) return;
+      await new Promise(resolve => setTimeout(resolve, options.pollMs ?? 300));
+    }
+    log?.error({ address: config.address }, 'Das hochgeladene Zertifikat wird nicht ausgeliefert');
+    throw failure(422, 'certificate_not_served');
   }
   async function internalCa(): Promise<{ pem: string; fingerprint: string } | null> {
     const ca = managed ? await readCa() : null;
@@ -153,7 +182,16 @@ export function createServerRuntime(options: RuntimeOptions) {
     if (before && ca !== before) log?.warn({ addresses }, 'Neues Stammzertifikat erzeugt: Das bisherige gilt nicht fuer die neue Adresse. Auf den Arbeitsplaetzen austauschen.');
     return { changed: true, newCa: before !== null && ca !== before };
   }
+  const readToken = async () => (keyProvider ? openDnsToken(keyProvider, await readText(sealedTokenFile)) : null);
+  // Token fuer den Webserver bereitlegen, bevor er die Konfiguration liest. Wird es nicht gebraucht, bleibt nirgends eins liegen.
+  async function exposeToken(config: WebConfig): Promise<void> {
+    if (config.certificate !== 'letsencrypt_dns') { if (paths.dnsTokenFile) await rm(paths.dnsTokenFile, { force: true }); return; }
+    const token = await readToken();
+    if (!token || !paths.dnsTokenFile) throw failure(422, 'web_config_rejected');
+    await writeAtomic(paths.dnsTokenFile, token, 0o640);
+  }
   async function apply(config: WebConfig): Promise<{ newCa: boolean }> {
+    await exposeToken(config);
     const result = await prepareLocalCertificate(config);
     await loadConfig(buildCaddyfile(config, facts, paths));
     return result;
@@ -222,6 +260,8 @@ export function createServerRuntime(options: RuntimeOptions) {
           await new Promise(resolve => setTimeout(resolve, options.pollMs ?? 500));
         }
       }
+      // Nach einem Zuruecksetzen (cli/server.ts reset) wird das Token nicht mehr gebraucht.
+      if (state.web.certificate !== 'letsencrypt_dns') await rm(sealedTokenFile, { force: true });
       exposeUrl();
       exposeScanner();
       if (state.antivirus.enabled) link?.send({ type: 'antivirus', enabled: true });
@@ -237,27 +277,29 @@ export function createServerRuntime(options: RuntimeOptions) {
     async status() {
       const ca = await internalCa();
       const address = state.web.address ?? null;
-      const [served, dns] = await Promise.all([managed ? currentCertificate() : null, managed && !options.loadConfig && address && isHostName(address)
+      const [served, delivered, dns] = await Promise.all([managed ? currentCertificate() : null, managed ? delivery(state.web) : null, managed && !options.loadConfig && address && isHostName(address)
         ? Promise.race([resolve4(address).catch(() => [] as string[]), new Promise<string[]>(resolve => setTimeout(() => resolve([]), 3000).unref())]) : null]);
       return {
         available: managed,
-        web: { address, certificate: state.web.certificate, email: state.web.email ?? null, proxy: state.web.proxy ?? null,
+        web: { address, certificate: state.web.certificate, email: state.web.email ?? null, proxy: state.web.proxy ?? null, pqOnly: state.web.pqOnly === true,
           url: managed ? publicUrl(state.web, facts) : env.PUBLIC_BASE_URL ?? null, httpsPort: facts.httpsPort, serverAddresses: facts.addresses,
-          served, dns: dns?.slice(0, 8) ?? null, error: served && state.web.certificate === 'letsencrypt' ? null : webError,
+          served, delivery: delivered, dns: dns?.slice(0, 8) ?? null, error: served && isAcme(state.web.certificate) ? null : webError,
+          // Nur ob eins gespeichert ist -- das Token selbst verlaesst den Server nie wieder.
+          dnsToken: state.web.certificate === 'letsencrypt_dns' && await readText(sealedTokenFile) !== null,
           caFingerprint: ca?.fingerprint ?? null },
         antivirus: { enabled: state.antivirus.enabled, state: scanner, requiredMb: ANTIVIRUS_MIN_FREE_MB, freeMb: await availableMemoryMb() }
       };
     },
     ca: internalCa,
 
-    async setWeb(input: { config: WebConfig; certificatePem?: string | undefined; privateKeyPem?: string | undefined }): Promise<{ url: string; newCa: boolean }> {
+    async setWeb(input: { config: WebConfig; certificatePem?: string | undefined; privateKeyPem?: string | undefined; dnsToken?: string | undefined }): Promise<{ url: string; newCa: boolean }> {
       if (!managed) throw failure(503, 'server_settings_unavailable');
       if (busy) throw failure(409, 'web_change_in_progress');
       busy = true;
       try {
         const config = input.config;
         if (config.certificate === 'letsencrypt' && facts.httpsPort !== 443 && !config.proxy) throw failure(400, 'acme_needs_443');
-        const previous = { state: structuredClone(state), cert: await readText(paths.certFile), key: await readText(paths.keyFile) };
+        const previous = { state: structuredClone(state), cert: await readText(paths.certFile), key: await readText(paths.keyFile), token: await readText(sealedTokenFile) };
         const localFiles = [[caFile, 0o600], [paths.localCertFile, 0o640], [paths.localKeyFile, 0o640]] as const;
         const previousLocal = await Promise.all(localFiles.map(async ([file, mode]) => ({ file, mode, content: await readText(file) })));
         if (config.certificate === 'custom') {
@@ -267,8 +309,18 @@ export function createServerRuntime(options: RuntimeOptions) {
           await writeAtomic(paths.certFile, checked.certificate, 0o640);
           await writeAtomic(paths.keyFile, checked.privateKey, 0o640);
         }
+        if (config.certificate === 'letsencrypt_dns') {
+          if (!keyProvider || !paths.dnsTokenFile) throw failure(503, 'server_settings_unavailable');
+          const entered = input.dnsToken?.trim();
+          if (entered && !isDnsToken(entered)) throw failure(400, 'dns_token_invalid');
+          const token = entered || await readToken();
+          if (!token) throw failure(400, 'dns_token_required');
+          if (entered || config.address !== state.web.address) await checkDnsToken(token, config.address ?? '', options.fetcher);
+          if (entered) await writeAtomic(sealedTokenFile, await sealDnsToken(keyProvider, token), 0o600);
+        }
         const restoreFiles = async () => {
-          for (const { file, content, mode } of [{ file: paths.certFile, content: previous.cert, mode: 0o640 }, { file: paths.keyFile, content: previous.key, mode: 0o640 }, ...previousLocal]) {
+          for (const { file, content, mode } of [{ file: paths.certFile, content: previous.cert, mode: 0o640 }, { file: paths.keyFile, content: previous.key, mode: 0o640 },
+            { file: sealedTokenFile, content: previous.token, mode: 0o600 }, ...previousLocal]) {
             if (content === null) await rm(file, { force: true }); else await writeAtomic(file, content, mode);
           }
         };
@@ -276,19 +328,36 @@ export function createServerRuntime(options: RuntimeOptions) {
         let newCa = false;
         try {
           ({ newCa } = await apply(config));
+          await requireDelivery(config);
           state = { ...state, web: config };
           await persist();
         } catch (error) {
           state = previous.state;
           await restoreFiles();
-          await loadConfig(buildCaddyfile(state.web, facts, paths)).catch(err => log?.error({ err }, 'Vorherige Webkonfiguration liess sich nicht wiederherstellen'));
+          await exposeToken(state.web).then(() => loadConfig(buildCaddyfile(state.web, facts, paths))).catch(err => log?.error({ err }, 'Vorherige Webkonfiguration liess sich nicht wiederherstellen'));
           throw (error as { statusCode?: number }).statusCode ? error : failure(503, 'web_server_unreachable');
         }
-        // Ein nicht mehr benutzter privater Schluessel bleibt nicht liegen.
+        // Ein nicht mehr benutzter privater Schluessel oder ein Token bleibt nicht liegen.
         if (config.certificate !== 'custom') { await rm(paths.certFile, { force: true }); await rm(paths.keyFile, { force: true }); }
+        if (config.certificate !== 'letsencrypt_dns') await rm(sealedTokenFile, { force: true });
         exposeUrl();
         return { url: publicUrl(state.web, facts), newCa };
       } finally { busy = false; }
+    },
+
+    // Zertifikat vom Server selbst uebernehmen (domain/serverControl.ts), mit denselben Pruefungen und demselben
+    // Zurueckstellen wie beim Hochladen. Ohne Adresse ist es eine Erneuerung: Sie tauscht nur das Zertifikat aus,
+    // das gerade benutzt wird, und macht nie eine in der Oberflaeche getroffene Auswahl rueckgaengig.
+    async importCertificate(input: { address?: string | undefined; certificatePem: string; privateKeyPem: string }): Promise<{ url: string; newCa: boolean } | { skipped: 'not_in_use' | 'other_certificate' }> {
+      if (!managed) throw failure(503, 'server_settings_unavailable');
+      const renewal = input.address === undefined;
+      if (renewal && state.web.certificate !== 'custom') return { skipped: 'not_in_use' };
+      const config = webConfigSchema.safeParse({ certificate: 'custom', address: input.address ?? state.web.address, proxy: state.web.proxy, pqOnly: state.web.pqOnly });
+      if (!config.success) throw failure(400, 'invalid_address');
+      try { return await this.setWeb({ config: config.data, certificatePem: input.certificatePem || '-', privateKeyPem: input.privateKeyPem || '-' }); } catch (error) {
+        if (renewal && (error as { message?: string }).message === 'certificate_host_mismatch') return { skipped: 'other_certificate' };
+        throw error;
+      }
     },
 
     // Fuer die Ersteinrichtung: laesst sich der Virenscanner hier einschalten?

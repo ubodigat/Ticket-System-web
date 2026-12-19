@@ -108,7 +108,7 @@ Object.assign(AdminBoard, {
                     <span class="sla-overdue-icon">${Icon('triangle-alert', 16)}</span>
                     <span class="sla-overdue-copy">
                         <strong>${Utils.esc(ticket.ticketNumber || ticket.id)} · ${Utils.esc(ticket.title)}</strong>
-                        <span>${Lang.prio(ticket.prio)} · ${Lang.t('deadline')} ${Utils.fmtDate(new Date(deadline).toISOString())}</span>
+                        <span>${Utils.esc(Lang.prio(ticket.prio))} · ${Lang.t('deadline')} ${Utils.fmtDate(new Date(deadline).toISOString())}</span>
                         <span>${Lang.t('mainResponsible')}: ${Utils.esc(ownerLabel)}</span>
                         <time>${overdueText}</time>
                     </span>
@@ -136,7 +136,7 @@ Object.assign(AdminBoard, {
         const canUsers = canManageUsers || canManage2FA;
         const canReqs = isSuper || (user && user.canManageRequests);
 
-        if (isSuper) AdminBoard.showMfaPolicyHint().catch(() => {});
+        if (isSuper) AdminBoard.showOperatorHints().catch(() => {});
         const linkedTicket = new URLSearchParams(location.search).get('ticket');
         if (linkedTicket && /^[0-9a-f-]{36}$/i.test(linkedTicket)) {
             history.replaceState(null, '', location.pathname);
@@ -579,12 +579,12 @@ Object.assign(AdminBoard, {
             if (tone) card.classList.add(`card-tone-${tone}`);
             card.innerHTML = `
                 <div class="card-line card-meta-line">
-                    <span title="${Utils.esc(catList.join(', ') || '-')}">${Utils.esc(t.ticketNumber || t.id)} · ${Utils.esc(categoryText)} · ${Utils.fmtDate(t.createdAt).split(' ')[0]}</span>
+                    <span title="${Utils.esc(catList.join(', ') || '-')}">${Utils.esc(t.ticketNumber || t.id)} · ${Utils.esc(categoryText)} · ${Utils.esc(Utils.fmtDate(t.createdAt).split(' ')[0])}</span>
                 </div>
                 <div class="card-title">${Utils.esc(t.title)}</div>
                 <div class="card-line card-deadline-row">
-                    ${pendingApproval ? `<span class="card-deadline approval-badge" title="${Utils.esc(pendingApprovalEntry.requestedAt ? Lang.format('awaitingApprovalSince', { date: Utils.fmtDate(pendingApprovalEntry.requestedAt) }) : Lang.t('awaitingApproval'))}">${Icon('hourglass', 11)}${Utils.esc(Lang.t('approvals'))}</span>` : sla ? `<span class="card-deadline sla-text-${sla.tone}" title="Frist: ${Utils.esc(sla.dueDateLabel)}">${Icon(sla.overdue ? 'triangle-alert' : 'timer', 11)}${Utils.esc(sla.label)}</span>` : '<span></span>'}
-                    <span class="card-prio-outline prio-${t.prio}">${Lang.prio(t.prio)}</span>
+                    ${pendingApproval ? `<span class="card-deadline approval-badge" title="${Utils.esc(pendingApprovalEntry.requestedAt ? Lang.format('awaitingApprovalSince', { date: Utils.fmtDate(pendingApprovalEntry.requestedAt) }) : Lang.t('awaitingApproval'))}">${Icon('hourglass', 11)}${Utils.esc(Lang.t('approvals'))}</span>` : sla ? `<span class="card-deadline sla-text-${Utils.esc(sla.tone)}" title="Frist: ${Utils.esc(sla.dueDateLabel)}">${Icon(sla.overdue ? 'triangle-alert' : 'timer', 11)}${Utils.esc(sla.label)}</span>` : '<span></span>'}
+                    <span class="card-prio-outline prio-${t.prio}">${Utils.esc(Lang.prio(t.prio))}</span>
                 </div>
                 <div class="card-line card-owner-line${ownerUsername ? '' : ' is-unassigned'}">
                     ${waitingReason ? `<span class="card-icon" title="${Utils.esc(waitingReason)}">${Icon('pause-circle', 12)}</span>` : ''}
@@ -593,10 +593,10 @@ Object.assign(AdminBoard, {
                     ${t.isMajorIncident ? `<span class="t-incident-badge card-incident-badge" title="${Utils.esc(t.incidentNotice || Lang.t('majorIncident'))}">${Icon('siren', 11)}${Lang.t('majorIncident')} · ${linkedCount}</span>` : ''}
                 </div>
                 <div class="card-hover-meta" aria-hidden="true">
-                    <span title="${Lang.t('messages')}">${Icon('message-square', 12)}${t.chatCount || 0}</span>
-                    <span title="${Lang.t('internalNotesShort')}">${Icon('notebook-tabs', 12)}${t.noteCount || 0}</span>
-                    <span title="${Lang.t('attachments')}">${Icon('paperclip', 12)}${attachmentCount}</span>
-                    <span title="${Lang.format('subtasksDoneOf', { done: todoDone, total: todoTotal })}">${Icon('list-checks', 12)}${todoDone}/${todoTotal}</span>
+                    <span title="${Lang.t('messages')}">${Icon('message-square', 12)}${Utils.esc(t.chatCount || 0)}</span>
+                    <span title="${Lang.t('internalNotesShort')}">${Icon('notebook-tabs', 12)}${Utils.esc(t.noteCount || 0)}</span>
+                    <span title="${Lang.t('attachments')}">${Icon('paperclip', 12)}${Utils.esc(attachmentCount)}</span>
+                    <span title="${Lang.format('subtasksDoneOf', { done: Number(todoDone), total: Number(todoTotal) })}">${Icon('list-checks', 12)}${Utils.esc(todoDone)}/${Utils.esc(todoTotal)}</span>
                 </div>
             `;
             card.addEventListener('dragstart', (e) => {
@@ -661,29 +661,38 @@ Object.assign(AdminBoard, {
         });
     },
 
-    // Review 11/2026, Punkt 2: brauchen Admin-Konten keinen zweiten Faktor, sieht jeder Superadmin
-    // einen Hinweis mit Direktlink in die Sicherheitseinstellungen (je Person ausblendbar).
-    showMfaPolicyHint: async () => {
-        const security = (await Store.getSettings()).securityConfig || {};
+    // Hinweise fuer Superadmins mit Direktlink in die passende Einstellung (je Person ausblendbar): Admin-Konten ohne
+    // zweiten Faktor (Review 11/2026, Punkt 2) und fehlende Datenschutzhinweise.
+    showOperatorHints: async () => {
+        const settings = await Store.getSettings();
+        const security = settings.securityConfig || {};
         const viaMode = ['totp', 'passkey', 'either', 'both'].includes(security.mfaMode) && ['all', 'admin', undefined].includes(security.mfaRoles);
         const viaForce = ['all', 'admin'].includes(security.force2FA);
         const prefs = await Store.getPersonalPreferences().catch(() => ({}));
-        if (viaMode || viaForce || prefs.mfaHintDismissed || q('#mfa-policy-hint')) return;
+        if (!settings.companyBrandingConfig?.privacyUrl && !prefs.privacyHintDismissed) {
+            AdminBoard.showOperatorHint({ id: 'privacy-hint', icon: 'file-text', text: 'privacyHint', tab: 'sys-company', preference: 'privacyHintDismissed' });
+        }
+        if (!viaMode && !viaForce && !prefs.mfaHintDismissed) {
+            AdminBoard.showOperatorHint({ id: 'mfa-policy-hint', icon: 'shield-alert', text: 'mfaHint', tab: 'sys-security', preference: 'mfaHintDismissed' });
+        }
+    },
+    showOperatorHint: ({ id, icon, text, tab, preference }) => {
+        if (q(`#${id}`)) return;
         const hint = document.createElement('div');
-        hint.id = 'mfa-policy-hint';
+        hint.id = id;
         hint.className = 'callout callout-warning mfa-policy-hint';
         hint.setAttribute('role', 'status');
-        hint.innerHTML = `${Icon('shield-alert', 18)}<div><strong>${Lang.t('mfaHintTitle')}</strong><p>${Lang.t('mfaHintText')}</p></div>
-            <div class="mfa-policy-hint-actions"><button type="button" class="btn-primary btn-sm" data-act="open">${Lang.t('mfaHintOpen')}</button>
+        hint.innerHTML = `${Icon(icon, 18)}<div><strong>${Lang.t(`${text}Title`)}</strong><p>${Lang.t(`${text}Text`)}</p></div>
+            <div class="mfa-policy-hint-actions"><button type="button" class="btn-primary btn-sm" data-act="open">${Lang.t(`${text}Open`)}</button>
             <button type="button" class="btn-ghost btn-sm" data-act="dismiss">${Lang.t('mfaHintLater')}</button></div>`;
         q('main.container')?.prepend(hint);
         hint.querySelector('[data-act="open"]').onclick = async () => {
             await AdminBoard.openSystemSettings();
-            q('.sys-settings-nav [data-tab="sys-security"]')?.click();
+            q(`.sys-settings-nav [data-tab="${tab}"]`)?.click();
         };
         hint.querySelector('[data-act="dismiss"]').onclick = () => {
             hint.remove();
-            Store.patchPersonalPreferences({ mfaHintDismissed: true }).catch(error => UI.toast(error.message));
+            Store.patchPersonalPreferences({ [preference]: true }).catch(error => UI.toast(error.message));
         };
         if (window.lucide) lucide.createIcons();
     },
@@ -720,7 +729,7 @@ Object.assign(AdminBoard, {
         bar.innerHTML = Object.entries(queues).map(([key, queue]) => {
             const count = tickets.filter(queue.match).length;
             const active = AdminBoard.boardQueue === key;
-            return `<button type="button" class="queue-chip${active ? ' is-active' : ''}${key === 'sla' && count ? ' is-alert' : ''}" data-queue="${key}" aria-pressed="${active}">${Icon(queue.icon, 15)}<span>${Utils.esc(Lang.t(queue.label))}</span><span class="queue-count">${count}</span></button>`;
+            return `<button type="button" class="queue-chip${active ? ' is-active' : ''}${key === 'sla' && count ? ' is-alert' : ''}" data-queue="${Utils.esc(key)}" aria-pressed="${active}">${Icon(queue.icon, 15)}<span>${Utils.esc(Lang.t(queue.label))}</span><span class="queue-count">${count}</span></button>`;
         }).join('') + `<label class="check-row compact queue-closed"><input type="checkbox" id="board-show-closed"${AdminBoard.showClosed ? ' checked' : ''}${AdminBoard.boardQueue === 'open' ? '' : ' disabled'}><span>${Utils.esc(Lang.t('queueShowClosed'))}</span></label>`;
         bar.querySelectorAll('[data-queue]').forEach(btn => btn.onclick = () => {
             AdminBoard.boardQueue = btn.dataset.queue;

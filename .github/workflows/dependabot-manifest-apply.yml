@@ -18,6 +18,8 @@ on:
 
 permissions:
   contents: write
+  # Nur um die CI fuer den Fix-Commit zu starten (siehe unten).
+  actions: write
 
 jobs:
   apply-fix:
@@ -105,7 +107,8 @@ jobs:
 
             const { data: newCommit } = await github.rest.git.createCommit({
               owner, repo,
-              message: 'Install-Manifest nach Dependabot-Update automatisch neu erzeugen',
+              // [dependabot skip]: Dependabot darf den Branch trotz dieses Commits weiter aktualisieren.
+              message: 'Install-Manifest nach Dependabot-Update automatisch neu erzeugen\n\n[dependabot skip]',
               tree: newTree.sha,
               parents: [headSha],
             });
@@ -117,3 +120,7 @@ jobs:
             });
 
             core.info(`Fix-Commit ${newCommit.sha} auf ${headBranch} gepusht.`);
+
+            // Ein Commit mit dem eingebauten Token loest keine Pruefung aus. Ohne diesen Start bliebe der neue Stand
+            // ungeprueft; die CI selbst laeuft nur mit Leserechten.
+            await github.rest.actions.createWorkflowDispatch({ owner, repo, workflow_id: 'ci.yml', ref: headBranch });

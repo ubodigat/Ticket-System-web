@@ -9,6 +9,8 @@ Contributors: see CONTRIBUTORS.md and CHANGES.md.
 // Ticket anlegen
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
+import { checkCustomFields, customFieldValuesSchema, parseCustomFieldDefinitions } from '../../../domain/customFields.js';
+import { optionalIdField } from '../../../domain/inputFields.js';
 import { randomUUID } from 'node:crypto';
 import { requireSession } from '../session.js';
 import { routeError } from '../routeError.js';
@@ -32,8 +34,8 @@ const createTicketSchema = z.object({
   urgency: z.number().int().min(1).max(3).optional(),
   type: z.enum(['ticket', 'incident']).default('ticket'),
   incident_notice: z.string().trim().max(2000).optional(),
-  custom_fields: z.record(z.string(), z.unknown()).optional(),
-  on_behalf_of_user_id: z.string().optional()
+  custom_fields: customFieldValuesSchema.optional(),
+  on_behalf_of_user_id: optionalIdField.optional()
 });
 
 export function registerTicketCreateRoutes(app: FastifyInstance, deps: TicketsRouteDeps, helpers: TicketHelpers): void {
@@ -79,6 +81,14 @@ export function registerTicketCreateRoutes(app: FastifyInstance, deps: TicketsRo
       const assignedGroupId = parsed.data.category
         ? (await app.db.selectFrom('categories').select('auto_assign_group_id').where('name', '=', parsed.data.category).executeTakeFirst())?.auto_assign_group_id ?? null
         : null;
+
+      // Eigene Felder gegen die Vorgaben der Kategorie pruefen: Pflichtfelder, erlaubte Auswahl, Zahlen. Was die
+      // Kategorie nicht kennt, wird nicht gespeichert.
+      const fieldDefinitions = parsed.data.category
+        ? (await app.db.selectFrom('categories').select('custom_fields_json').where('name', '=', parsed.data.category).executeTakeFirst())?.custom_fields_json
+        : null;
+      const customFields = checkCustomFields(parseCustomFieldDefinitions(fieldDefinitions), parsed.data.custom_fields ?? {}, !isAdminActor);
+      if ('problem' in customFields) return reply.code(400).send({ error: customFields.problem, field: customFields.field });
 
       // "Ticket im Auftrag von" -- nur Admin/Superadmin dürfen ein Ticket im Namen einer anderen
       // Person anlegen; created_by_user_id/-username bleiben dann die Zielperson (Autor), die
@@ -126,8 +136,8 @@ export function registerTicketCreateRoutes(app: FastifyInstance, deps: TicketsRo
           status: 'Neu',
           sla_due_at: slaDueAt ? mysqlTimestamp(slaDueAt) : null,
           installation_id: deps.env.INSTALLATION_ID,
-          custom_fields_json: parsed.data.custom_fields
-            ? encryptTicketField(JSON.stringify(parsed.data.custom_fields), deks.customFields, deps, newId, 'custom_fields_json')
+          custom_fields_json: Object.keys(customFields.values).length
+            ? encryptTicketField(JSON.stringify(customFields.values), deks.customFields, deps, newId, 'custom_fields_json')
             : null
         }).execute();
       });

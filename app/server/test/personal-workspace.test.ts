@@ -222,6 +222,34 @@ describe('MFA policy enforcement', () => {
       expect((await f.post('/api/v2/mfa/login/finish', { token })).statusCode).toBe(403);
     } finally { await f.app.close(); }
   });
+  it('names the only address where passkeys work, and none for an IP address', async () => {
+    const f = await fixture();
+    try {
+      const token = (await beginAdvancedMfa(f.app, f.tables.users![0]))!.mfaToken;
+      const origins = async () => [(await f.post('/api/v2/mfa/login/status', { token })).json().passkeyOrigin, (await f.app.inject('/api/v2/mfa/passkeys')).json().origin];
+      f.deps.env.WEBAUTHN_ORIGIN = 'https://tickets.example.com:8443/';
+      expect(await origins()).toEqual(['https://tickets.example.com:8443', 'https://tickets.example.com:8443']);
+      for (const value of ['https://192.0.2.10', 'http://tickets.example.com', '', undefined]) {
+        f.deps.env.WEBAUTHN_ORIGIN = value;
+        expect(await origins()).toEqual([null, null]);
+      }
+    } finally { await f.app.close(); }
+  });
+  it('allows a replacement passkey during sign-in only after the authenticator was proven', async () => {
+    const f = await fixture();
+    try {
+      f.tables.app_settings![0].config_json = JSON.stringify({ securityConfig: { mfaMode: 'passkey' } });
+      f.tables.users![0].totp_enabled = true;
+      f.tables.user_passkeys = [{ id: 'old-address-key', user_id: uid, transports_json: '[]' }];
+      const token = (await beginAdvancedMfa(f.app, f.tables.users![0]))!.mfaToken;
+      const register = () => f.post('/api/v2/mfa/passkeys/options', { token, register: true });
+      expect((await register()).statusCode).toBe(403);
+      f.tables.mfa_flows![0].state_json = JSON.stringify({ ...JSON.parse(f.tables.mfa_flows![0].state_json), totp: true });
+      expect((await register()).statusCode).toBe(200);
+      // Der Authenticator allein genuegt bei Passkey-Pflicht weiterhin nicht.
+      expect((await f.post('/api/v2/mfa/login/finish', { token })).statusCode).toBe(403);
+    } finally { await f.app.close(); }
+  });
   it('prevents adding methods until an existing factor has been proven', async () => {
     const f = await fixture();
     try {

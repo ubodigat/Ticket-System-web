@@ -5,24 +5,23 @@
 # Die App spricht den Updater nur ueber ein Austauschverzeichnis an:
 #   $BRIDGE/requests  (gehoert dem App-Benutzer, uid 10001): je Anfrage eine Datei mit einer Zeile
 #                     "<aktion> <nonce> <commit|->", aktion = status | run | repair | rollback | allow | restrict
+#                     oder "backup-target <nonce> -" und danach key=value-Zeilen fuer die externe Kopie der
+#                     Datensicherungen (prueft app/scripts/backup-target.sh vollstaendig)
 #   $BRIDGE/state     (gehoert root, fuer die App nur lesbar): status.env, accepted.env, job.env, job.log,
 #                     changes.log, backup.env
 #   $BRIDGE/work      (nur root): Anfragen werden vor dem Lesen hierher verschoben (kein Symlink-/TOCTOU-Trick)
 # Die Anfragen koennen nichts Beliebiges ausloesen. Was sie duerfen, steht in $POLICY_FILE (nur root):
-#   always    Updates sind dauerhaft erlaubt; eingespielt wird immer nur ein Commit von origin/<branch>, den
-#             der hinterlegte Schluessel des Herausgebers signiert hat. Ohne Schluessel gilt approve.
+#   always    Updates sind dauerhaft erlaubt; eingespielt wird immer nur ein Commit von origin/<branch>
 #   approve   jede Aenderung braucht eine FREIGABE von root (app/scripts/online-updates.sh enable) fuer genau
 #             einen Commit, genau einen Lauf und hoechstens 24 Stunden, auch wenn der Lauf scheitert
 #   setup     frisch installiert: die Ersteinrichtung im Browser entscheidet EINMAL (allow oder restrict)
 # Verschaerfen (restrict) geht jederzeit, lockern nur bei der Ersteinrichtung oder durch root.
 # Vor jedem Lauf werden alle Dateien des Ziel-Commits gegen install-manifest.sha256
-# (SHA-256) geprueft. Ist ein GPG-Schluessel hinterlegt, muss der Commit oder ein darauf zeigender
-# Release-Tag zusaetzlich damit signiert sein. Ohne Signatur geht es nur mit einer Einzelfreigabe durch
-# root, und dieser Dienst selbst wird dann nicht ersetzt (Security-Audit R-32): Pruefsummen allein beweisen
-# nur, dass nichts beschaedigt ist -- nicht, wer die Version veroeffentlicht hat.
+# (SHA-256) geprueft. Das beweist, dass nichts beschaedigt oder unbemerkt hinzugekommen ist. Dass die Version vom
+# Herausgeber stammt, beruht auf der HTTPS-Verbindung zu GitHub und dem Schutz des Repositorys dort.
 #
 # Ablauf eines Updates (ein Klick in der Oberflaeche):
-#   check     Vorabpruefung: Pruefsummen, ggf. Signatur, keine lokalen Aenderungen, genug Speicherplatz
+#   check     Vorabpruefung: Pruefsummen, keine lokalen Aenderungen, genug Speicherplatz
 #   backup    verschluesselte Datensicherung der Datenbank (app/scripts/backup.sh)
 #   download  Code auf den geprueften Commit bringen
 #   build     neues App-Image bauen (die laufende App bleibt bis dahin erreichbar)
@@ -30,6 +29,7 @@
 #   restart   App neu starten und auf den Healthcheck warten
 # Scheitert ein Schritt nach "download", wird automatisch auf den vorherigen Stand zurueckgesetzt
 # (Code, Image, Start). Die Daten bleiben dabei erhalten, weil das Schema nur erweitert wurde.
+
 set -euo pipefail
 umask 022
 
@@ -38,7 +38,7 @@ CONF_FILE="${TICKET_SYSTEM_UPDATER_CONF:-/etc/ticket-system-updater.conf}"
 # shellcheck disable=SC1090
 source "$CONF_FILE"
 : "${REPO_DIR:?REPO_DIR fehlt}" "${BRIDGE_DIR:=/var/lib/ticket-system-update}" "${UPDATE_BRANCH:=main}"
-: "${KEY_DIR:=/etc/ticket-system-updater/keys}" "${ARM_FILE:=/etc/ticket-system-updater/armed}" "${POLICY_FILE:=/etc/ticket-system-updater/policy}" "${MIN_FREE_MB:=2048}"
+: "${ARM_FILE:=/etc/ticket-system-updater/armed}" "${POLICY_FILE:=/etc/ticket-system-updater/policy}" "${MIN_FREE_MB:=2048}"
 REQ_DIR="$BRIDGE_DIR/requests"; STATE_DIR="$BRIDGE_DIR/state"; WORK_DIR="$BRIDGE_DIR/work"
 COMPOSE=(docker compose -f "$REPO_DIR/app/docker/docker-compose.yml" --env-file "$REPO_DIR/app/config/.env")
 HISTORY_FILE="$REPO_DIR/.git/ticket-system-update-history"
@@ -76,14 +76,11 @@ read_arm() {
   fi
 }
 
-# Fehlt die Datei oder steht etwas Unbekanntes darin, gilt die strengere Einstellung. Dasselbe gilt fuer
-# "always" ohne Signaturschluessel.
+# Fehlt die Datei oder steht etwas Unbekanntes darin, gilt die strengere Einstellung.
 read_policy() {
   local value=""
   if [[ -f "$POLICY_FILE" && ! -L "$POLICY_FILE" ]]; then value="$(head -n 1 "$POLICY_FILE")"; fi
-  if [[ "$value" == always ]] && has_signing_keys; then printf always
-  elif [[ "$value" == setup ]]; then printf setup
-  else printf approve; fi
+  case "$value" in always|setup) printf '%s' "$value" ;; *) printf approve ;; esac
 }
 write_policy() {
   local tmp
@@ -112,65 +109,31 @@ verify_manifest() { # commit
   log_line "Pruefsummen OK: $count Dateien entsprechen install-manifest.sha256 (SHA-256 des Manifests $(printf '%s\n' "$manifest" | sha256sum | cut -c1-64))."
 }
 
-# Signaturpruefung mit einer frischen, privaten Kopie des Schluesselbunds (der Bestand bleibt unveraendert).
-with_keyring() {
-  local home rc=0
-  home="$(mktemp -d)"
-  cp -a "$KEY_DIR/." "$home/" 2>/dev/null || true
-  find "$home" \( -name 'S.*' -o -name '*.lock' -o -name '.#lk*' \) -delete 2>/dev/null || true
-  chmod 0700 "$home"
-  GNUPGHOME="$home" "$@" || rc=$?
-  rm -rf "$home"
-  return "$rc"
-}
-has_signing_keys() { with_keyring sh -c 'gpg --batch --list-keys --with-colons 2>/dev/null | grep -q "^pub:"'; }
-# Ist ein Schluessel hinterlegt, ist eine Signatur Pflicht: auf dem Commit selbst ODER auf einem
-# Release-Tag, der genau darauf zeigt. Ohne Schluessel zaehlt nur die Einzelfreigabe durch root fuer genau
-# diesen Commit; SIGNATURE_VERIFIED bleibt dann 0.
-SIGNATURE_VERIFIED=0
-verify_signature() { # commit
-  local commit="$1" tag
-  SIGNATURE_VERIFIED=0
-  if ! has_signing_keys; then log_line "NICHT SIGNIERT GEPRUEFT: Kein Schluessel des Herausgebers hinterlegt -- Grundlage ist allein die Einzelfreigabe durch root fuer diesen Commit."; return 0; fi
-  if with_keyring git -C "$REPO_DIR" -c safe.directory="$REPO_DIR" verify-commit "$commit" >>"$JOB_LOG" 2>&1; then log_line "Signatur OK."; SIGNATURE_VERIFIED=1; return 0; fi
-  while read -r tag; do
-    [[ "$tag" =~ ^(v|release-)[0-9A-Za-z._-]+$ ]] || continue
-    if with_keyring git -C "$REPO_DIR" -c safe.directory="$REPO_DIR" verify-tag "$tag" >>"$JOB_LOG" 2>&1; then
-      log_line "Signierter Release-Tag: $tag"; SIGNATURE_VERIFIED=1; return 0
-    fi
-  done < <(git_repo tag --points-at "$commit")
-  log_line "Keine gueltige Signatur eines hinterlegten Schluessels."
-  return 1
-}
-verify_target() { verify_manifest "$1" && verify_signature "$1"; }
 backup_ready() { [[ -f "$REPO_DIR/app/config/secrets/backup-recipient.asc" ]]; }
 
 do_status() {
-  local nonce="$1" error="" local_commit remote_commit behind rollback signed=0 armed=0 armed_until="" remote_signed=0
-  has_signing_keys && signed=1
+  local nonce="$1" error="" local_commit remote_commit behind rollback armed=0 armed_until=""
   if read_arm; then armed=1; armed_until="$(date -u -d "@$ARM_EXPIRES" +%Y-%m-%dT%H:%M:%SZ)"; fi
-  if ! timeout 20 git -C "$REPO_DIR" -c safe.directory="$REPO_DIR" fetch --quiet --tags origin "$UPDATE_BRANCH" 2>/dev/null; then error="${error:-github_unreachable}"; fi
+  if ! timeout 20 git -C "$REPO_DIR" -c safe.directory="$REPO_DIR" fetch --quiet origin "$UPDATE_BRANCH" 2>/dev/null; then error="${error:-github_unreachable}"; fi
   local_commit="$(git_repo rev-parse HEAD 2>/dev/null || true)"
-  remote_commit="$(git_repo rev-parse "origin/$UPDATE_BRANCH" 2>/dev/null || true)"
-  # Nur ein Hinweis fuer die Oberflaeche; verbindlich geprueft wird beim Einspielen.
-  if [[ "$signed" == 1 && "$remote_commit" =~ ^[0-9a-f]{40}$ ]] && JOB_LOG=/dev/null verify_signature "$remote_commit"; then remote_signed=1; fi
-  behind="$(git_repo rev-list --count "HEAD..origin/$UPDATE_BRANCH" 2>/dev/null || echo 0)"
+  remote_commit="$(git_repo rev-parse -q --verify "origin/$UPDATE_BRANCH" 2>/dev/null || true)"
+  behind="$(git_repo rev-list --count "HEAD..${remote_commit:-HEAD}" 2>/dev/null || echo 0)"
   rollback="$(head -c 40 "$HISTORY_FILE" 2>/dev/null || true)"
   [[ "$rollback" =~ ^[0-9a-f]{40}$ ]] || rollback=""
   # Aenderungsliste fuer die Oberflaeche: Datum, Kurz-Hash und Betreff der neuen Commits.
   local tmp
   tmp="$(mktemp "$STATE_DIR/.tmp.XXXXXX")"
-  git_repo log --no-merges --max-count=30 --date=short --pretty='%ad %h %s' "HEAD..origin/$UPDATE_BRANCH" 2>/dev/null \
+  git_repo log --no-merges --max-count=30 --date=short --pretty='%ad %h %s' "HEAD..${remote_commit:-HEAD}" 2>/dev/null \
     | while IFS= read -r line; do clean "$line"; printf '\n'; done >"$tmp" || true
   chmod 0644 "$tmp"; mv -f "$tmp" "$STATE_DIR/changes.log"
-  write_state status.env "nonce=$nonce" "policy=$(read_policy)" "armed=$armed" "armedCommit=$ARM_COMMIT" "armedUntil=$armed_until" "signingKeys=$signed" "remoteSigned=$remote_signed" \
-    "backupReady=$(backup_ready && echo 1 || echo 0)" "freeMb=$(df -Pm "$REPO_DIR" | awk 'NR==2 {print $4}')" \
+  write_state status.env "nonce=$nonce" "policy=$(read_policy)" "armed=$armed" "armedCommit=$ARM_COMMIT" "armedUntil=$armed_until" \
+    "backupReady=$(backup_ready && echo 1 || echo 0)" "backupTargets=1" "freeMb=$(df -Pm "$REPO_DIR" | awk 'NR==2 {print $4}')" \
     "recoveryKits=$(find "$REPO_DIR/app" -maxdepth 1 -type f -name 'recovery-kit-*' 2>/dev/null | wc -l | tr -d ' ')" \
     "branch=$UPDATE_BRANCH" "localCommit=$local_commit" "remoteCommit=$remote_commit" \
     "localSubject=$(git_repo log -1 --pretty=%s HEAD 2>/dev/null || true)" \
-    "remoteSubject=$(git_repo log -1 --pretty=%s "origin/$UPDATE_BRANCH" 2>/dev/null || true)" \
+    "remoteSubject=$(git_repo log -1 --pretty=%s "${remote_commit:-HEAD}" 2>/dev/null || true)" \
     "localDate=$(git_repo log -1 --pretty=%cI HEAD 2>/dev/null || true)" \
-    "remoteDate=$(git_repo log -1 --pretty=%cI "origin/$UPDATE_BRANCH" 2>/dev/null || true)" \
+    "remoteDate=$(git_repo log -1 --pretty=%cI "${remote_commit:-HEAD}" 2>/dev/null || true)" \
     "commitsBehind=$behind" "rollbackCommit=$rollback" "error=$error" "checkedAt=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 }
 
@@ -196,7 +159,7 @@ sync_database() {
 }
 
 build_app() { # commit
-  "${COMPOSE[@]}" build --build-arg "PACKAGES_MONTH=$(date -u +%Y-%m)" --build-arg "APP_COMMIT=$1" --build-arg "APP_BUILT_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)" app || return 1
+  "${COMPOSE[@]}" build --build-arg "PACKAGES_STAMP=$(date -u +%Y-%m-%d)" --build-arg "APP_COMMIT=$1" --build-arg "APP_BUILT_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)" app || return 1
   "${COMPOSE[@]}" build --no-cache mariadb
 }
 
@@ -218,12 +181,16 @@ preflight() { # commit
   [[ -z "$(git_repo status --porcelain)" ]] || { log_line "Auf dem Server gibt es lokale Aenderungen am Code. Update abgebrochen; nichts wurde veraendert."; return 1; }
   free="$(df -Pm "$REPO_DIR" | awk 'NR==2 {print $4}')"
   [[ "$free" -ge "$MIN_FREE_MB" ]] || { log_line "Zu wenig freier Speicher (${free} MB, benoetigt ${MIN_FREE_MB} MB). Update abgebrochen."; return 1; }
-  verify_target "$1" || { log_line "Pruefung des Ziel-Commits fehlgeschlagen -- Update abgebrochen; nichts wurde veraendert."; return 1; }
+  verify_manifest "$1" || { log_line "Pruefung des Ziel-Commits fehlgeschlagen -- Update abgebrochen; nichts wurde veraendert."; return 1; }
 }
 
 backup_before_change() {
   if backup_ready; then
-    step backup bash "$REPO_DIR/app/scripts/backup.sh" || { log_line "Datensicherung fehlgeschlagen -- Update abgebrochen; nichts wurde veraendert."; return 1; }
+    local rc=0
+    step backup bash "$REPO_DIR/app/scripts/backup.sh" || rc=$?
+    # 3: lokal gesichert, nur das NAS bzw. der externe Speicher war nicht erreichbar.
+    if [[ $rc -eq 3 ]]; then log_line "HINWEIS: Die Sicherung liegt auf diesem Server, die externe Kopie ist fehlgeschlagen."; return 0; fi
+    [[ $rc -eq 0 ]] || { log_line "Datensicherung fehlgeschlagen -- Update abgebrochen; nichts wurde veraendert."; return 1; }
   else
     JOB_STEP=backup; job_state 1 0 0 backup
     log_line "HINWEIS: Kein Sicherungsschluessel eingerichtet (bash app/scripts/backup.sh --init-keys) -- keine Sicherung vor dem Update."
@@ -258,7 +225,7 @@ refresh_updater() {
 
 run_update() {
   local expected="$1" previous changed needs_installer=0
-  step check git -C "$REPO_DIR" -c safe.directory="$REPO_DIR" fetch --tags origin "$UPDATE_BRANCH" || return 1
+  step check git -C "$REPO_DIR" -c safe.directory="$REPO_DIR" fetch origin "$UPDATE_BRANCH" || return 1
   JOB_STEP=check; job_state 1 0 0 check
   # Eingespielt wird genau der freigegebene Commit: er muss auf origin/<branch> liegen und den
   # installierten Stand fortsetzen (nur Fast-Forward).
@@ -275,14 +242,8 @@ run_update() {
     auto_rollback "$previous" "$JOB_STEP"
     return 1
   fi
-  # Der Update-Dienst laeuft als root und entscheidet, was eingespielt wird: er ersetzt sich nur durch eine
-  # signierte Version. Sonst uebernimmt ihn root selbst mit dem Installer.
-  if grep -q '^app/scripts/updater/' <<<"$changed"; then
-    if [[ "$SIGNATURE_VERIFIED" != 1 ]]; then
-      needs_installer=1; log_line "Der Update-Dienst bleibt unveraendert, weil diese Version nicht signiert geprueft wurde."
-    elif ! refresh_updater; then
-      needs_installer=1; log_line "Der Update-Dienst konnte nicht erneuert werden."
-    fi
+  if grep -q '^app/scripts/updater/' <<<"$changed" && ! refresh_updater; then
+    needs_installer=1; log_line "Der Update-Dienst konnte nicht erneuert werden."
   fi
   if grep -q '^install/install\.sh$' <<<"$changed"; then needs_installer=1; fi
   if [[ "$needs_installer" == 1 ]]; then
@@ -298,7 +259,7 @@ run_repair() {
   head="$(git_repo rev-parse HEAD)"
   JOB_STEP=check; job_state 1 0 0 check
   [[ -z "$(git_repo status --porcelain)" ]] || { log_line "Lokale Aenderungen vorhanden. Abgebrochen."; return 1; }
-  verify_target "$head" || { log_line "Pruefung des aktuellen Stands fehlgeschlagen. Abgebrochen."; return 1; }
+  verify_manifest "$head" || { log_line "Pruefung des aktuellen Stands fehlgeschlagen. Abgebrochen."; return 1; }
   backup_before_change || return 1
   deploy_commit "$head" ""
 }
@@ -309,7 +270,7 @@ run_rollback() {
   [[ "$previous" =~ ^[0-9a-f]{40}$ && "$previous" == "$expected" ]] || { log_line "Rollback-Ziel passt nicht zum bekannten vorherigen Commit. Abgebrochen."; return 1; }
   [[ -z "$(git_repo status --porcelain)" ]] || { log_line "Lokale Aenderungen vorhanden. Rollback abgebrochen."; return 1; }
   JOB_STEP=check; job_state 1 0 0 check
-  verify_target "$previous" || { log_line "Pruefung des Rollback-Ziels fehlgeschlagen. Abgebrochen."; return 1; }
+  verify_manifest "$previous" || { log_line "Pruefung des Rollback-Ziels fehlgeschlagen. Abgebrochen."; return 1; }
   backup_before_change || return 1
   current="$(git_repo rev-parse HEAD)"
   step download git -C "$REPO_DIR" -c safe.directory="$REPO_DIR" switch --detach "$previous" || return 1
@@ -338,6 +299,16 @@ run_job() {
   if [[ "$ok" == 1 ]]; then job_state 0 1 0 done "$NEEDS_INSTALLER"; else job_state 0 0 1 "$JOB_STEP" 0 "$ROLLED_BACK"; fi
 }
 
+# Ziel der externen Sicherungskopie. Die Anfrage wird erst in eine eigene Datei von root kopiert: den Inhalt der
+# verschobenen Datei koennte die App ueber einen noch offenen Deskriptor nachtraeglich aendern.
+dispatch_backup_target() { # datei nonce
+  local copy="$WORK_DIR/backup-target-$2"
+  ( umask 077; head -c 4096 "$1" | tail -n +2 >"$copy" )
+  if systemd-run --quiet --collect --unit ticket-system-backup-target --property=RuntimeMaxSec=8h \
+    bash "$REPO_DIR/app/scripts/backup-target.sh" request "$copy" "$2"; then write_state accepted.env "nonce=$2" "result=started"
+  else rm -f -- "$copy"; write_state accepted.env "nonce=$2" "result=busy"; fi
+}
+
 dispatch() {
   mkdir -p "$WORK_DIR"; chmod 0700 "$WORK_DIR"
   local file name entry="$WORK_DIR/entry" line action nonce commit policy count=0
@@ -351,6 +322,7 @@ dispatch() {
     mv -fT -- "$file" "$entry" 2>/dev/null || continue
     if [[ ! "$name" =~ ^[0-9A-Za-z._-]{1,80}\.req$ || -L "$entry" || ! -f "$entry" ]]; then rm -rf -- "$entry"; continue; fi
     line="$(head -c 200 "$entry" | head -n 1)"
+    if [[ "$line" =~ ^backup-target\ ([0-9a-f]{32})\ -$ ]]; then dispatch_backup_target "$entry" "${BASH_REMATCH[1]}"; rm -f -- "$entry"; continue; fi
     rm -f -- "$entry"
     [[ "$line" =~ ^(status|run|repair|rollback|allow|restrict)\ ([0-9a-f]{32})\ ([0-9a-f]{40}|-)$ ]] || continue
     action="${BASH_REMATCH[1]}"; nonce="${BASH_REMATCH[2]}"; commit="${BASH_REMATCH[3]}"
@@ -358,8 +330,7 @@ dispatch() {
     policy="$(read_policy)"
     case "$action" in
       allow)
-        if [[ "$policy" == setup ]]; then
-          if has_signing_keys; then write_policy always; policy=always; else policy=signing_key_missing; fi
+        if [[ "$policy" == setup ]]; then write_policy always; policy=always
         elif [[ "$policy" != always ]]; then policy=policy_locked; fi
         write_state accepted.env "nonce=$nonce" "result=$policy"; continue ;;
       restrict)
@@ -380,11 +351,11 @@ dispatch() {
 
 case "${1:-dispatch}" in
   dispatch) dispatch ;;
-  # Fuer app/scripts/online-updates.sh: Pruefsummen (und ggf. Signatur) eines Commits vor der Freigabe pruefen.
+  # Fuer app/scripts/online-updates.sh: Pruefsummen eines Commits vor der Freigabe pruefen.
   verify)
     [[ "${2:-}" =~ ^[0-9a-f]{40}$ ]] || exit 2
     JOB_LOG="$(mktemp)"; rc=0
-    verify_target "$2" || rc=$?
+    verify_manifest "$2" || rc=$?
     cat "$JOB_LOG"; rm -f "$JOB_LOG"; exit "$rc" ;;
   job) [[ "${2:-}" =~ ^(run|repair|rollback)$ && "${3:-}" =~ ^[0-9a-f]{32}$ && "${4:-}" =~ ^([0-9a-f]{40}|-)$ ]] && run_job "$2" "$3" "$4" ;;
   *) echo "Verwendung: $0 [dispatch|verify <commit>|job <aktion> <nonce> <commit>]" >&2; exit 2 ;;

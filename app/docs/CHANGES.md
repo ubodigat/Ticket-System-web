@@ -1,5 +1,239 @@
 # Änderungen
 
+## 16.12.2026 – Tägliche Sicherheitsupdates der Systempakete, aktuelle Abhängigkeiten
+
+**Auf bestehenden Servern nach dem Update einmal als root `bash install/install.sh` ausführen.** Erst damit läuft die tägliche
+Aktualisierung der Systempakete. Daten und Einstellungen bleiben erhalten.
+
+- **Systempakete täglich aktuell:** Sicherheitsupdates für LibreOffice, ClamAV, OpenSSL und MariaDB kamen bisher nur mit einer
+  neuen Version. Jetzt prüft der Server das jede Nacht und baut die Images nur bei Bedarf neu, mit Sicherung davor und
+  Rückkehr zum alten Stand bei einem Fehler. Den Stand zeigt **Systemeinstellungen › Info & Updates**
+  ([Ablauf](OPERATIONS.md#systempakete)).
+- **Zwei-Faktor-Pflicht:** Im Setup ist jetzt „Pflicht für alle Konten“ vorausgewählt. „Nur für Admins“ und „Keine Pflicht“
+  bleiben wählbar; bei „Keine Pflicht“ steht der Hinweis auf Art. 32 DSGVO. Bestehende Installationen ändern sich nicht.
+- **Protokollserver (SIEM):** Scheitert die Verbindung, kommt immer dieselbe Meldung, ob nun der Port geschlossen ist oder das
+  Zertifikat nicht passt. Sonst ließen sich darüber fremde Server ausforschen. Die genaue Ursache steht im Protokoll der App.
+- **E-Mail-Signatur:** Eingebettete Bilder nur noch als PNG, JPEG oder GIF. Bei Bildern von einer Internetadresse warnt die
+  Oberfläche, dass deren Betreiber das Öffnen der E-Mail sieht.
+- **Info & Updates:** Die Datenbankverbindung erschien als unverschlüsselt. Sie läuft über einen Unix-Socket ohne jedes Netz;
+  das steht jetzt dort.
+- **Anleitung certbot, Erneuerung:** Schritt 7 zeigte nur eine Angabe (`--deploy-hook …`), die allein nicht lief. Jetzt steht
+  dort ein vollständiger Befehl, der das Zertifikat erneuert und gleich übernimmt, bei jedem DNS-Anbieter. Die Prüfung am
+  Arbeitsplatz gibt es für Windows sowie macOS und Linux. Ein vollständiges Beispiel für die automatische Erneuerung mit
+  certbot-Plugin steht unter [Adresse und HTTPS](OPERATIONS.md#adresse-und-https).
+- **Pakete:** `fastify` 5.12.10, `mysql2` 3.27.0, `nodemailer` 10.6.7, `@simplewebauthn/server` 14.2.1 und `semver` 7.8.6
+  (schließt GHSA-rfgr-cjwv-66j6). Neue Basis-Images für Caddy und MariaDB 12.3, `actions/setup-node` 7.2.0.
+- **Node.js:** Der Build bricht ab, wenn das Image älter als 26.15.0 ist. Die CI prüft das auch im laufenden Container.
+- **MariaDB bleibt bei 12.3 LTS** (Pflege bis Juni 2029). 13.1 endet schon im März 2027, und nach dem Wechsel gäbe es kein
+  Zurück zur alten Version. Dependabot schlägt neue Hauptversionen von MariaDB deshalb nicht mehr vor.
+- Tests: `app/tests/refresh-packages.sh`, `certificate-guide`, `container.sh`, `audit-forward`, `request-hardening`.
+
+## 15.12.2026 – Eingaben, Anfragen und Sitzungen durchgehend abgesichert, Updates ohne Signatur
+
+Nach dem Update offene Seiten einmal neu laden. Anmeldungen bleiben gültig.
+
+- **Feldkennungen (XSS):** Die Kennung eines Zusatzfelds gelangte ungeprüft in die Oberfläche. Ein Konto, das Kategorien
+  bearbeiten darf, hätte darüber HTML einschleusen können. Server und Oberfläche sind korrigiert; die CSP hätte das Ausführen
+  von Skripten zusätzlich verhindert.
+- **Oberfläche:** Jeder Wert in einer HTML-Vorlage ist maskiert. Ein neuer Test verfolgt alle Werte und meldet ungeschützte.
+- **Anfragebegrenzung für jede Änderung**, gezählt je Person. Auch abgewiesene Uploads und unbekannte Adressen zählen jetzt
+  ([Werte](OPERATIONS.md#rate-limits)).
+- **CSRF:** Das Token gehört fest zur Sitzung. Anfragen anderer Webseiten werden auch vor der Anmeldung abgewiesen.
+- **Cookies** mit `SameSite=Strict`; über HTTPS gelten nur noch die Namen mit `__Host-`.
+- **Server prüft alles selbst:** Zusatzfelder nach den Regeln der Kategorie, alle Kennungen, Längen und Auswahlwerte. Der
+  CSV-Import nimmt höchstens 1000 Zeilen an.
+- **Schutz-Header:** `Permissions-Policy` neu, CSP enger, keine Zwischenspeicherung von Antworten der Schnittstelle. Der
+  Webserver begrenzt Größe und Dauer der Kopfzeilen.
+- **Umgebungsvariablen:** Ungültige oder erratbare Werte verhindern den Start
+  ([Umgebungsvariablen](OPERATIONS.md#umgebungsvariablen)).
+- **E-Mail-Signatur** in HTML wird beim Versand bereinigt: Gestaltung, Tabellen und Bilder bleiben, Skripte und Formulare nicht.
+- **Links in Chatnachrichten** mit mehreren Parametern (`&`) öffnen wieder die richtige Adresse.
+- **Versionen ohne Signatur:** Updater, Installer und Oberfläche prüfen keine Signaturen mehr. Schlüsseldatei,
+  `create-release.sh` und die Optionen `--key`, `--fingerprint`, `INSTALL_REF` und `INSTALL_SIGNER_FINGERPRINT` entfallen.
+  Online-Updates lassen sich wieder ohne Schlüssel dauerhaft aktivieren; als Update gilt der neueste Stand von `main`.
+  Es bleiben die SHA-256-Prüfung aller Dateien, die Freigabe und das automatische Zurücksetzen. Die Folge steht unter
+  [Bekannte Grenzen](THREAT_MODEL.md#5-bekannte-grenzen). Datensicherungen bleiben signiert.
+- **Einmalig bei hinterlegtem Signaturschlüssel:** Der bisherige Updater lehnt diese Version ab. Auf solchen Servern einmal
+  den [Installationsbefehl](../../README.md#installation-mit-einem-befehl) ausführen; Daten und Einstellungen bleiben erhalten.
+- **Pakete:** `pino` als eigene Abhängigkeit entfernt, es war ungenutzt.
+- **Neues Dokument:** [Produktanforderungen (PRD)](PRD.md).
+- Tests: `request-hardening`, `html-templates`, `env`, `server-config`, `app/tests/online-updates.sh`.
+
+## 14.12.2026 – Signierte Versionen und Sicherungen, SIEM, wählbare 2FA-Pflicht
+
+**Nach dem Update `bash install/install.sh` ausführen** und das neue Wiederherstellungs-Kit samt Passphrase sicher
+verwahren. Das bisherige Kit für ältere Sicherungen behalten.
+
+- **Versionen mit zwei Signaturen** (am 15.12.2026 wieder entfernt): OpenPGP und quantensicher ML-DSA-87. Server mit hinterlegten Schlüsseln nehmen nur noch
+  Release-Tags an, die beide tragen; ein signierter Commit genügt nicht mehr. Spätere Änderungen ohne Tag werden übergangen.
+  `create-release.sh` erzeugt beide Schlüssel, signiert, prüft und gibt den fertigen Installationsbefehl aus.
+- **Signierte Datensicherungen:** Eine veränderte oder ausgetauschte Sicherung lehnt die Wiederherstellung ab. Ältere,
+  unsignierte Sicherungen gehen nur noch mit `--allow-unsigned`.
+- **Zwei-Faktor-Pflicht wählbar:** Im Setup für alle Konten, nur für Admins (Voreinstellung) oder keine, später änderbar.
+  Eine Abschwächung steht eigens im Systemprotokoll.
+- **Häufige Passwörter** werden abgelehnt, ebenso solche aus Benutzername oder Firmenname. Geprüft wird auf dem Server.
+- **Hinweis per E-Mail** bei einer Anmeldung in einem neuen Browser.
+- **Protokoll an ein SIEM:** laufend per Syslog über TLS ([Einrichtung](OPERATIONS.md#protokoll-an-ein-siem-übertragen)).
+- **Impressum und Datenschutzhinweise** lassen sich hinterlegen und sind schon auf der Anmeldeseite verlinkt.
+- **Datenbank ohne Netz:** Die App erreicht sie über einen Unix-Socket, das interne Docker-Netz entfällt.
+- **Nur quantensichere Verbindungen** lassen sich unter Adresse & HTTPS erzwingen (voreingestellt aus).
+- **Kopie auf ein NAS nur mit AES-256:** Nötig sind Windows Server 2022 oder Samba 4.15. Ältere Geräte werden abgelehnt.
+- **Sicherung aus der Oberfläche:** Die Passphrase steht nicht mehr in einer Kopfzeile der Antwort. Der Download ist einmalig,
+  fünf Minuten gültig und an das Konto gebunden.
+- **CI:** Stücklisten (SBOM) mit vollständigem Befund, Herkunftsnachweis und Prüfung der laufenden Oberfläche mit OWASP ZAP.
+- **Neue Dokumente:** [Sicherheitsvorgaben](SECURITY_TARGET.md) und [Entwicklungsprozess mit
+  Nachweismatrix](SECURE_DEVELOPMENT.md), beides ohne Anspruch auf Konformität oder Zertifizierung.
+- **Doku korrigiert:** Eine Anmeldung über Microsoft Entra war erwähnt, ist aber nicht enthalten.
+- Tests: `security-audit-2026-12`, `audit-forward`, `backup`, `app/tests/release-signature.sh`, `online-updates.sh`,
+  `backup-roundtrip.sh`, `backup-target-samba.sh`, `dast.sh`.
+
+## 14.12.2026 – Sicherung und Wiederherstellung bei langem Installationspfad
+
+- **Langer Installationspfad:** Schlüssel erzeugen und Datensicherungen lesen scheiterte mit „failed to start gpg-agent“.
+  Der temporäre Schlüsselbund liegt jetzt unter `/run` statt neben den Sicherungen. Er wird danach gelöscht, der
+  zugehörige gpg-agent beendet.
+- **Prüfung beim Einspielen:** Eine intakte Sicherung konnte bei vielen Daten als beschädigt gelten („enthält keine
+  Benutzertabelle“). Die Datei wird jetzt einmal vollständig gelesen; abgeschnittene Sicherungen fallen weiterhin auf.
+- Vorhandene Sicherungen und Wiederherstellungs-Kits bleiben gültig.
+- Tests: `app/tests/backup-roundtrip.sh`.
+
+## 14.12.2026 – Schutz vor Quantencomputern, nur noch TLS 1.3, Dependabot auf Wunsch automatisch
+
+- **Datensicherungen quantensicher:** Neue Sicherungen sind zusätzlich zu RSA-4096 mit ML-KEM-1024 verschlüsselt.
+  `bash install/install.sh` stellt bestehende Installationen um und zeigt ein **neues Wiederherstellungs-Kit samt neuer
+  Passphrase**. Das bisherige Kit aufbewahren: Ältere Sicherungen lassen sich nur damit lesen. Bis zur Umstellung steht
+  ein Hinweis unter Systemeinstellungen › Datensicherung.
+- **Datensicherung als eigener Punkt** in den Systemeinstellungen: Stand der automatischen Sicherung, externe Kopie,
+  Sicherung erstellen und einspielen. Unter Info & Updates steht nur noch der Zeitpunkt der letzten Sicherung und ob
+  etwas zu erledigen ist.
+- **Nur noch TLS 1.3** für Browser und Datenbank. Aktuelle Browser handeln damit einen quantensicheren Schlüsselaustausch
+  aus. Geräte ohne TLS 1.3 erreichen das Ticketsystem nicht mehr. Bei einem nginx davor `proxy_ssl_protocols TLSv1.3;`
+  eintragen.
+- **Noch nicht umstellbar** sind Zertifikate, Passkeys und Signaturen von Versionen; Gründe unter
+  [Kryptografie](CRYPTOGRAPHY.md#schutz-vor-quantencomputern).
+- **ISO/IEC 27001:** Neue Seite [Beitrag des Ticketsystems](ISO27001.md) ordnet die Funktionen Anhang A zu und nennt, was
+  die Organisation selbst regeln muss.
+- **Dependabot:** Kleine Updates kann GitHub nach erfolgreicher CI selbst übernehmen, abgeschaltet bis zur Freigabe im
+  Repository ([Einrichtung](OPERATIONS.md#automatische-updates-der-abhängigkeiten-maintainer)). Kleine npm-Updates kommen
+  gesammelt und erst nach 7 Tagen; für die neu erzeugten Prüfsummen läuft die CI jetzt automatisch.
+- **Installationsskripte von npm-Paketen** laufen beim Bauen und in der CI nicht mehr.
+- Tests: `dependabot-automerge`, `server-config`, `app/tests/backup-roundtrip.sh`, `app/tests/container.sh`.
+
+## 14.12.2026 – Zertifikat direkt auf dem Server übernehmen, ohne Download und SSH
+
+- **Neuer Befehl** `app/scripts/import-certificate.sh NAME`: übernimmt ein Zertifikat von certbot direkt aus
+  `/etc/letsencrypt/live/NAME` und stellt die Adresse mit ein. Geprüft wird wie beim Hochladen; kommt das Zertifikat
+  nicht an, gelten wieder die bisherigen Einstellungen. Der private Schlüssel verlässt den Server nicht.
+- **Automatische Erneuerung:** Derselbe Befehl eignet sich als `--deploy-hook` für certbot. Er tauscht dann nur das
+  gerade benutzte Zertifikat aus. Voraussetzung ist ein certbot-Plugin für den eigenen DNS-Anbieter.
+- **Anleitung zu certbot** entsprechend gekürzt: Ein Befehl ersetzt das Herunterladen und Hochladen.
+- Die App nimmt den Befehl über einen eigenen Socket im Container entgegen, den nur ihr Benutzer erreicht. Die
+  Übernahme steht im Protokoll.
+- Tests: `server-control`, `app/tests/import-certificate.sh`, `app/tests/container.sh`.
+
+## 14.12.2026 – Hochgeladenes Zertifikat wird sofort und nachweislich ausgeliefert
+
+- **Wechsel von „Selbst signiert“ auf ein anderes Zertifikat unter derselben Adresse:** Der Webserver konnte für
+  diese Adresse weiter das selbst signierte ausliefern. Zwei Ursachen sind beseitigt: Das selbst signierte
+  Zertifikat behielt den Namen, und beide Zertifikate konnten im Webserver bis zum Neustart dieselbe Kennung haben.
+  Das Stammzertifikat auf den Arbeitsplätzen bleibt gültig.
+- **Prüfung nach dem Hochladen:** Das Ticketsystem ruft die Adresse selbst ab und vergleicht das ausgelieferte
+  Zertifikat mit dem hochgeladenen. Kommt es nicht an, gelten wieder die bisherigen Einstellungen.
+- **Neue Anzeige unter Adresse & HTTPS:** „Auslieferung“ und „Erneuerung“. Hinweise erscheinen bei fehlendem
+  Zwischenzertifikat, ab drei Wochen vor dem Ablauf und nach dem Ablauf.
+- **Anleitungen immer sichtbar:** Die Knöpfe für certbot und Cloudflare stehen unter Adresse & HTTPS dauerhaft da,
+  unabhängig vom gewählten Zertifikat.
+- **Anleitungen überarbeitet:** Befehle für root ohne `sudo`, TXT-Eintrag erst nach der Ausstellung löschen, keine
+  unnötigen Kopien des privaten Schlüssels, DNS auf allen Geräten (auch IPv6, DNS über HTTPS, Rebind-Schutz), neuer
+  Schritt „Ergebnis prüfen“, künftige Laufzeiten von Let’s Encrypt.
+- Tests: `server-runtime`, `server-config`, `web-probe`; `app/tests/container.sh` prüft den Wechsel im laufenden
+  Betrieb mit dem echten Webserver.
+
+## 14.12.2026 – Anleitungen ohne vorausgefüllte Domain
+
+- Die Anleitungen zu certbot und Cloudflare übernehmen keine Adresse mehr aus den Einstellungen. Oben steht ein leeres
+  Feld „Deine Domain“; die Befehle passen sich beim Tippen an. Ohne Eingabe steht dort `DEINE-DOMAIN`.
+- **Externe Kopie auf ein NAS:** Dialog und Anleitung erklären, dass SMB keinen 2FA-Code abfragt und deshalb ein eigenes
+  Konto nur für diesen Ordner nötig ist.
+- Sicherheitslücken werden nur noch über GitHub Security Advisories gemeldet.
+
+## 14.12.2026 – Update-Anzeige bleibt während des Neustarts stehen: behoben
+
+- Während eines Updates startet auch die Datenbank neu. Die App meldete dabei kurz „nicht angemeldet“ (401), obwohl
+  die Sitzung gültig war, und die Update-Anzeige blieb stehen. Jetzt antwortet der Server mit „vorübergehend nicht
+  verfügbar“ (503). Ohne erreichbare Datenbank gilt weiterhin niemand als angemeldet.
+- Die Anzeige behält den letzten Fortschritt, weist auf den Neustart hin und läuft danach von selbst weiter.
+- Ist die Sitzung wirklich beendet, steht das dort mit einem Link zur Anmeldung. Bisher erschien „Nur Superadmins
+  können Updates prüfen und starten“.
+
+## 14.12.2026 – Sicherungen automatisch auf ein NAS kopieren oder vom eigenen Backup-Programm abholen lassen
+
+- **Neuer Knopf „Externe Kopie einrichten“** unter Systemeinstellungen › Info & Updates und bei der Datensicherung.
+  Ist eine Kopie eingerichtet, verschwindet die Warnung „Keine externe Kopie eingerichtet“. Schlägt eine Kopie fehl,
+  steht dort der Grund.
+  - **NAS oder Windows-Freigabe (SMB):** Jede Sicherung wird nach dem Erstellen kopiert (täglich und vor jedem
+    Update). Vor dem Speichern wird die Verbindung geprüft, danach gleich die neueste Sicherung kopiert. Alte Kopien
+    werden nach der eingestellten Anzahl gelöscht (Vorgabe 30, mindestens 7).
+  - **Eigenes Backup-Programm** (Veeam, Synology Active Backup und andere): Das Programm sichert `app/backups/`. Es
+    kann nach jedem Lauf Erfolg melden.
+  - Anleitungen für beide Wege lassen sich im Dialog öffnen.
+- **Sicherheit:** Übertragen wird nur mit SMB 3 und Verschlüsselung, die Dateien sind schon vorher verschlüsselt. Das
+  Passwort liegt nur für root lesbar auf dem Server und wird nie wieder angezeigt; für ein anderes NAS oder einen
+  anderen Benutzer muss es neu eingegeben werden. Einrichten dürfen nur Superadmins nach erneuter Bestätigung.
+- **Auf der Kommandozeile:** `app/scripts/backup-target.sh`. restic und S3 funktionieren wie bisher.
+- Ist nur die externe Kopie fehlgeschlagen, läuft ein Update weiter. `backup.sh` endet dann mit Rückgabewert 3.
+- **Bestehende Installationen:** nach dem Update einmal `bash install/install.sh` als root ausführen. Erst dann
+  kennt der Dienst auf dem Server die neue Funktion; der Dialog weist darauf hin.
+- Tests: `test/backup-target.test.ts`, `app/tests/backup-target.sh`, `app/tests/backup-target-samba.sh` (echter
+  Samba-Server in der CI).
+
+## 14.12.2026 – Passkeys: verständlicher Hinweis bei falscher Adresse
+
+- Passkeys gelten nur für die eingestellte Adresse. Wer das Ticketsystem über die IP-Adresse des Servers öffnet,
+  sieht jetzt einen Hinweis mit Knopf zur richtigen Adresse. Bisher brach „Mit Passkey bestätigen“ mit der Meldung
+  `'rp.id' cannot be used with the current origin` ab. Das gilt auch beim Hinzufügen eines Passkeys.
+- **Nach einem Adresswechsel:** Passt kein vorhandener Passkey, lässt sich bei der Anmeldung nach dem
+  Authenticator-Code ein neuer einrichten. Bei Passkey-Pflicht half bisher nur ein Wiederherstellungscode.
+- Meldungen des Browsers zu Passkeys erscheinen verständlich und in der eingestellten Sprache. Lehnt der Server
+  die Passkey-Pflicht ab, nennt die Oberfläche den Grund.
+
+## 14.12.2026 – Gültiges Zertifikat für rein interne Server, Bedienfehler behoben, Vorschau vor dem Speichern
+
+- **Let’s Encrypt ohne Zugriff aus dem Internet:** Neue Auswahl unter Systemeinstellungen › Adresse & HTTPS.
+  Bestätigt wird die Domain über einen DNS-Eintrag (DNS-01) bei Cloudflare. Das Ticketsystem legt ihn an, löscht
+  ihn wieder und erneuert das Zertifikat selbst. Alle Geräte zeigen die Seite ohne Warnung.
+  - Vor dem Speichern wird geprüft, ob das Cloudflare-Token gilt und zur Domain passt.
+  - Das Token wird mit der KEK verschlüsselt gespeichert und nie wieder angezeigt. Im Klartext liegt es nur im
+    Arbeitsspeicher des Containers. Eine KEK-Rotation verschlüsselt es neu; wird ein anderes Zertifikat gewählt,
+    wird es gelöscht.
+  - Geprüft wird über öffentliche Nameserver (1.1.1.1 und 1.0.0.1), damit das interne DNS nicht stört.
+  - Caddy enthält dafür zusätzlich `caddy-dns/cloudflare v0.2.4`.
+- **Anleitungen per Knopf:** Zertifikat mit certbot holen (jeder DNS-Anbieter) und Cloudflare-Token anlegen. Die
+  Befehle enthalten die eingetragene Adresse und lassen sich kopieren.
+- **Auswahllisten** öffnen direkt am Feld, auch nach oben. Kurze Listen schwebten bisher weit darüber.
+- **Todo-Liste:** Das Symbol in der Kopfleiste wird immer geladen.
+- **Lösungsfristen:** Neue Standorte lassen sich wieder hinzufügen (Vorgabe: Montag bis Freitag).
+- **Dialoge** werden bei jedem Öffnen neu aufgebaut. Nach einer Passwortbestätigung blieben deren Knöpfe ohne
+  Funktion im nächsten Dialog stehen, zum Beispiel beim Bearbeiten einer Gruppe. Speichern und Schließen liegen
+  wieder einheitlich oben.
+- **Office-Vorschau** gibt es jetzt auch für noch nicht gespeicherte Dateien (Ticketformular, Chat) und in der
+  Wissensdatenbank. Der Server prüft die Datei wie beim Hochladen, wandelt sie abgeschottet in ein PDF um und
+  speichert nichts. Nur mit Anmeldung, höchstens 15 MB und 20 Vorschauen in 10 Minuten je Konto.
+- **Dateiprüfung:** Word-, PDF- oder Bilddateien ohne erkennbaren passenden Inhalt werden abgelehnt. Bisher wurde
+  zum Beispiel reiner Text mit der Endung `.docx` angenommen.
+
+## 13.12.2026 – Weitere Caddy-Abhängigkeiten aus dem vollständigen Image-Scan korrigiert
+
+- `github.com/klauspost/compress v1.20.2`: GHSA-fpmh-frq8-7rj8 (hoher Befund).
+- OpenTelemetry-Kern, SDK, Log-SDK und Trace auf `v1.47.0`: GHSA-q7gw-24fr-5p69 und GO-2026-6975.
+- `golang.org/x/net v0.64.0`: GO-2026-7051; ersetzt den vorherigen Fix auf `v0.62.0`.
+- Die effektiven Ersatzversionen aller sechs betroffenen Module werden im fertigen Binary geprüft.
+  Das per Digest fixierte Builder-Image enthält Go 1.27.5, das auch die Standardbibliotheksseite
+  von GO-2026-7051 korrigiert. `XCADDY_SETCAP=0` und der Starttest ohne Sonderrechte bleiben aktiv.
+- Quellen: https://github.com/klauspost/compress/security/advisories/GHSA-fpmh-frq8-7rj8,
+  https://pkg.go.dev/vuln/GO-2026-6974, https://pkg.go.dev/vuln/GO-2026-6975,
+  https://pkg.go.dev/vuln/GO-2026-7051.
+
 ## 13.12.2026 – MariaDB-Systempakete aktualisieren und beide Images vollständig prüfen
 
 - Das aktuelle MariaDB-Upstream-Image enthält noch veraltete Ubuntu-Pakete, darunter `glibc`

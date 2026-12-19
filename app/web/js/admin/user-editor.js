@@ -447,6 +447,7 @@ Object.assign(AdminBoard, {
                 return UI.toast(errText.includes('email_taken') ? Lang.t('emailTakenError')
                     : errText.includes('last_superadmin') ? Lang.t('lastSuperadminError')
                     : errText.includes('username_taken') ? Lang.t('usernameTakenError')
+                    : errText.includes('commonPassword') ? Lang.t('uwPasswordGuessable')
                     : errText.includes('password_policy_failed') ? Lang.t('uwPasswordPolicyFailed')
                     : Lang.t('saveFailedGeneric'));
             }

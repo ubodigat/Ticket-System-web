@@ -146,14 +146,18 @@ export function issueLocalCertificate(ca: LocalCa, addresses: readonly string[],
   return { certificate: leaf + ca.issuer, privateKey: privatePem(server.privateKey) };
 }
 
-// Passt das vorhandene Serverzertifikat noch (Aussteller, Adressen, Schluessel, Restlaufzeit)?
+const coveredNames = (leaf: X509Certificate) => (leaf.subjectAltName ?? '').split(', ').map(entry => entry.replace(/^(DNS|IP Address):/, ''));
+
+// Passt das vorhandene Serverzertifikat noch (Aussteller, Adressen, Schluessel, Restlaufzeit)? Es muss genau diese
+// Adressen nennen: Enthielte es noch einen Namen, der inzwischen ein anderes Zertifikat hat, koennte der Webserver
+// es dafuer ausliefern oder bei Let's Encrypt gar keines anfordern.
 export function certificateUsable(ca: LocalCa, current: LocalCertificate, addresses: readonly string[], now = new Date()): boolean {
   try {
     const leaf = new X509Certificate(current.certificate);
     const issuer = new X509Certificate(ca.issuer);
     return leaf.verify(issuer.publicKey) && leaf.checkPrivateKey(createPrivateKey(current.privateKey))
       && new Date(leaf.validFrom) <= now && new Date(leaf.validTo).getTime() > now.getTime() + RENEW_DAYS * DAY
-      && localNames(addresses).every(name => (isIpv4(name) ? leaf.checkIP(name) : leaf.checkHost(name)) !== undefined);
+      && localNames(addresses).sort().join() === coveredNames(leaf).sort().join();
   } catch { return false; }
 }
 

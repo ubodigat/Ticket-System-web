@@ -9,7 +9,6 @@ import { describe, expect, it, vi } from 'vitest';
 import { registerUsersV2Routes } from '../src/http/routes/users.js';
 import { registerSetupRoutes } from '../src/http/routes/setup.js';
 import { backupStateFrom } from '../src/http/routes/update.js';
-import { SETUP_MFA_POLICY } from '../src/domain/securityPolicy.js';
 import { buildCaddyfile } from '../src/domain/serverConfig.js';
 import { derivedKey } from '../src/crypto/derivedKeys.js';
 
@@ -117,7 +116,7 @@ describe('Punkt 2: Zwei-Faktor-Pflicht fuer Admins ab der Einrichtung', () => {
       const { mfaEnrollCode } = response.json();
       expect(mfaEnrollCode).toMatch(/^[A-Z0-9-]{8,}$/);
       const settings = writes.find(w => w.op === 'update' && w.table === 'app_settings');
-      expect(JSON.parse(settings!.values.config_json).securityConfig).toEqual(SETUP_MFA_POLICY);
+      expect(JSON.parse(settings!.values.config_json).securityConfig).toEqual({ mfaMode: 'either', mfaRoles: 'all' });
       const user = writes.find(w => w.op === 'insert' && w.table === 'users');
       expect(user!.values.role).toBe('superadmin');
       expect(user!.values.mfa_enroll_code_hash).toMatch(/^[0-9a-f]{64}$/);
@@ -130,7 +129,7 @@ describe('Punkt 2: Zwei-Faktor-Pflicht fuer Admins ab der Einrichtung', () => {
     const run = async (onlineUpdates: string | undefined, reply: string | null, antivirus?: string, possible: 'yes' | 'no_memory' | 'unavailable' = 'yes') => {
       const dir = mkdtempSync(join(tmpdir(), 'setup-bridge-'));
       for (const name of ['requests', 'state']) mkdirSync(join(dir, name));
-      if (reply) writeFileSync(join(dir, 'state', 'agent.env'), 'enabled=1\nsigning=1\n');
+      if (reply) writeFileSync(join(dir, 'state', 'agent.env'), 'enabled=1\n');
       const switched: boolean[] = [];
       const requests: string[] = [];
       const timer = setInterval(() => {
@@ -147,7 +146,6 @@ describe('Punkt 2: Zwei-Faktor-Pflicht fuer Admins ab der Einrichtung', () => {
         server: { antivirusPossible: async () => possible, setAntivirus: async enabled => { switched.push(enabled); } } });
       try {
         const before = (await app.inject({ method: 'GET', url: '/api/v1/setup/status' })).json();
-        expect(before.updatesSigned).toBe(reply !== null);
         expect(before.antivirus).toBe(possible);
         const available = before.updatesAvailable;
         const response = await app.inject({ method: 'POST', url: '/api/v1/setup/complete', payload: {
@@ -166,7 +164,6 @@ describe('Punkt 2: Zwei-Faktor-Pflicht fuer Admins ab der Einrichtung', () => {
     expect(await run(undefined, 'approve')).toMatchObject({ status: 201, result: 'off', requests: ['restrict'] });
     expect(await run('on', 'policy_locked')).toEqual({ status: 201, result: 'failed', requests: ['allow'], available: true, audited: false });
     expect(await run('on', null)).toEqual({ status: 201, result: 'unavailable', requests: [], available: false, audited: false });
-    expect(await run('on', 'signing_key_missing')).toMatchObject({ status: 201, result: 'failed', audited: false });
     expect((await run('vielleicht', 'always')).status).toBe(400);
     // Security-Audit I-5: der Virenscanner ist ohne ausdrueckliche Abwahl an -- ausser der Speicher reicht nicht.
     await run('off', 'approve'); expect(scanner).toEqual({ result: 'on', switched: [true] });
@@ -174,10 +171,6 @@ describe('Punkt 2: Zwei-Faktor-Pflicht fuer Admins ab der Einrichtung', () => {
     await run('off', 'approve', 'on', 'no_memory'); expect(scanner).toEqual({ result: 'no_memory', switched: [] });
     await run('off', 'approve', 'on', 'unavailable'); expect(scanner).toEqual({ result: 'unavailable', switched: [] });
   }, 20_000);
-
-  it('verlangt TOTP oder Passkey fuer Admin-Konten', () => {
-    expect(SETUP_MFA_POLICY).toEqual({ mfaMode: 'either', mfaRoles: 'admin' });
-  });
 });
 
 describe('Punkt 11/12/14: Oberflaeche und Transport', () => {
@@ -212,10 +205,11 @@ describe('Punkt 15: eigener abgeleiteter Schluessel je Zweck', () => {
 
 describe('Punkt 1 (Online-Update): Sicherungsstatus fuer die Oberflaeche', () => {
   it('liest backup.env robust und meldet fehlende externe Kopien', () => {
-    expect(backupStateFrom({ lastBackupAt: '2026-11-04T02:30:00Z', offsite: 'none', lastOffsiteAt: '', error: '' }))
-      .toEqual({ lastBackupAt: '2026-11-04T02:30:00Z', offsite: 'none', lastOffsiteAt: null, error: null });
+    expect(backupStateFrom({ lastBackupAt: '2026-11-04T02:30:00Z', offsite: 'none', lastOffsiteAt: '', error: '', postQuantum: '1', signed: '1' }))
+      .toEqual({ lastBackupAt: '2026-11-04T02:30:00Z', offsite: 'none', lastOffsiteAt: null, error: null, postQuantum: true, signed: true });
     expect(backupStateFrom({ lastBackupAt: '<script>', offsite: 'ftp', error: 'offsite_failed' }))
-      .toEqual({ lastBackupAt: null, offsite: 'none', lastOffsiteAt: null, error: 'offsite_failed' });
+      .toEqual({ lastBackupAt: null, offsite: 'none', lastOffsiteAt: null, error: 'offsite_failed', postQuantum: null, signed: null });
+    expect(backupStateFrom({ postQuantum: '0', signed: '0' })).toMatchObject({ postQuantum: false, signed: false });
     expect(backupStateFrom(null)).toBeNull();
   });
 });

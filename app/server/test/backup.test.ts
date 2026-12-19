@@ -9,6 +9,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   BACKUP_MAX_BYTES, BackupError, backupPassphraseProblem, createBackupWriter, decodeValue, encodeValue, fileSha256, generateBackupPassphrase, hashMatches, normalizeHash, openBackup, readBackupHeader
 } from '../src/domain/backup.js';
+import { createPendingDownloads } from '../src/domain/pendingDownloads.js';
 import { backupPreview, registerBackupRoutes } from '../src/http/routes/backup.js';
 import { fieldCipher } from '../src/crypto/fieldCrypto.js';
 import { testDek } from './helpers/testDek.js';
@@ -155,6 +156,38 @@ function backupApp(role: 'user' | 'admin' | 'superadmin', totpEnabled: boolean, 
   registerBackupRoutes(app, { env: { INSTALLATION_ID: 'install-a', ...env } as any, keyProvider: {} as any });
   return { app, audit };
 }
+
+describe('pending downloads', () => {
+  it('hands a file out once, only to the account that created it, and deletes what nobody fetches', () => {
+    vi.useFakeTimers();
+    try {
+      const removed: string[] = [];
+      const downloads = createPendingDownloads(async path => { removed.push(path); }, 1000);
+      const file = (uid: string, path: string) => ({ uid, path, name: 'x.tsbackup', size: 1 });
+      const first = downloads.add(file('a', '/1'));
+      expect(downloads.take(first, 'b')).toBeNull();
+      expect(downloads.take(first, 'a')).toMatchObject({ path: '/1' });
+      expect(downloads.take(first, 'a')).toBeNull();
+      const second = downloads.add(file('a', '/2'));
+      const other = downloads.add(file('b', '/3'));
+      const third = downloads.add(file('a', '/4'));
+      expect(removed).toEqual(['/2']);
+      expect(downloads.take(second, 'a')).toBeNull();
+      vi.advanceTimersByTime(1001);
+      expect(removed.sort()).toEqual(['/2', '/3', '/4']);
+      expect(downloads.take(third, 'a')).toBeNull();
+      expect(downloads.take(other, 'b')).toBeNull();
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('answers 404 for unknown files and 403 for other roles', async () => {
+    for (const [role, status] of [['superadmin', 404], ['admin', 403]] as const) {
+      const { app } = backupApp(role, true);
+      expect((await app.inject(`/api/v2/system/backup/download/${'a'.repeat(36)}`)).statusCode).toBe(status);
+      await app.close();
+    }
+  });
+});
 
 describe('backup routes', () => {
   const stepUp = { password: 'correct-password', totp_code: '123456' };

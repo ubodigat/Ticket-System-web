@@ -1,4 +1,4 @@
-// Datenbank-Sicherung (Systemeinstellungen > Info & Updates, nur Superadmin): Dateiformat,
+// Datenbank-Sicherung (Systemeinstellungen > Datensicherung, nur Superadmin): Dateiformat,
 // Verschluesselung und Zeilen-Kodierung -- ohne Datenbankzugriff, damit es einzeln testbar ist.
 //
 // Aufbau einer Sicherungsdatei:

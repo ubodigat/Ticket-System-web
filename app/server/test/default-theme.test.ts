@@ -36,7 +36,7 @@ describe('Standarddesign (Server)', () => {
     const f = fixture();
     try {
       for (const value of ['pink', null, true]) expect((await f.save(value)).statusCode).toBe(400);
-      expect((await f.app.inject('/api/v1/public-settings')).json()).toEqual({ companyName: 'Firma', portalName: 'Portal', defaultTheme: 'dark' });
+      expect((await f.app.inject('/api/v1/public-settings')).json()).toEqual({ companyName: 'Firma', portalName: 'Portal', defaultTheme: 'dark', imprintUrl: null, privacyUrl: null });
       f.settings.config_json = '{kaputt';
       expect((await f.app.inject('/api/v1/public-settings')).json().defaultTheme).toBe('dark');
     } finally { await f.app.close(); }

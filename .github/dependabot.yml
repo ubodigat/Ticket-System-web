@@ -1,18 +1,40 @@
 # Security-Audit R-17: ohne automatischen Update-Prozess veralten npm-Abhaengigkeiten,
 # Docker-Digests und GitHub Actions still, bis eine naechste Pruefung sie wieder findet.
+#
+# cooldown (npm, Actions): Neue Versionen erst nach einer Woche. Manipulierte Pakete fallen meist in den ersten Tagen auf und werden
+# zurueckgezogen. Fuer Updates, die eine bekannte Sicherheitsluecke schliessen, gilt die Wartezeit nicht.
+# groups: Kleine Updates gesammelt in einem Pull Request. Was davon ohne Zutun uebernommen wird, steht in
+# workflows/dependabot-automerge.yml.
 version: 2
 updates:
   - package-ecosystem: npm
     directory: /app
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      npm-klein:
+        update-types: [minor, patch]
+      npm-sicherheit:
+        applies-to: security-updates
+        update-types: [minor, patch]
   - package-ecosystem: docker
     directories:
       - /app/docker
       - /app/docker/mariadb
     schedule:
       interval: weekly
+    # MariaDB nur mit Langzeitpflege (LTS, derzeit 12.3 bis 06/2029). Die Versionen dazwischen bekommen nur etwa drei Monate
+    # lang Korrekturen, und ein Wechsel laesst sich nicht zuruecknehmen: Die Datendateien werden umgebaut, das automatische
+    # Zuruecksetzen nach einem gescheiterten Update faende keine lesbare Datenbank mehr vor. Neue Digests von 12.3 kommen
+    # weiter von selbst; die naechste LTS-Version hier bewusst eintragen.
+    ignore:
+      - dependency-name: mariadb
+        update-types: [version-update:semver-major, version-update:semver-minor]
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: monthly
+    cooldown:
+      default-days: 7

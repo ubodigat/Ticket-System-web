@@ -16,7 +16,7 @@ export interface PrivacyRouteDeps { env: Env; keyProvider: KeyProvider }
 // Auskunft und Datenexport (DSGVO Art. 15 und 20). Der Export buendelt alle Daten einer Person --
 // deshalb nur mit Passwort (und zweitem Faktor, falls eingerichtet), eng begrenzt und protokolliert.
 export function registerPrivacyRoutes(app: FastifyInstance, deps: PrivacyRouteDeps): void {
-  const rateLimit = { max: 5, timeWindow: '1 hour', keyGenerator: (req: { ticketSession?: { uid: string } | null; ip: string }) => req.ticketSession?.uid ?? req.ip };
+  const rateLimit = { max: 5, timeWindow: '1 hour' };
 
   async function send(reply: FastifyReply, actor: { uid: string; username: string }, subject: string, action: string) {
     await app.db.insertInto('global_audit_log').values({

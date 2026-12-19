@@ -1,3 +1,6 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import Fastify from 'fastify';
 import { Kysely, DummyDriver, MysqlAdapter, MysqlIntrospector, MysqlQueryCompiler } from 'kysely';
 import { describe, expect, it, vi } from 'vitest';
@@ -34,7 +37,26 @@ describe('system information', () => {
       expect(info.installation.installationId).toBe('test');
       expect(Array.isArray(info.libraries.server)).toBe(true);
       expect(response.headers['cache-control']).toBe('no-store');
+      expect(info.systemPackages).toBeNull();
     } finally { await app.close(); }
+  });
+  it('shows the state of the daily package refresh and passes on nothing unexpected', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'packages-')); mkdirSync(join(dir, 'state'));
+    const app = Fastify(); app.decorate('db', dummyDb());
+    app.addHook('onRequest', async req => { req.ticketSession = { uid: 'u', username: 'u', role: 'superadmin' }; });
+    registerSystemInfoRoutes(app, { ...deps, env: { ...deps.env, UPDATE_BRIDGE_DIR: dir, DB_SOCKET_PATH: '/run/mysqld/mysqld.sock' } });
+    const read = async (text: string) => {
+      writeFileSync(join(dir, 'state', 'packages.env'), text);
+      return (await app.inject('/api/v2/system/info')).json();
+    };
+    try {
+      const good = await read('checkedAt=2026-12-16T04:10:00Z\nok=1\nerror=\nupdatedAt=2026-12-15T04:20:00Z\n');
+      expect(good.systemPackages).toEqual({ ok: true, checkedAt: '2026-12-16T04:10:00Z', updatedAt: '2026-12-15T04:20:00Z', error: null });
+      expect(good.database.local).toBe(true);
+      expect((await read('checkedAt=2026-12-16T04:10:00Z\nok=0\nerror=check_failed\nupdatedAt=\n')).systemPackages).toEqual({ ok: false, checkedAt: '2026-12-16T04:10:00Z', updatedAt: null, error: 'check_failed' });
+      expect((await read('checkedAt=2026-12-16T04:10:00Z\nok=0\nerror=<b>x</b>\nupdatedAt=x\n')).systemPackages).toMatchObject({ updatedAt: null, error: 'failed' });
+      expect((await read('checkedAt=heute\nok=1\n')).systemPackages).toBeNull();
+    } finally { await app.close(); rmSync(dir, { recursive: true, force: true }); }
   });
 });
 

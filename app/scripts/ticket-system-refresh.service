@@ -1,0 +1,11 @@
+# Security-Audit R-46: Sicherheitsupdates der Systempakete, auch ohne neue Version des Ticketsystems.
+[Unit]
+Description=Ticket-System: Systempakete der Images aktualisieren
+Wants=docker.service network-online.target
+After=docker.service network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/env bash @REPO_DIR@/app/scripts/refresh-packages.sh
+Nice=10
+IOSchedulingClass=idle
