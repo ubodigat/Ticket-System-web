@@ -27,6 +27,15 @@ RUN gosu_path="$(command -v gosu)" \
     && test "$(gosu mysql sh -c 'echo "$HOME"')" = "$(getent passwd mysql | cut -d: -f6)" \
     && ! gosu 'mysql;id' true 2>/dev/null \
     && ! gosu unbekannt true 2>/dev/null
+# Das Ubuntu-Basis-Image (ein "Rock" von Canonical) bringt /usr/bin/pebble mit, Canonicals Dienstmanager fuer Rocks.
+# Auch das ist ein Go-Programm mit fest eingebauter Go-Laufzeit, kein dpkg-Paket, und apt aktualisiert es nie. MariaDB
+# startet ueber docker-entrypoint.sh und braucht pebble nicht. Danach darf kein Go-Programm mehr im Image stecken: bringt
+# ein neues Basis-Image wieder eines mit, bricht schon der Build ab und nicht erst der Image-Scan.
+RUN rm -rf /usr/bin/pebble /var/lib/pebble \
+    && go_programs="$(find / -xdev -type f -perm /111 -exec grep -laF 'Go buildinf:' {} + || true)" \
+    && if [ -n "$go_programs" ]; then \
+         printf 'Go-Programm im Datenbank-Image, apt aktualisiert es nicht:\n%s\n' "$go_programs" >&2; exit 1; \
+       fi
 # Den Socket erreichen nur die Datenbank selbst und der App-Dienst (Gruppe 10001, server/src/supervisor/services.ts) --
 # nicht Webserver, Office-Vorschau und Virenscanner, die im selben Container wie die App laufen. Ein neues, leeres
 # Docker-Volume uebernimmt Eigentuemer und Rechte dieses Verzeichnisses.
