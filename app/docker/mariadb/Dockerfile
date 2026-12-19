@@ -6,6 +6,27 @@ RUN apt-get update \
     && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libc6)" ge '2.39-0ubuntu8.13' \
     && mariadbd --version \
     && rm -rf /var/lib/apt/lists/*
+# gosu ist ein Go-Programm mit eigener, fest eingebauter Go-Laufzeit; apt aktualisiert es nicht, und der Image-Scan
+# meldet deren Schwachstellen. Der Einstiegspunkt braucht es nur fuer "exec gosu mysql ...". setpriv aus util-linux
+# leistet dasselbe (Benutzer, Gruppe, Zusatzgruppen, HOME) und bekommt Sicherheitsupdates mit den Ubuntu-Paketen oben.
+RUN gosu_path="$(command -v gosu)" \
+    && rm -f "$gosu_path" \
+    && printf '%s\n' \
+       '#!/bin/sh' \
+       '# Ersatz fuer gosu (siehe Dockerfile): startet ein Programm unter einem benannten Benutzer.' \
+       'set -eu' \
+       'case "${1:-}" in ""|*[!a-z_]*) echo "gosu-Ersatz: nur ein Benutzername ist erlaubt" >&2; exit 64;; esac' \
+       'user="$1"; shift' \
+       'home="$(getent passwd "$user" | cut -d: -f6)"' \
+       '[ -n "$home" ] || { echo "gosu-Ersatz: unbekannter Benutzer $user" >&2; exit 64; }' \
+       'export HOME="$home"' \
+       'exec setpriv --reuid="$user" --regid="$user" --init-groups -- "$@"' \
+       > "$gosu_path" \
+    && chmod 0755 "$gosu_path" \
+    && test "$(gosu mysql id -un):$(gosu mysql id -gn)" = 'mysql:mysql' \
+    && test "$(gosu mysql sh -c 'echo "$HOME"')" = "$(getent passwd mysql | cut -d: -f6)" \
+    && ! gosu 'mysql;id' true 2>/dev/null \
+    && ! gosu unbekannt true 2>/dev/null
 # Den Socket erreichen nur die Datenbank selbst und der App-Dienst (Gruppe 10001, server/src/supervisor/services.ts) --
 # nicht Webserver, Office-Vorschau und Virenscanner, die im selben Container wie die App laufen. Ein neues, leeres
 # Docker-Volume uebernimmt Eigentuemer und Rechte dieses Verzeichnisses.

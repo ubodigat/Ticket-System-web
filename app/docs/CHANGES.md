@@ -1,5 +1,13 @@
 # Änderungen
 
+## 19.12.2026 – Datenbank-Image ohne gosu
+
+- **Image-Prüfung:** Das offizielle MariaDB-Image bringt `gosu` mit, ein Go-Programm mit fest eingebauter Go-Laufzeit
+  (go1.27.3). Deren Schwachstellen (unter anderem GO-2026-7051, GO-2026-7052, GO-2026-7037, GO-2026-7038, hoch) lassen sich
+  per Paketupdate nicht beheben. Das Datenbank-Image ersetzt `gosu` jetzt durch ein kurzes Skript mit `setpriv` aus
+  util-linux, das die Sicherheitsupdates der Ubuntu-Pakete bekommt. Der Wechsel auf den Benutzer `mysql` funktioniert wie
+  zuvor; der Build prüft Benutzer, Gruppe, `HOME` und lehnt andere Angaben ab.
+
 ## 19.12.2026 – Englisch durchgängig
 
 - **Oberfläche:** Noch fest deutsche Texte stehen jetzt in beiden Sprachdateien, unter anderem Kontextmenü, Tabellen- und
