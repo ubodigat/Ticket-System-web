@@ -27,11 +27,26 @@ export interface SecurityPolicy {
 // solange eine frische Installation securityConfig nie explizit gespeichert hat, bleibt das
 // Verhalten unveraendert (5 Fehlversuche/15 Minuten Sperre/8h Sitzung). Unsichere
 // Deaktivierungswerte (0/negativ) werden nicht uebernommen, sondern auf diese Defaults abgebildet.
-// Zwei-Faktor-Pflicht fuer Admin-Konten (TOTP oder Passkey), die das Setup fuer jede neue Installation
-// speichert (Review 11/2026, Punkt 2). Bestehende Installationen werden bewusst nicht stillschweigend
+// Zwei-Faktor-Pflicht (TOTP oder Passkey), die das Setup fuer jede neue Installation speichert. Bestehende Installationen werden bewusst nicht stillschweigend
 // umgestellt (Admins ohne zweiten Faktor koennten sich aussperren) -- die Oberflaeche weist
 // Superadmins stattdessen auf die fehlende Pflicht hin.
-export const SETUP_MFA_POLICY = { mfaMode: 'either', mfaRoles: 'admin' } as const;
+// Wahl im Setup: fuer wen der zweite Faktor Pflicht ist. Voreingestellt ist "all" (Security-Audit R-41). "none" bleibt
+// bewusst moeglich und nimmt die Pflicht auch Admins; das Setup nennt die Folgen, die Wahl steht im Systemprotokoll.
+export const SETUP_MFA_CHOICES = {
+  all: { mfaMode: 'either', mfaRoles: 'all' },
+  admin: { mfaMode: 'either', mfaRoles: 'admin' },
+  none: { mfaMode: 'disabled', mfaRoles: 'all' }
+} as const;
+
+// Staerke der Zwei-Faktor-Pflicht je Kontoart (0 keine, 1 ein Verfahren, 2 beide) -- um beim Speichern eine Abschwaechung zu erkennen.
+export function mfaStrength(sec: Record<string, any> | undefined): { user: number; admin: number } {
+  const strength = (role: 'user' | 'admin') => {
+    const applies = !sec?.mfaRoles || sec.mfaRoles === 'all' || sec.mfaRoles === role;
+    const byMode = !applies ? 0 : sec?.mfaMode === 'both' ? 2 : ['totp', 'passkey', 'either'].includes(sec?.mfaMode) ? 1 : 0;
+    return Math.max(byMode, sec?.force2FA === 'all' || sec?.force2FA === role ? 1 : 0);
+  };
+  return { user: strength('user'), admin: strength('admin') };
+}
 const SAFE_DEFAULTS: SecurityPolicy = {
   force2FA: 'none',
   sessionTimeoutMinutes: 480,

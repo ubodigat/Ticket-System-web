@@ -67,7 +67,7 @@ export function registerAvatarRoutes(app: FastifyInstance, deps: UsersRouteDeps)
 
   app.post('/api/v2/users/me/avatar/image', {
     bodyLimit: 512 * 1024,
-    config: { rateLimit: { max: 20, timeWindow: '1 hour', keyGenerator: req => req.ticketSession?.uid ?? req.ip } }
+    config: { rateLimit: { max: 20, timeWindow: '1 hour' } }
   }, async (req, reply) => {
     try {
       const session = requireSession(req);

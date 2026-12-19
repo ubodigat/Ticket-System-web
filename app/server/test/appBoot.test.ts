@@ -87,6 +87,33 @@ describe('buildApp – Boot- und Verdrahtungs-Smoke-Test', () => {
     expect(res.statusCode).toBe(401);
   });
 
+  it('nicht erreichbare Datenbank: 503 statt 401, damit niemand faelschlich als abgemeldet gilt', async () => {
+    const down = new Kysely<Database>({
+      dialect: {
+        createAdapter: () => new MysqlAdapter(),
+        createDriver: () => Object.assign(new DummyDriver(), { acquireConnection: async () => { throw new Error('connect ECONNREFUSED mariadb-intern:3306'); } }),
+        createIntrospector: db => new MysqlIntrospector(db),
+        createQueryCompiler: () => new MysqlQueryCompiler()
+      }
+    });
+    const probe = await buildApp({ env: fakeEnv(), db: down, keyProvider: fakeKeyProvider() });
+    try {
+      await probe.ready();
+      const value = probe.signCookie(Buffer.from(JSON.stringify({ sid: 's', uid: 'u', iat: Date.now() })).toString('base64url'));
+      const res = await probe.inject({ method: 'GET', url: '/api/v2/users/me', cookies: { ticket_session: value } });
+      expect(res.statusCode).toBe(503);
+      expect(res.json()).toEqual({ error: 'temporarily_unavailable' });
+      // Ohne bzw. mit gefaelschtem Cookie bleibt es bei 401; statische Dateien kommen weiterhin.
+      expect((await probe.inject({ method: 'GET', url: '/api/v2/users/me' })).statusCode).toBe(401);
+      expect((await probe.inject({ method: 'GET', url: '/api/v2/users/me', cookies: { ticket_session: value + 'x' } })).statusCode).toBe(401);
+      expect((await probe.inject({ method: 'GET', url: '/style.css', cookies: { ticket_session: value } })).statusCode).toBe(200);
+      // Datenbank erreichbar, Sitzung aber nicht vorhanden: weiterhin abgemeldet.
+      expect((await app.inject({ method: 'GET', url: '/api/v2/users/me', cookies: { ticket_session: app.signCookie(Buffer.from(JSON.stringify({ sid: 's', uid: 'u', iat: Date.now() })).toString('base64url')) } })).statusCode).toBe(401);
+    } finally {
+      await probe.close();
+    }
+  });
+
   it('Admin-only-Routen antworten ohne Sitzung ebenfalls mit 401, nicht mit 500', async () => {
     const res = await app.inject({ method: 'GET', url: '/api/v2/users' });
     expect(res.statusCode).toBe(401);

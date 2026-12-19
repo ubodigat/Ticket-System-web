@@ -9,6 +9,7 @@ Contributors: see CONTRIBUTORS.md and CHANGES.md.
 // V2 Settings & Categories API - Systemeinstellungen (nur Superadmin schreibend) + Kategorien
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
+import { idField, optionalIdField, passwordField, singleLine } from '../../domain/inputFields.js';
 import { randomUUID } from 'node:crypto';
 import { requireSession, requireAdmin, requireSuperadmin } from './session.js';
 import { routeError } from './routeError.js';
@@ -25,6 +26,9 @@ import { currentTicketSequence } from '../../domain/ticketCounter.js';
 import { recalculateOpenTickets, SLA_SETTING_KEYS } from '../../domain/slaCalendar.js';
 import { isTimeZone } from '../../domain/sla.js';
 import { modulesFromConfig } from '../../domain/modules.js';
+import { legalUrlSchema } from '../../domain/legalLinks.js';
+import { mfaStrength } from '../../domain/securityPolicy.js';
+import { THEMES } from '../../domain/appearance.js';
 import { MAX_UPLOAD_LIMIT_MB, MIN_UPLOAD_LIMIT_MB, uploadLimitBytesFromConfig } from '../../domain/uploadLimits.js';
 import { contactVisibilitySchema, forbiddenSettingsKey, hasPermission, loadPermissions, SELF_SERVICE_FIELDS } from '../../domain/adminPermissions.js';
 import { categoryFaqSchema, parseCategoryFaq } from '../../domain/categoryFaq.js';
@@ -36,8 +40,9 @@ export interface SettingsRouteDeps {
 }
 
 const customFieldSchema = z.object({
-  id: z.string().trim().min(1).max(64),
-  label: z.string().trim().min(1).max(128),
+  // Steht in der Oberflaeche in HTML-Attributen: nur einfache Schluessel.
+  id: idField,
+  label: singleLine(128).min(1),
   type: z.enum(['text', 'number', 'select']),
   required: z.boolean().default(false),
   options: z.array(z.string().max(128)).max(50).optional()
@@ -45,14 +50,14 @@ const customFieldSchema = z.object({
 
 const createCategorySchema = z.object({
   name: z.string().trim().min(1).max(128),
-  auto_assign_group_id: z.string().nullable().optional(),
+  auto_assign_group_id: optionalIdField.nullable().optional(),
   custom_fields: z.array(customFieldSchema).max(50).default([]),
   show_in_portal: z.boolean().default(true)
 });
 
 const updateCategorySchema = z.object({
   name: z.string().trim().min(1).max(128).optional(),
-  auto_assign_group_id: z.string().nullable().optional(),
+  auto_assign_group_id: optionalIdField.nullable().optional(),
   custom_fields: z.array(customFieldSchema).max(50).optional(),
   show_in_portal: z.boolean().optional(),
   locked: z.boolean().optional(),
@@ -82,7 +87,7 @@ const holidaysSchema = z.array(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)).max(366)
 // Standorte mit eigener Zeitzone: gelten fuer Tickets der zugeordneten Gruppen (domain/slaCalendar.ts).
 export const slaCalendarsSchema = z.array(z.object({
   name: z.string().trim().min(1).max(100),
-  timeZone: z.string().refine(isTimeZone, 'invalid_time_zone'),
+  timeZone: z.string().max(100).refine(isTimeZone, 'invalid_time_zone'),
   groupIds: z.array(z.string().uuid()).min(1).max(200),
   start: clockTime.default('08:00'),
   end: clockTime.default('17:00'),
@@ -94,8 +99,16 @@ export const slaCalendarsSchema = z.array(z.object({
   return new Set(ids).size === ids.length;
 }, 'group_in_several_calendars');
 
+const emailOrEmpty = z.union([z.literal(''), z.string().trim().email().max(255)]);
+
+const settingsBodySchema = z.object({
+  companyName: singleLine(255).optional(),
+  portalName: singleLine(255).optional(),
+  config: z.record(z.string(), z.unknown()).optional()
+});
+
 const settingsConfigSchema = z.object({
-  slaHoursByPriority: z.record(z.string(), z.number().int().positive().max(24 * 365)).optional(),
+  slaHoursByPriority: z.partialRecord(z.enum(['Niedrig', 'Normal', 'Hoch', 'Kritisch']), z.number().int().positive().max(24 * 365)).optional(),
   // "Frist auch Benutzern anzeigen" -- dezenter SLA-Hinweis im Benutzer-Dashboard (ohne Alarmfarben).
   showSlaToUsers: z.boolean().optional(),
   // Zeiterfassung: Taetigkeitsbeschreibung beim Beenden verlangen (Standard: ja).
@@ -107,7 +120,7 @@ const settingsConfigSchema = z.object({
     enabled: z.boolean().optional(),
     start: clockTime,
     end: clockTime,
-    days: z.array(z.number().int().min(0).max(6)),
+    days: z.array(z.number().int().min(0).max(6)).max(7),
     // Individuelle Zeiten je Wochentag (überschreibt start/end für den jeweiligen Tag, wenn
     // vorhanden) und Feiertage (YYYY-MM-DD) -- an diesen Tagen läuft keine Lösungsfrist.
     perDay: perDaySchema.optional(),
@@ -154,16 +167,17 @@ const settingsConfigSchema = z.object({
   uploadConfig: z.object({ maxFileMb: z.number().int().min(MIN_UPLOAD_LIMIT_MB).max(MAX_UPLOAD_LIMIT_MB) }).strict().optional(),
   // Profilbilder aktiv (anpassbar) oder ganz aus (siehe domain/avatar.ts).
   avatarConfig: z.object({ enabled: z.boolean() }).strict().optional(),
+  appearanceConfig: z.object({ defaultTheme: z.enum(THEMES) }).strict().optional(),
   approvalWorkflow: z.object({
     enabled: z.boolean().default(false),
-    priorities: z.array(z.enum(['Niedrig', 'Normal', 'Hoch', 'Kritisch'])).default([]),
-    fallbackApproverUserId: z.string().nullable().optional(),
+    priorities: z.array(z.enum(['Niedrig', 'Normal', 'Hoch', 'Kritisch'])).max(4).default([]),
+    fallbackApproverUserId: optionalIdField.nullable().optional(),
     // Ersatzperson je Kategorie bzw. Gruppe (Abteilung), vor der allgemeinen Ersatzperson
     // (Reihenfolge siehe domain/approvalRouting.ts).
     fallbackRules: z.array(z.object({
       type: z.enum(['group', 'category']),
       target: z.string().trim().min(1).max(128),
-      userId: z.string().trim().min(1).max(64)
+      userId: idField
     }).strict()).max(300).optional()
   }).optional(),
   // Feldnamen/-werte entsprechen exakt der lokalen Version vom 07.10.2026 (vorher ein eigenes,
@@ -191,15 +205,15 @@ const settingsConfigSchema = z.object({
   // für App/E-Mail und ob die Person das selbst anpassen darf (appLocked/emailLocked) -- siehe
   // Store.resolveNotifPref im Frontend, das genau diese Struktur mit den persönlichen
   // Einstellungen der jeweiligen Person kombiniert.
-  notifPolicy: z.record(z.string(), z.record(z.string(), z.object({
+  notifPolicy: z.record(z.string().regex(/^[A-Za-z0-9_-]{1,64}$/), z.partialRecord(z.enum(['user', 'admin', 'superadmin']), z.object({
     defaultApp: z.boolean().optional(),
     defaultEmail: z.boolean().optional(),
     appLocked: z.boolean().optional(),
     emailLocked: z.boolean().optional()
-  }))).optional(),
+  }))).refine(value => Object.keys(value).length <= 100, 'too_many_entries').optional(),
   emailAdvancedConfig: z.object({
-    replyTo: z.string().trim().max(255).nullable().optional(),
-    bccArchive: z.string().trim().max(255).nullable().optional(),
+    replyTo: emailOrEmpty.nullable().optional(),
+    bccArchive: emailOrEmpty.nullable().optional(),
     template: z.string().max(20000).optional(),
     htmlEnabled: z.boolean().optional(),
     // Einzige Signatur-Einstellung im System (vorher zusätzlich doppelt in
@@ -214,18 +228,18 @@ const settingsConfigSchema = z.object({
     smimeCertificatePem: z.string().max(20000).optional(),
     smimePrivateKeyPem: z.string().max(20000).optional(),
     smimePassphrase: z.string().max(512).optional(),
-    dkimSelector: z.string().trim().max(128).optional(),
-    dkimDomain: z.string().trim().max(255).optional(),
+    dkimSelector: z.string().trim().max(128).regex(/^[A-Za-z0-9._-]*$/, 'invalid_selector').optional(),
+    dkimDomain: z.string().trim().max(255).regex(/^[A-Za-z0-9.-]*$/, 'invalid_domain').optional(),
     dkimPrivateKeyPem: z.string().max(20000).optional()
   }).optional(),
   companyBrandingConfig: z.object({
     // Verweis auf ein hochgeladenes Logo (file_uploads, purpose company_logo) statt eines Base64-Texts.
     logoUploadId: z.string().uuid().optional(),
-    supportEmail: z.string().trim().max(255).optional(),
-    phone: z.string().trim().max(80).optional(),
+    supportEmail: emailOrEmpty.optional(),
+    phone: singleLine(80).optional(),
     address: z.string().max(1000).optional(),
-    imprintUrl: z.string().trim().max(500).optional(),
-    privacyUrl: z.string().trim().max(500).optional(),
+    imprintUrl: legalUrlSchema.optional(),
+    privacyUrl: legalUrlSchema.optional(),
     // Felder aus der lokalen Version vom 07.10.2026, die bisher auf dieser Seite fehlten.
     department: z.string().trim().max(255).optional(),
     timezone: z.string().trim().max(100).refine(isTimeZone, 'Invalid time zone').optional(),
@@ -241,13 +255,14 @@ const settingsConfigSchema = z.object({
 }).partial();
 
 const smtpConfigSchema = z.object({
-  host: z.string().trim().min(1).max(255),
+  host: z.string().trim().min(1).max(255).regex(/^[A-Za-z0-9.:_-]+$/, 'invalid_host'),
   port: z.number().int().min(1).max(65535),
   secure: z.boolean().default(false),
   user: z.string().trim().max(255).nullable().optional(),
   password: z.string().max(512).optional(), // leer/weggelassen = unverändert lassen
   from: z.string().trim().email().max(255),
-  fromName: z.string().trim().max(255).nullable().optional()
+  // Steht in der Absenderzeile: keine Zeichen, mit denen sich dort eine weitere Adresse eintragen liesse.
+  fromName: singleLine(255).refine(value => !/[<>"]/.test(value), 'invalid_name').nullable().optional()
 });
 
 const ldapConfigSchema = z.object({
@@ -257,7 +272,8 @@ const ldapConfigSchema = z.object({
   bindDn: z.string().trim().min(1).max(255),
   bindPassword: z.string().max(512).optional(), // leer/weggelassen = unverändert lassen
   baseDn: z.string().trim().min(1).max(255),
-  userFilter: z.string().trim().min(1).max(255).default('(uid={username})')
+  // Ohne den Platzhalter faende die Suche immer denselben Eintrag, und dessen Passwort gaelte fuer alle Konten.
+  userFilter: z.string().trim().min(1).max(255).refine(value => value.includes('{username}'), 'username_placeholder_required').default('(uid={username})')
 });
 
 // Security-Audit M-5: GET /api/v2/settings entfernte bisher nur drei private Mail-Schlüssel,
@@ -269,7 +285,7 @@ const ldapConfigSchema = z.object({
 // (Legacy-)Schluessel in config_json gelangen so nie versehentlich an normale Konten.
 const USER_VISIBLE_CONFIG_KEYS = ['slaHoursByPriority', 'showSlaToUsers', 'defaultPrio', 'ticketFormConfig', 'businessHours', 'ticketNumberFormat',
   'ticketNumberCategoryFormats', 'ticketNumberCategoryCodes', 'accountSelfServiceFields', 'autoArchiveClosedAfterDays', 'waitingReminderDays',
-  'waitingAutoCloseDays', 'waitingAfterAction', 'waitingReminderEnabled', 'approvalWorkflow', 'notifPolicy', 'companyBrandingConfig', 'notifConfig', 'modules', 'avatarConfig', 'timeTrackingConfig'] as const;
+  'waitingAutoCloseDays', 'waitingAfterAction', 'waitingReminderEnabled', 'approvalWorkflow', 'notifPolicy', 'companyBrandingConfig', 'notifConfig', 'modules', 'avatarConfig', 'appearanceConfig', 'timeTrackingConfig'] as const;
 function removeAdminOnlyConfig(config: Record<string, any>): Record<string, any> {
   const source = config || {};
   const clone: Record<string, any> = {};
@@ -337,11 +353,13 @@ export function registerSettingsRoutes(app: FastifyInstance, deps: SettingsRoute
   app.patch('/api/v2/settings', async (req, reply) => {
     try {
       const session = requireAdmin(req);
-      const body = (req.body && typeof req.body === 'object' ? req.body : {}) as { companyName?: string; portalName?: string; config?: unknown };
+      const checked = settingsBodySchema.safeParse(req.body ?? {});
+      if (!checked.success) return reply.code(400).send({ error: 'invalid_body', details: checked.error.flatten() });
+      const body = checked.data;
       const changedKeys = [
-        ...(typeof body.companyName === 'string' ? ['companyName'] : []),
-        ...(typeof body.portalName === 'string' ? ['portalName'] : []),
-        ...(body.config && typeof body.config === 'object' && !Array.isArray(body.config) ? Object.keys(body.config) : [])
+        ...(body.companyName !== undefined ? ['companyName'] : []),
+        ...(body.portalName !== undefined ? ['portalName'] : []),
+        ...Object.keys(body.config ?? {})
       ];
       if (session.role !== 'superadmin') {
         const forbidden = forbiddenSettingsKey(changedKeys, await loadPermissions(app.db, session));
@@ -349,9 +367,10 @@ export function registerSettingsRoutes(app: FastifyInstance, deps: SettingsRoute
       }
       const updates: Record<string, unknown> = { updated_at: mysqlTimestamp() };
       let replacedLogoId: string | null = null;
+      let mfaChange: { from: object; to: object } | null = null;
 
-      if (typeof body.companyName === 'string') updates.company_name = body.companyName.trim().slice(0, 255);
-      if (typeof body.portalName === 'string') updates.portal_name = body.portalName.trim().slice(0, 255);
+      if (body.companyName !== undefined) updates.company_name = body.companyName;
+      if (body.portalName !== undefined) updates.portal_name = body.portalName;
 
       if (body.config !== undefined) {
         const parsed = settingsConfigSchema.safeParse(body.config);
@@ -387,6 +406,13 @@ export function registerSettingsRoutes(app: FastifyInstance, deps: SettingsRoute
         const existing = await app.db.selectFrom('app_settings').select(['config_json', 'mail_secrets_enc']).where('id', '=', 1).executeTakeFirstOrThrow();
         const previousConfig = existing.config_json ? JSON.parse(existing.config_json) : {};
         const merged = mergeSettingsConfig(previousConfig, parsed.data);
+        // Abgeschwaechte Zwei-Faktor-Pflicht bekommt einen eigenen Protokolleintrag: sie soll nicht zwischen
+        // "Systemeinstellungen gespeichert" untergehen.
+        const [before, after] = [mfaStrength(previousConfig.securityConfig), mfaStrength(merged.securityConfig)];
+        if (after.user < before.user || after.admin < before.admin) {
+          const pick = (sec: any) => ({ mode: sec?.mfaMode ?? 'disabled', roles: sec?.mfaRoles ?? 'all', force: sec?.force2FA ?? 'none' });
+          mfaChange = { from: pick(previousConfig.securityConfig), to: pick(merged.securityConfig) };
+        }
         // Firmenlogo: nur ein fertig gepruefter Logo-Upload darf eingetragen werden; das bisherige
         // wird nach dem Speichern geloescht.
         if (parsed.data.companyBrandingConfig) {
@@ -429,8 +455,14 @@ export function registerSettingsRoutes(app: FastifyInstance, deps: SettingsRoute
       if (replacedLogoId) await app.db.deleteFrom('file_uploads').where('id', '=', replacedLogoId).where('purpose', '=', COMPANY_LOGO_PURPOSE).execute();
       await app.db.insertInto('global_audit_log').values({
         id: randomUUID(), actor_user_id: session.uid, actor_username: session.username,
-        action: 'settings.updated', target_type: 'settings', target_id: '1', detail_json: JSON.stringify({ keys: changedKeys })
+        action: 'settings.updated', target_type: 'settings', target_id: '1', detail_json: JSON.stringify({ keys: changedKeys.filter(key => key in settingsConfigSchema.shape || key === 'companyName' || key === 'portalName') })
       }).execute();
+      if (mfaChange) {
+        await app.db.insertInto('global_audit_log').values({
+          id: randomUUID(), actor_user_id: session.uid, actor_username: session.username,
+          action: 'security.mfa_weakened', target_type: 'settings', target_id: '1', detail_json: JSON.stringify(mfaChange)
+        }).execute();
+      }
       return reply.send({ success: true });
     } catch (e: any) {
       return routeError(app, reply, e);
@@ -509,7 +541,7 @@ export function registerSettingsRoutes(app: FastifyInstance, deps: SettingsRoute
   app.post('/api/v2/settings/smtp/test', async (req, reply) => {
     try {
       const session = requireSuperadmin(req);
-      const parsed = z.object({ to: z.string().trim().email() }).safeParse(req.body);
+      const parsed = z.object({ to: z.string().trim().email().max(255) }).safeParse(req.body);
       if (!parsed.success) return reply.code(400).send({ error: 'invalid_body' });
       if (!(await isSmtpConfigured({ db: app.db, env: deps.env, keyProvider: deps.keyProvider }))) {
         return reply.code(409).send({ error: 'smtp_not_configured' });
@@ -601,7 +633,7 @@ export function registerSettingsRoutes(app: FastifyInstance, deps: SettingsRoute
   app.post('/api/v2/settings/ldap/test', async (req, reply) => {
     try {
       const session = requireSuperadmin(req);
-      const parsed = z.object({ password: z.string().min(1) }).safeParse(req.body);
+      const parsed = z.object({ password: passwordField }).safeParse(req.body);
       if (!parsed.success) return reply.code(400).send({ error: 'invalid_body' });
       if (!(await isLdapEnabled({ db: app.db, env: deps.env, keyProvider: deps.keyProvider }))) {
         return reply.code(409).send({ error: 'ldap_not_configured' });

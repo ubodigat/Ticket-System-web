@@ -1,4 +1,4 @@
-import { Icon } from './utils.js';
+import { Icon, Utils } from './utils.js';
 
 export async function renderPdfPreview(bytes, host) {
     const pdfjs = await import('/vendor/pdfjs/pdf.mjs');
@@ -14,7 +14,7 @@ export async function renderPdfPreview(bytes, host) {
     const root = document.createElement('div'); root.className = 'pdf-preview';
     root.innerHTML = `<div class="pdf-toolbar">
         <button type="button" class="btn-ghost btn-icon" data-prev title="Vorherige Seite" aria-label="Vorherige Seite">${Icon('chevron-left', 16)}</button>
-        <input type="number" data-page min="1" max="${visiblePages}" value="1" aria-label="Seite"><span>/ ${documentPdf.numPages}</span>
+        <input type="number" data-page min="1" max="${visiblePages}" value="1" aria-label="Seite"><span>/ ${Utils.esc(documentPdf.numPages)}</span>
         <button type="button" class="btn-ghost btn-icon" data-next title="Nächste Seite" aria-label="Nächste Seite">${Icon('chevron-right', 16)}</button>
         <button type="button" class="btn-ghost btn-icon" data-out title="Verkleinern" aria-label="Verkleinern">${Icon('zoom-out', 16)}</button>
         <span data-zoom></span><button type="button" class="btn-ghost btn-icon" data-in title="Vergrößern" aria-label="Vergrößern">${Icon('zoom-in', 16)}</button>

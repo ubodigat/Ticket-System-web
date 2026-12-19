@@ -53,7 +53,7 @@ Object.assign(AdminBoard, {
                     <input type="search" id="iam-search" class="section-search" placeholder="${Lang.t('searchTicketNoTitlePerson')}">
                     <div class="checkbox-list" id="iam-list">${candidates.map(t => `
                         <label class="check-row" data-search="${Utils.esc(`${t.ticketNumber || ''} ${t.title} ${t.authorName || ''} ${t.author || ''}`.toLowerCase())}"><input type="checkbox" value="${Utils.esc(t.id)}">
-                            <span class="check-text"><strong>${Utils.esc(t.ticketNumber || t.id)} · ${Utils.esc(t.title)}</strong><span>${Utils.esc(t.authorName || t.author || '-')} · ${Lang.status(t.status)}</span></span>
+                            <span class="check-text"><strong>${Utils.esc(t.ticketNumber || t.id)} · ${Utils.esc(t.title)}</strong><span>${Utils.esc(t.authorName || t.author || '-')} · ${Utils.esc(Lang.status(t.status))}</span></span>
                         </label>`).join('')}</div>
                     <div class="empty-state compact" id="iam-empty" ${candidates.length ? 'hidden' : ''}>${Lang.t('noMatches')}</div>
                 </div>
@@ -103,7 +103,7 @@ Object.assign(AdminBoard, {
                         <button type="button" class="incident-linked-open">
                             <span><strong>${Utils.esc(item.ticketNumber || item.id)}</strong>${Utils.esc(item.title)}</span>
                             <span>${Utils.esc(item.authorName || item.author || '-')}</span>
-                            <span>${Lang.status(item.status)}</span>
+                            <span>${Utils.esc(Lang.status(item.status))}</span>
                         </button>
                     </div>
                 `).join('')}

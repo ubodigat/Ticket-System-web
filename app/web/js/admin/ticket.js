@@ -165,7 +165,7 @@ Object.assign(AdminBoard, {
                             <button type="button" class="incident-linked-open">
                                 <span><strong>${Utils.esc(x.ticketNumber || x.id)}</strong>${Utils.esc(x.title)}</span>
                                 <span>${Utils.esc(x.authorName || x.author || '-')}</span>
-                                <span>${Lang.status(x.status)}</span>
+                                <span>${Utils.esc(Lang.status(x.status))}</span>
                             </button>
                             <button type="button" class="btn-ghost btn-icon btn-xs btn-danger incident-linked-unlink" title="${Lang.t('unlinkIncident')}" aria-label="${Lang.t('unlinkIncident')}">${Icon('link-2-off', 14)}</button>
                         </div>`).join('')}</div>` : '';
@@ -432,7 +432,7 @@ Object.assign(AdminBoard, {
         const urgency = urgencyKeys[ticket?.urgency];
         box.hidden = !impact && !urgency;
         if (box.hidden) { box.innerHTML = ''; return; }
-        const chip = (icon, label, value, level) => `<div class="assessment-chip level-${level}">
+        const chip = (icon, label, value, level) => `<div class="assessment-chip level-${Utils.esc(level)}">
             <span class="assessment-icon">${Icon(icon, 18)}</span>
             <span class="assessment-text"><small>${Utils.esc(Lang.t(label))}</small><strong>${Utils.esc(Lang.t(value))}</strong></span>
             <span class="assessment-level" aria-label="${Utils.esc(Lang.format('assessmentLevel', { level }))}">${[1, 2, 3].map(step => `<i class="${step <= level ? 'on' : ''}"></i>`).join('')}</span>
@@ -608,8 +608,8 @@ Object.assign(AdminBoard, {
             card.innerHTML = `
                 <div class="history-title">${Utils.esc(ticket.title)}</div>
                 <div class="history-meta">
-                    <span>${Utils.fmtDate(ticket.createdAt).split(' ')[0]}</span>
-                    <span>${Lang.status(ticket.status)}</span>
+                    <span>${Utils.esc(Utils.fmtDate(ticket.createdAt).split(' ')[0])}</span>
+                    <span>${Utils.esc(Lang.status(ticket.status))}</span>
                 </div>
                 ${isActive ? `<span class="history-badge">Aktiv</span>` : ''}
             `;

@@ -268,7 +268,7 @@ Object.assign(AdminBoard, {
             const list = rules.filter(rule => Utils.matchesSearch(search.value, rule));
             modal.querySelector('#rec-list').innerHTML = list.length ? list.map(r => `
                 <div class="absence-overview-row${r.id === editingId ? ' is-editing' : ''}" data-id="${Utils.esc(r.id)}">
-                    <div><strong>${Utils.esc(r.title)}</strong><span class="hint">${Lang.format('recurringRuleSummary', { count: r.intervalCount, unit: unitLabel[r.intervalUnit] || r.intervalUnit, date: Utils.fmtDate(r.nextRunAt), category: Utils.esc(r.category || '-'), prio: Utils.esc(prioLabel[r.prio] || r.prio) })}${r.active ? '' : ' · ' + Lang.t('paused')}</span></div>
+                    <div><strong>${Utils.esc(r.title)}</strong><span class="hint">${Lang.format('recurringRuleSummary', { count: Number(r.intervalCount), unit: Utils.esc(unitLabel[r.intervalUnit] || r.intervalUnit), date: Utils.fmtDate(r.nextRunAt), category: Utils.esc(r.category || '-'), prio: Utils.esc(prioLabel[r.prio] || r.prio) })}${r.active ? '' : ' · ' + Lang.t('paused')}</span></div>
                     <div class="row-actions">
                         <button class="btn-ghost btn-icon rec-edit" type="button" data-id="${Utils.esc(r.id)}" title="${Lang.t('edit')}" aria-label="${Lang.t('edit')}">${Icon('pencil', 16)}</button>
                         <button class="btn-ghost btn-icon btn-danger rec-del" type="button" data-id="${Utils.esc(r.id)}" title="${Lang.t('delete')}" aria-label="${Lang.t('delete')}">${Icon('trash-2', 16)}</button>

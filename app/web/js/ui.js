@@ -869,7 +869,7 @@ export const UI = {
         let hourVal = 0;
         let minuteVal = 0;
         const renderTimeCol = (col, count, current, onPick) => {
-            col.innerHTML = Array.from({ length: count }, (_, n) => `<button type="button" class="dtp-time-opt${n === current ? ' is-selected' : ''}" data-value="${n}">${String(n).padStart(2, '0')}</button>`).join('');
+            col.innerHTML = Array.from({ length: count }, (_, n) => `<button type="button" class="dtp-time-opt${n === current ? ' is-selected' : ''}" data-value="${Utils.esc(n)}">${Utils.esc(String(n).padStart(2, '0'))}</button>`).join('');
             col.querySelectorAll('.dtp-time-opt').forEach(btn => {
                 btn.onclick = () => onPick(Number(btn.dataset.value));
             });
@@ -1077,10 +1077,10 @@ export const UI = {
         }
         container.innerHTML = fields.map(f => `
             <div class="field">
-                <label for="cf-${f.id}">${Utils.esc(f.label)}${f.required ? ' *' : ''}</label>
+                <label for="cf-${Utils.esc(f.id)}">${Utils.esc(f.label)}${f.required ? ' *' : ''}</label>
                 ${f.type === 'select'
-                ? `<select id="cf-${f.id}" data-field-id="${f.id}" data-field-label="${Utils.esc(f.label)}" data-field-required="${f.required ? '1' : ''}"><option value="">${Lang.t('pleaseChoose')}</option>${(f.options || []).map(o => `<option value="${Utils.esc(o)}" ${values[f.id] === o ? 'selected' : ''}>${Utils.esc(o)}</option>`).join('')}</select>`
-                : `<input id="cf-${f.id}" data-field-id="${f.id}" data-field-label="${Utils.esc(f.label)}" data-field-required="${f.required ? '1' : ''}" type="${f.type === 'number' ? 'number' : 'text'}" value="${Utils.esc(values[f.id] || '')}">`}
+                ? `<select id="cf-${Utils.esc(f.id)}" data-field-id="${Utils.esc(f.id)}" data-field-label="${Utils.esc(f.label)}" data-field-required="${f.required ? '1' : ''}"><option value="">${Lang.t('pleaseChoose')}</option>${(f.options || []).map(o => `<option value="${Utils.esc(o)}" ${values[f.id] === o ? 'selected' : ''}>${Utils.esc(o)}</option>`).join('')}</select>`
+                : `<input id="cf-${Utils.esc(f.id)}" data-field-id="${Utils.esc(f.id)}" data-field-label="${Utils.esc(f.label)}" data-field-required="${f.required ? '1' : ''}" type="${f.type === 'number' ? 'number' : 'text'}" value="${Utils.esc(values[f.id] || '')}">`}
             </div>`).join('');
     },
     // Zeigt die ausgefüllten eigenen Felder eines Tickets schreibgeschützt an (Ticket-Detailansicht).
@@ -1188,6 +1188,7 @@ export const UI = {
                 dropdown.querySelectorAll('.ms-row').forEach(row => {
                     row.hidden = !!term && !row.textContent.toLowerCase().includes(term);
                 });
+                if (container.classList.contains('open')) position();
             };
             dropdown.prepend(search);
         }
@@ -1211,6 +1212,8 @@ export const UI = {
         };
         dropdown._closeOwner = close;
         dropdown.onkeydown = event => { if (event.key === 'Escape') { event.stopPropagation(); close(); header.focus(); } };
+        // Platzbedarf der vollen Liste, beim Oeffnen gemessen (die Suche darf die Seite nicht wechseln).
+        let needed = 300;
         const position = () => {
             if (!header.isConnected) { close(); return; }
             const rect = header.getBoundingClientRect();
@@ -1218,12 +1221,14 @@ export const UI = {
             const edgeTop = (viewport?.offsetTop || 0) + 8;
             const edgeBottom = (viewport?.offsetTop || 0) + (viewport?.height || window.innerHeight) - 8;
             const below = edgeBottom - rect.bottom - 6, above = rect.top - edgeTop - 6;
-            const upwards = below < 180 && above > below;
+            const upwards = below < Math.min(180, needed) && above > below;
             const height = Math.max(24, Math.min(300, upwards ? above : below));
             dropdown.style.position = 'fixed'; dropdown.style.width = `${Math.min(rect.width, window.innerWidth - 16)}px`;
             dropdown.style.left = `${Math.max(8, Math.min(rect.left, window.innerWidth - rect.width - 8))}px`;
             dropdown.style.maxHeight = `${height}px`;
-            dropdown.style.top = `${Math.max(edgeTop, Math.min(upwards ? rect.top - height - 6 : rect.bottom + 6, edgeBottom - height))}px`;
+            // Immer am Feld ausrichten: nach oben mit der tatsaechlichen Hoehe, sonst schwebte eine kurze Liste weit darueber.
+            const actual = Math.min(height, dropdown.offsetHeight);
+            dropdown.style.top = `${Math.max(edgeTop, Math.min(upwards ? rect.top - actual - 6 : rect.bottom + 6, edgeBottom - actual))}px`;
             dropdown.style.bottom = 'auto'; dropdown.style.right = 'auto'; dropdown.style.margin = '0';
         };
 
@@ -1236,6 +1241,8 @@ export const UI = {
             });
             document.body.appendChild(dropdown);
             if (typeof dropdown.showPopover === 'function') { dropdown.setAttribute('popover', 'manual'); dropdown.showPopover(); }
+            dropdown.style.maxHeight = '300px';
+            needed = dropdown.offsetHeight;
             position();
             window.addEventListener('resize', position);
             window.addEventListener('scroll', position, true);

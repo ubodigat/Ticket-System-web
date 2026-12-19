@@ -8,10 +8,9 @@ Contributors: see CONTRIBUTORS.md and CHANGES.md.
 */
 import { Lang } from './lang.js';
 
-// CSRF-Schutz (Double-Submit-Cookie): der Server setzt beim Login ein nicht-httpOnly
-// "csrf_token"/"__Host-csrf_token"-Cookie und verlangt auf jede mutierende Anfrage (POST/PUT/
-// PATCH/DELETE) einer angemeldeten Person denselben Wert als "x-csrf-token"-Header zurück (siehe
-// app/server/src/http/app.ts). Diese Umwicklung von window.fetch läuft einmalig beim Laden der
+// CSRF-Schutz: Der Server leitet aus der Sitzung ein Token ab, legt es in das lesbare Cookie "__Host-csrf_token"
+// (nur in der lokalen Entwicklung ohne HTTPS: "csrf_token") und verlangt es bei jeder verändernden Anfrage
+// (POST/PUT/PATCH/DELETE) einer angemeldeten Person als "x-csrf-token"-Header (app/server/src/http/app.ts). Diese Umwicklung von window.fetch läuft einmalig beim Laden der
 // Anwendung und deckt dadurch automatisch jeden bestehenden und künftigen fetch()-Aufruf ab, ohne
 // dass jede einzelne Aufrufstelle im Code angepasst werden muss.
 (() => {
@@ -51,7 +50,7 @@ export const qa = (s) => Array.from(document.querySelectorAll(s));
 
 // Icons: Größe per Parameter; Abstände kommen immer vom Container (gap), nie vom Icon
 export const Icon = (name, size = 16) =>
-    `<i data-lucide="${name}" width="${size}" height="${size}"></i>`;
+    `<i data-lucide="${Utils.esc(name)}" width="${Number(size)}" height="${Number(size)}"></i>`;
 
 // --- Utils ---
 export const Utils = {
@@ -159,7 +158,7 @@ export const Utils = {
     formatRichText: (value = '') => {
         let html = Utils.esc(value);
         html = html.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+|mailto:[^\s)]+)\)/gi, (match, label, href) =>
-            `<a href="${Utils.esc(href)}" target="_blank" rel="noopener noreferrer">${label}</a>`
+            `<a href="${href}" target="_blank" rel="noopener noreferrer">${label}</a>` // beide Teile sind oben bereits maskiert
         );
         return html
             .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')

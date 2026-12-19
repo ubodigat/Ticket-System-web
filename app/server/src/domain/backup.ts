@@ -1,4 +1,4 @@
-// Datenbank-Sicherung (Systemeinstellungen > Info & Updates, nur Superadmin): Dateiformat,
+// Datenbank-Sicherung (Systemeinstellungen > Datensicherung, nur Superadmin): Dateiformat,
 // Verschluesselung und Zeilen-Kodierung -- ohne Datenbankzugriff, damit es einzeln testbar ist.
 //
 // Aufbau einer Sicherungsdatei:
@@ -17,12 +17,13 @@
 // Datei aufbewahrt werden. Format 1 (bis 2026.11.29) enthielt die DEKs KEK-umhuellt und ist nur in
 // derselben Installation einspielbar.
 //
-// Speicherbedarf (Security-Audit R-29): Komprimieren und Verschluesseln laufen als Datenstrom; im
-// Speicher liegt hoechstens die fertige verschluesselte Datei (bis BACKUP_MAX_BYTES), nie zusaetzlich
-// der Klartext oder eine zusammengesetzte Kopie. Beim Einspielen wird zuerst der GCM-Tag ueber die
-// ganze Datei geprueft (ohne den Klartext zu behalten), danach wird fuer jeden Durchlauf erneut
-// stueckweise entschluesselt.
-import { createCipheriv, createDecipheriv, createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
+// Speicherbedarf (Security-Audit R-29, I-2): Die Sicherung liegt nie im Arbeitsspeicher, weder verschluesselt
+// noch im Klartext. Geschrieben und gelesen wird stueckweise eine Datei, und die ist immer verschluesselt. Beim
+// Einspielen wird zuerst der GCM-Tag ueber die ganze Datei geprueft (ohne den Klartext zu behalten), danach
+// fuer jeden Durchlauf erneut stueckweise entschluesselt; auch dabei zaehlt am Ende der Tag.
+import { createCipheriv, createDecipheriv, createHash, randomBytes, randomInt, scrypt, timingSafeEqual } from 'node:crypto';
+import { createReadStream, createWriteStream } from 'node:fs';
+import { open } from 'node:fs/promises';
 import { createGunzip, createGzip } from 'node:zlib';
 import { Readable } from 'node:stream';
 import { isRelease } from '../version.js';
@@ -34,7 +35,9 @@ export const BACKUP_PASSPHRASE_MIN = 16;
 const MAX_INFLATED_BYTES = 6 * 1024 * 1024 * 1024;
 const MAX_LINE_BYTES = 96 * 1024 * 1024;
 const MAX_HEADER_BYTES = 16 * 1024;
-const SCRYPT = { N: 2 ** 17, r: 8, p: 1 };
+// 256 MB je Versuch (Security-Audit R-37).
+const SCRYPT = { N: 2 ** 18, r: 8, p: 1 };
+const SCRYPT_MAX_MEMORY = 512 * 1024 * 1024;
 
 export interface BackupHeader {
   format: 1 | 2;
@@ -74,11 +77,23 @@ export function backupPassphraseProblem(passphrase: string): 'passphrase_too_sho
   return null;
 }
 
+// Passphrase fuer neue Sicherungen: erzeugt immer der Server, rund 175 Bit (Security-Audit R-37). Sechs Bloecke
+// a fuenf Zeichen ohne verwechselbare Zeichen (0/O, 1/l/I).
+const PASSPHRASE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
+export function generateBackupPassphrase(): string {
+  for (;;) {
+    const value = Array.from({ length: 6 }, () => Array.from({ length: 5 }, () => PASSPHRASE_ALPHABET[randomInt(PASSPHRASE_ALPHABET.length)]).join('')).join('-');
+    if (backupPassphraseProblem(value) === null) return value;
+  }
+}
+
 // Datenschluessel im (verschluesselten) Inhalt einer Sicherung im Format 2.
 export interface BackupKey { purpose: string; version: number; active: boolean; dek: string }
 
-export function sha256Hex(data: Buffer): string {
-  return createHash('sha256').update(data).digest('hex');
+export async function fileSha256(path: string): Promise<string> {
+  const hash = createHash('sha256');
+  for await (const chunk of createReadStream(path, { highWaterMark: SLICE_BYTES })) hash.update(chunk as Buffer);
+  return hash.digest('hex');
 }
 
 // Eingabe aus der Oberflaeche: Leerzeichen/Bindestriche erlaubt, Gross-/Kleinschreibung egal.
@@ -87,15 +102,15 @@ export function normalizeHash(input: string): string | null {
   return /^[0-9a-f]{64}$/.test(value) ? value : null;
 }
 
-export function hashMatches(file: Buffer, expected: string): boolean {
+// actual: fileSha256 der Datei
+export function hashMatches(actual: string, expected: string): boolean {
   const normalized = normalizeHash(expected);
-  if (!normalized) return false;
-  return timingSafeEqual(Buffer.from(sha256Hex(file), 'hex'), Buffer.from(normalized, 'hex'));
+  return normalized !== null && timingSafeEqual(Buffer.from(actual, 'hex'), Buffer.from(normalized, 'hex'));
 }
 
 function deriveKey(passphrase: string, salt: Buffer, params: { N: number; r: number; p: number }): Promise<Buffer> {
   return new Promise((resolve, reject) => {
-    scrypt(passphrase.normalize('NFC'), salt, 32, { ...params, maxmem: 512 * 1024 * 1024 }, (err, key) => err ? reject(err) : resolve(key));
+    scrypt(passphrase.normalize('NFC'), salt, 32, { ...params, maxmem: SCRYPT_MAX_MEMORY }, (err, key) => err ? reject(err) : resolve(key));
   });
 }
 
@@ -106,13 +121,14 @@ function headerBlock(header: BackupHeader): Buffer {
   return Buffer.concat([BACKUP_MAGIC, length, json]);
 }
 
-export interface SealedBackup { chunks: Buffer[]; size: number; sha256: string }
+export interface SealedBackup { path: string; size: number; sha256: string }
 
 const SLICE_BYTES = 1024 * 1024;
 
-// Schreibt NDJSON-Zeilen gzip-komprimiert und direkt verschluesselt in eine Liste von Teilstuecken
-// (mit Groessenlimit). Der Kopf steht vorab fest (Salz, IV), damit er als AAD dienen kann.
-export async function createBackupWriter(passphrase: string,
+// Schreibt NDJSON-Zeilen gzip-komprimiert und direkt verschluesselt in eine neue Datei (nur fuer die App lesbar,
+// mit Groessenlimit). Der Kopf steht vorab fest (Salz, IV), damit er als AAD dienen kann. Bei einem Fehler
+// raeumt der Aufrufer die Datei weg (abort() schliesst sie vorher).
+export async function createBackupWriter(path: string, passphrase: string,
   meta: { installationId: string; schemaFingerprint: string | null; appRelease: string },
   params: { N: number; r: number; p: number } = SCRYPT, maxBytes = BACKUP_MAX_BYTES) {
   const weak = backupPassphraseProblem(passphrase);
@@ -128,21 +144,27 @@ export async function createBackupWriter(passphrase: string,
   const cipher = createCipheriv('aes-256-gcm', await deriveKey(passphrase, salt, params), iv);
   cipher.setAAD(prefix);
   const gzip = createGzip({ level: 6 });
-  const chunks: Buffer[] = [];
+  const out = createWriteStream(path, { flags: 'wx', mode: 0o600, highWaterMark: SLICE_BYTES });
   const hash = createHash('sha256');
   let size = 0;
   let failed: Error | null = null;
+  const fail = (error: Error) => { failed ??= error; gzip.destroy(); out.destroy(); };
+  const closed = new Promise<void>(resolve => out.once('close', resolve));
+  out.on('error', (error: NodeJS.ErrnoException) => fail(error.code === 'ENOSPC' ? new BackupError('backup_storage_full') : error));
+  out.on('drain', () => gzip.resume());
   const push = (chunk: Buffer) => {
     if (!chunk.length || failed) return;
     size += chunk.length;
     // 16 Byte bleiben fuer den GCM-Tag frei.
-    if (size + 16 > maxBytes && chunk.length !== 16) { failed = new BackupError('backup_too_large'); gzip.destroy(); chunks.length = 0; return; }
+    if (size + 16 > maxBytes && chunk.length !== 16) { fail(new BackupError('backup_too_large')); return; }
     hash.update(chunk);
-    chunks.push(chunk);
+    // Schreibt die Platte langsamer als komprimiert wird, wartet gzip -- und damit auch write().
+    if (!out.write(chunk)) gzip.pause();
   };
   push(prefix);
   gzip.on('data', (chunk: Buffer) => push(cipher.update(chunk)));
   return {
+    async abort(): Promise<void> { fail(new BackupError('backup_failed')); await closed; },
     async write(line: BackupLine) {
       if (failed) throw failed;
       // Nach Ueberschreiten der Grenze ist gzip zerstoert und meldet nie mehr "drain" -- auch auf
@@ -157,21 +179,35 @@ export async function createBackupWriter(passphrase: string,
     },
     async finish(): Promise<SealedBackup> {
       if (failed) throw failed;
-      await new Promise<void>((resolve, reject) => { gzip.once('end', () => resolve()); gzip.once('error', reject); gzip.end(); });
+      await new Promise<void>(resolve => { gzip.once('end', resolve); gzip.once('close', resolve); gzip.once('error', error => { fail(error); resolve(); }); gzip.end(); });
       push(cipher.final());
       if (failed) throw failed;
       push(cipher.getAuthTag());
-      return { chunks, size, sha256: hash.digest('hex') };
+      out.end();
+      await closed;
+      if (failed) throw failed;
+      return { path, size, sha256: hash.digest('hex') };
     }
   };
 }
 
 // Liest nur den (unverschluesselten) Kopf -- fuer Pruefungen vor dem teuren Entschluesseln.
-export function readBackupHeader(file: Buffer): { header: BackupHeader; prefixLength: number } {
+// prefix: Kopf, wie er in der Datei steht (AAD); tag: die letzten 16 Byte.
+export async function readBackupHeader(path: string): Promise<{ header: BackupHeader; prefix: Buffer; tag: Buffer; size: number }> {
+  const handle = await open(path, 'r');
+  let file: Buffer, size: number;
+  const tag = Buffer.alloc(16);
+  try {
+    size = (await handle.stat()).size;
+    file = Buffer.alloc(Math.min(size, BACKUP_MAGIC.length + 4 + MAX_HEADER_BYTES));
+    const { bytesRead } = await handle.read(file, 0, file.length, 0);
+    file = file.subarray(0, bytesRead);
+    if (size >= 16) await handle.read(tag, 0, 16, size - 16);
+  } finally { await handle.close(); }
   if (file.length < BACKUP_MAGIC.length + 4 + 16 || !file.subarray(0, BACKUP_MAGIC.length).equals(BACKUP_MAGIC)) throw new BackupError('backup_invalid_file');
   const headerLength = file.readUInt32BE(BACKUP_MAGIC.length);
   const prefixLength = BACKUP_MAGIC.length + 4 + headerLength;
-  if (headerLength > MAX_HEADER_BYTES || prefixLength + 16 > file.length) throw new BackupError('backup_invalid_file');
+  if (headerLength > MAX_HEADER_BYTES || prefixLength + 16 > size) throw new BackupError('backup_invalid_file');
   let header: BackupHeader;
   try { header = JSON.parse(file.subarray(BACKUP_MAGIC.length + 4, prefixLength).toString('utf8')); } catch { throw new BackupError('backup_invalid_file'); }
   const kdf = header?.kdf;
@@ -180,26 +216,28 @@ export function readBackupHeader(file: Buffer): { header: BackupHeader; prefixLe
   const valid = formatOk && typeof header.installationId === 'string' && /^[0-9a-zA-Z-]{1,64}$/.test(header.installationId)
     && typeof header.createdAt === 'string' && !Number.isNaN(Date.parse(header.createdAt)) && typeof header.iv === 'string'
     && kdf?.name === 'scrypt' && Number.isInteger(kdf.N) && kdf.N >= 2 ** 14 && kdf.N <= 2 ** 20 && (kdf.N & (kdf.N - 1)) === 0
-    && Number.isInteger(kdf.r) && kdf.r >= 8 && kdf.r <= 16 && Number.isInteger(kdf.p) && kdf.p >= 1 && kdf.p <= 4 && typeof kdf.salt === 'string';
+    && Number.isInteger(kdf.r) && kdf.r >= 8 && kdf.r <= 16 && Number.isInteger(kdf.p) && kdf.p >= 1 && kdf.p <= 4 && typeof kdf.salt === 'string'
+    && 128 * kdf.N * kdf.r < SCRYPT_MAX_MEMORY;
   if (!valid) throw new BackupError('backup_invalid_file');
-  return { header, prefixLength };
+  return { header, prefix: file.subarray(0, prefixLength), tag, size };
 }
 
 // Prueft Passphrase und Unversehrtheit der ganzen Datei; lines() liefert danach die Zeilen (jeder
-// Aufruf entschluesselt erneut stueckweise -- die Datei im Speicher ist unveraenderlich und bereits
-// authentifiziert).
-export async function openBackup(file: Buffer, passphrase: string): Promise<{ header: BackupHeader; lines: () => AsyncGenerator<BackupLine> }> {
-  const { header, prefixLength } = readBackupHeader(file);
+// Aufruf entschluesselt erneut stueckweise und prueft am Ende wieder den Tag: aendert sich die Datei
+// zwischendurch, scheitert der Durchlauf).
+export async function openBackup(path: string, passphrase: string): Promise<{ header: BackupHeader; lines: () => AsyncGenerator<BackupLine> }> {
+  const { header, prefix, tag, size } = await readBackupHeader(path);
   const iv = Buffer.from(header.iv, 'base64');
   const salt = Buffer.from(header.kdf.salt, 'base64');
   if (iv.length !== 12 || salt.length < 16) throw new BackupError('backup_invalid_file');
   const key = await deriveKey(passphrase, salt, header.kdf);
-  const body = file.subarray(prefixLength, file.length - 16);
   async function* decrypted(): AsyncGenerator<Buffer> {
     const decipher = createDecipheriv('aes-256-gcm', key, iv);
-    decipher.setAAD(file.subarray(0, prefixLength));
-    decipher.setAuthTag(file.subarray(file.length - 16));
-    for (let offset = 0; offset < body.length; offset += SLICE_BYTES) yield decipher.update(body.subarray(offset, offset + SLICE_BYTES));
+    decipher.setAAD(prefix);
+    decipher.setAuthTag(tag);
+    if (size - 16 > prefix.length) {
+      for await (const slice of createReadStream(path, { start: prefix.length, end: size - 17, highWaterMark: SLICE_BYTES })) yield decipher.update(slice as Buffer);
+    }
     yield decipher.final();
   }
   try {

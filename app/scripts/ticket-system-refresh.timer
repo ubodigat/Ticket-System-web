@@ -1,0 +1,11 @@
+[Unit]
+Description=Ticket-System: taegliche Suche nach Paketupdates
+
+[Timer]
+# Nach der Datensicherung (ticket-system-backup.timer, 02:30 bis 03:00 Uhr).
+OnCalendar=*-*-* 04:00:00
+RandomizedDelaySec=45min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

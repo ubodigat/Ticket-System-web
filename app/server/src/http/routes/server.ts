@@ -22,8 +22,8 @@ import { routeError } from './routeError.js';
 
 export interface ServerRouteDeps { env: Env; keyProvider: KeyProvider; server: ServerRuntime }
 
-const webBody = z.object({ config: webConfigSchema, certificatePem: z.string().max(65536).optional(), privateKeyPem: z.string().max(16384).optional() }).passthrough();
-const antivirusBody = z.object({ enabled: z.boolean() }).passthrough();
+const webBody = z.object({ config: webConfigSchema, certificatePem: z.string().max(65536).optional(), privateKeyPem: z.string().max(16384).optional(), dnsToken: z.string().max(300).optional() });
+const antivirusBody = z.object({ enabled: z.boolean() });
 
 export function registerServerRoutes(app: FastifyInstance, deps: ServerRouteDeps): void {
   const { server } = deps;
@@ -36,7 +36,7 @@ export function registerServerRoutes(app: FastifyInstance, deps: ServerRouteDeps
   app.get('/api/v2/server', async (req, reply) => {
     try {
       requireSuperadmin(req);
-      return reply.header('cache-control', 'no-store').send(await server.status());
+      return reply.header('cache-control', 'no-store').send({ ...await server.status(), installDir: deps.env.HOST_INSTALL_DIR ?? null });
     } catch (error) { return routeError(app, reply, error); }
   });
 
@@ -48,9 +48,9 @@ export function registerServerRoutes(app: FastifyInstance, deps: ServerRouteDeps
       if (!parsed.success) {
         return reply.code(400).send({ error: 'invalid_web_config', fields: parsed.error.issues.map(issue => ({ path: issue.path.join('.'), code: issue.message })) });
       }
-      const { config, certificatePem, privateKeyPem } = parsed.data;
-      const result = await server.setWeb({ config, certificatePem, privateKeyPem });
-      await audit(session, 'server.web', { address: config.address ?? null, certificate: config.certificate, proxy: config.proxy ?? null });
+      const { config, certificatePem, privateKeyPem, dnsToken } = parsed.data;
+      const result = await server.setWeb({ config, certificatePem, privateKeyPem, dnsToken });
+      await audit(session, 'server.web', { address: config.address ?? null, certificate: config.certificate, proxy: config.proxy ?? null, pqOnly: config.pqOnly === true });
       return reply.send(result);
     } catch (error) { return routeError(app, reply, error); }
   });

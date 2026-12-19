@@ -3,6 +3,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { Kysely, MysqlAdapter, MysqlIntrospector, MysqlQueryCompiler, type CompiledQuery, type DatabaseConnection, type Driver } from 'kysely';
 import { buildApp } from '../src/http/app.js';
+import { csrfTokenFor } from '../src/http/requestGuards.js';
 import type { Database } from '../src/db/types.js';
 import type { Env } from '../src/config/env.js';
 import { fieldCipher } from '../src/crypto/fieldCrypto.js';
@@ -75,6 +76,8 @@ const driver: Driver = {
 const db = new Kysely<Database>({ dialect: { createAdapter: () => new MysqlAdapter(), createDriver: () => driver,
   createIntrospector: kysely => new MysqlIntrospector(kysely), createQueryCompiler: () => new MysqlQueryCompiler() } });
 
+const csrf = (uid: string) => csrfTokenFor('a'.repeat(32), `sid-${uid}`);
+
 describe('ticket routes refuse accounts without access (R-30)', () => {
   let app: FastifyInstance;
   beforeAll(async () => {
@@ -90,8 +93,8 @@ describe('ticket routes refuse accounts without access (R-30)', () => {
     const url = route.replace(':id', TICKET_ID).replace(/:([A-Za-z]+)/g, 'probe-$1');
     const session = app.signCookie(Buffer.from(JSON.stringify({ uid, sid: `sid-${uid}`, iat: Date.now() })).toString('base64url'));
     writes.length = 0;
-    const response = await app.inject({ method: method as any, url, cookies: { ticket_session: session, csrf_token: 'csrf' },
-      headers: { 'x-csrf-token': 'csrf' }, payload: method === 'GET' || method === 'DELETE' ? undefined : {} });
+    const response = await app.inject({ method: method as any, url, cookies: { ticket_session: session, csrf_token: csrf(uid) },
+      headers: { 'x-csrf-token': csrf(uid) }, payload: method === 'GET' || method === 'DELETE' ? undefined : {} });
     // Nur das Zugriffsprotokoll darf schreiben, nichts am Ticket selbst.
     await new Promise(resolve => setImmediate(resolve));
     const ticketWrites = writes.filter(entry => entry.table !== 'global_audit_log' && entry.table !== 'sessions'
@@ -145,7 +148,7 @@ describe('ticket routes refuse accounts without access (R-30)', () => {
     }
     const config = (await call('boss', 'GET', '/api/v2/retention')).response.json().config;
     const session = app.signCookie(Buffer.from(JSON.stringify({ uid: 'boss', sid: 'sid-boss', iat: Date.now() })).toString('base64url'));
-    const response = await app.inject({ method: 'PUT', url: '/api/v2/retention', cookies: { ticket_session: session, csrf_token: 'csrf' }, headers: { 'x-csrf-token': 'csrf' }, payload: { config } });
+    const response = await app.inject({ method: 'PUT', url: '/api/v2/retention', cookies: { ticket_session: session, csrf_token: csrf('boss') }, headers: { 'x-csrf-token': csrf('boss') }, payload: { config } });
     expect(response.statusCode).toBe(401);
     expect(response.json().error).toBe('step_up_required');
   });
