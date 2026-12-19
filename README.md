@@ -10,7 +10,7 @@ oder Datenbank). Auf diesem Server **als root** ausführen; Docker und alle ben�
 installiert der Befehl selbst. Empfohlen: mindestens 4 GB RAM, mit Virenscanner 6 GB.
 
 ```bash
-bash -c 'set -euo pipefail; if ! command -v curl >/dev/null; then apt-get update && apt-get install -y curl ca-certificates; fi; f=$(mktemp); trap "rm -f \"$f\"" EXIT; curl -fsSL https://raw.githubusercontent.com/ubodigat/Ticket-System-web/main/install/install.sh -o "$f"; printf "%s  %s\n" "c7710003eb13ace616dc30b1a3292e5bc8e82ab27593061720e45164cbe52c65" "$f" | sha256sum -c -; INSTALL_MANIFEST_SHA256=dd9247837486227d556f820b829164ca6a8517bbbd15ffaca4430f28cd78a315 bash "$f"'
+bash -c 'set -euo pipefail; if ! command -v curl >/dev/null; then apt-get update && apt-get install -y curl ca-certificates; fi; f=$(mktemp); trap "rm -f \"$f\"" EXIT; curl -fsSL https://raw.githubusercontent.com/ubodigat/Ticket-System-web/main/install/install.sh -o "$f"; printf "%s  %s\n" "c7710003eb13ace616dc30b1a3292e5bc8e82ab27593061720e45164cbe52c65" "$f" | sha256sum -c -; INSTALL_MANIFEST_SHA256=557bec7bca226b758cb1c9998c14c7096b512418295a7e425b3478d2301f1b02 bash "$f"'
 ```
 
 Der Befehl prüft das Installationsskript **vor der Ausführung** und danach alle Dateien des

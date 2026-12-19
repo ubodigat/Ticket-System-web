@@ -21,7 +21,9 @@ compose() { docker compose -f "$APP/docker/docker-compose.yml" --env-file "$APP/
 # JavaScript (von der Standardeingabe) im Container als App-Benutzer ausfuehren.
 in_app() { compose exec -T --user 10001:10001 app node --input-type=module -; }
 step() { printf '\n### %s\n' "$1"; }
-fail() { echo "FEHLER: $1" >&2; exit 1; }
+# ::error:: erscheint auf GitHub in der Zusammenfassung des Laufs, auch ohne das lange Protokoll zu oeffnen.
+fail() { echo "::error::$1" >&2; echo "FEHLER: $1" >&2; exit 1; }
+trap 'echo "::error::container.sh Zeile $LINENO: $BASH_COMMAND" >&2' ERR
 cleanup() {
   local code=$?
   [[ "$code" == 0 ]] || compose logs --tail=150 >&2 || true
@@ -358,9 +360,9 @@ packages="/var/lib/ticket-system-update/state/packages.env"
 [[ "$(systemctl is-active ticket-system-refresh.timer)" == active ]] || fail "Der Timer der Paketaktualisierung laeuft nicht"
 grep -qx ok=1 "$packages" || fail "Der erste Stand der Systempakete fehlt"
 app_before="$(compose ps --quiet app)"; image_before="$(docker image inspect --format '{{.Id}}' ticket-system-mariadb:local)"
-bash "$APP/scripts/refresh-packages.sh" | tee "$WORK/refresh.txt" || fail "Pruefung auf Paketupdates gescheitert"
+bash "$APP/scripts/refresh-packages.sh" | tee "$WORK/refresh.txt" || fail "Pruefung auf Paketupdates gescheitert ($(grep -m1 '^error=' "$packages"))"
 if grep -q 'Alle Systempakete sind aktuell' "$WORK/refresh.txt"; then [[ "$(compose ps --quiet app)" == "$app_before" ]] || fail "Neustart ohne Anlass"; fi
-bash "$APP/scripts/refresh-packages.sh" --force || fail "Paketaktualisierung gescheitert"
+bash "$APP/scripts/refresh-packages.sh" --force || fail "Paketaktualisierung gescheitert ($(grep -m1 '^error=' "$packages"))"
 grep -qx ok=1 "$packages" || { cat "$packages" >&2; fail "Paketaktualisierung meldet einen Fehler"; }
 [[ "$(docker image inspect --format '{{.Id}}' ticket-system-mariadb:local)" != "$image_before" && "$(compose ps --quiet app)" != "$app_before" ]] || fail "Die Images wurden nicht erneuert"
 [[ "$(compose ps --services --status running | sort | tr '\n' ' ')" == "app mariadb " ]] || fail "Nach der Paketaktualisierung laufen andere Container"
