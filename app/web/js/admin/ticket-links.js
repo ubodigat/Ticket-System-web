@@ -47,8 +47,8 @@ Object.assign(AdminBoard, {
             const candidates = [...all, ...archived].filter(x => x.id !== t.id && !existingRelatedIds.includes(x.id));
             list.innerHTML = candidates.map(x => `
                 <label class="check-row" data-search="${Utils.esc(`${x.ticketNumber || ''} ${x.title}`.toLowerCase())}"><input type="checkbox" class="rel-pick" value="${Utils.esc(x.id)}">
-                    <span class="check-text"><strong>${Utils.esc(x.ticketNumber || x.id)} · ${Utils.esc(x.title)}</strong>${x.archived ? ' <span class="hint">(archiviert)</span>' : ''}</span></label>`).join('')
-                || '<div class="empty-state compact">Keine Tickets gefunden.</div>';
+                    <span class="check-text"><strong>${Utils.esc(x.ticketNumber || x.id)} · ${Utils.esc(x.title)}</strong>${x.archived ? ` <span class="hint">(${Utils.esc(Lang.t('archived'))})</span>` : ''}</span></label>`).join('')
+                || `<div class="empty-state compact">${Utils.esc(Lang.t('noTicketsFound'))}</div>`;
             const term = modal.querySelector('#rel-search').value.toLowerCase().trim();
             list.querySelectorAll('.check-row').forEach(row => { row.hidden = !!term && !row.dataset.search.includes(term); });
         };

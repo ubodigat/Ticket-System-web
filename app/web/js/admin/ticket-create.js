@@ -205,14 +205,14 @@ Object.assign(AdminBoard, {
         if (!ticket || ticket.archived) return;
         const modal = AdminBoard.genericModal();
         modal.querySelector('.modal').classList.replace('modal-sm', 'modal-md');
-        modal.querySelector('.modal-header h3').textContent = `Ticket bearbeiten · ${ticket.ticketNumber || ticket.id}`;
+        modal.querySelector('.modal-header h3').textContent = Lang.format('editTicketTitle', { ticket: ticket.ticketNumber || ticket.id });
         modal.querySelector('.modal-body').innerHTML = `
-            <div class="field"><label for="edit-ticket-title">Titel</label><input id="edit-ticket-title" type="text" value="${Utils.esc(ticket.title)}"></div>
-            <div class="field"><label for="edit-ticket-desc">Beschreibung</label><textarea id="edit-ticket-desc" rows="8">${Utils.esc(ticket.desc || '')}</textarea></div>`;
+            <div class="field"><label for="edit-ticket-title">${Utils.esc(Lang.t('titleLabel'))}</label><input id="edit-ticket-title" type="text" value="${Utils.esc(ticket.title)}"></div>
+            <div class="field"><label for="edit-ticket-desc">${Utils.esc(Lang.t('description'))}</label><textarea id="edit-ticket-desc" rows="8">${Utils.esc(ticket.desc || '')}</textarea></div>`;
         modal.querySelector('.modal-footer .btn-primary').onclick = async () => {
             const title = q('#edit-ticket-title').value.trim();
             const desc = q('#edit-ticket-desc').value.trim();
-            if (!title) return UI.toast('Bitte einen Titel angeben.');
+            if (!title) return UI.toast(Lang.t('enterATitle'));
             if (title === ticket.title && desc === (ticket.desc || '')) return modal.classList.remove('open');
             const before = `${ticket.title}\n${ticket.desc || ''}`;
             ticket.title = title;
@@ -222,7 +222,7 @@ Object.assign(AdminBoard, {
             await Store.addGlobalLog('Ticketdaten bearbeitet', `Ticket ${ticket.ticketNumber || ticket.id}: ${title}`);
             modal.classList.remove('open');
             q('#m-title').textContent = `${ticket.ticketNumber || ticket.id} - ${ticket.title}`;
-            q('#m-desc').textContent = ticket.desc || 'Keine Beschreibung';
+            q('#m-desc').textContent = ticket.desc || Lang.t('noDescription');
             await AdminBoard.render();
             await Notifications.refresh();
         };

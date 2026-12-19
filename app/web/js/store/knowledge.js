@@ -104,7 +104,7 @@ Object.assign(Store, {
         if (fileLike.size > 15 * 1024 * 1024 && fileLike instanceof Blob) return Store.saveChunkedAttachment(fileLike, { article_id: articleId });
         const dataUrl = fileLike.data || await Store.readFile(fileLike);
         const data_b64 = String(dataUrl).split(',').pop();
-        const name = fileLike.name || 'Anhang';
+        const name = fileLike.name || Lang.t('attachment');
         const type = fileLike.type || 'application/octet-stream';
         const size = fileLike.size || Math.round((data_b64.length * 3) / 4);
         const res = await fetch(`/api/v2/kb/articles/${encodeURIComponent(articleId)}/attachments`, {

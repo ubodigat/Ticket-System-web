@@ -59,7 +59,7 @@ Object.assign(Store, {
             }
             throw Store.uploadError('upload_validation_busy', file.name);
         };
-        const upload = await request('', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...parent, filename: file.name || 'Anhang', mime_type: file.type || 'application/octet-stream', size_bytes: file.size }) });
+        const upload = await request('', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...parent, filename: file.name || Lang.t('attachment'), mime_type: file.type || 'application/octet-stream', size_bytes: file.size }) });
         try {
             for (let offset = 0, index = 0; offset < file.size; offset += upload.chunk_bytes, index++) {
                 await request(`/${upload.id}/chunks/${index}`, { method: 'PUT', headers: { 'content-type': 'application/octet-stream' }, body: file.slice(offset, offset + upload.chunk_bytes) });
@@ -79,7 +79,7 @@ Object.assign(Store, {
         }
         const dataUrl = fileLike.data || await Store.readFile(fileLike);
         const data_b64 = String(dataUrl).split(',').pop();
-        const name = fileLike.name || 'Anhang';
+        const name = fileLike.name || Lang.t('attachment');
         const type = fileLike.type || 'application/octet-stream';
         const size = fileLike.size || Math.round((data_b64.length * 3) / 4);
         const res = await fetch('/api/v2/attachments', {
@@ -123,12 +123,12 @@ Object.assign(Store, {
     downloadAttachment: async (id) => {
         const file = await Store.getAttachment(id);
         if (!file?.data) {
-            UI.toast('Anhang nicht gefunden');
+            UI.toast(Lang.t('attachmentNotFound'));
             return;
         }
         const a = document.createElement('a');
         a.href = file.data;
-        a.download = file.name || 'Anhang';
+        a.download = file.name || Lang.t('attachment');
         document.body.appendChild(a);
         a.click();
         a.remove();

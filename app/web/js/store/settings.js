@@ -151,6 +151,12 @@ Object.assign(Store, {
             settings.theme = defaultTheme;
             const preferences = await Store.getPersonalPreferences();
             Store.personalKeys.forEach(key => { if (preferences[key] !== undefined) settings[key] = preferences[key]; });
+            // Noch keine Sprache gewaehlt: die Browsersprache einmal speichern, damit Benachrichtigungen
+            // und E-Mails des Servers in derselben Sprache ankommen wie die Oberflaeche.
+            if (preferences.lang === undefined && !Store.langSeeded) {
+                Store.langSeeded = true;
+                Store.patchPersonalPreferences({ lang: settings.lang }).catch(() => { Store.langSeeded = false; });
+            }
         }
         Store.personalSnapshots.set(settings, Object.fromEntries(Store.personalKeys.map(key => [key, settings[key]])));
         return settings;

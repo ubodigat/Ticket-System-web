@@ -54,7 +54,7 @@ Object.assign(AdminBoard, {
 
             q('#m-title').textContent = `${t.ticketNumber || t.id} · ${t.title}${t.archived ? ' [ARCHIVIERT]' : ''}`;
             AdminBoard.ensureTicketLinkButton(t);
-            q('#m-desc').textContent = t.desc || 'Keine Beschreibung';
+            q('#m-desc').textContent = t.desc || Lang.t('noDescription');
             {
                 const fieldsSettings = await Store.getSettings();
                 UI.renderCustomFieldsDisplay(q('#m-custom-fields-display'), Store.getCustomFieldsForCategories(t.category, fieldsSettings), t.customFieldValues || {});
@@ -77,10 +77,10 @@ Object.assign(AdminBoard, {
                     if (approvalActions) approvalActions.hidden = !canDecideHere;
                     if (canDecideHere) {
                         q('#m-approval-yes').onclick = async () => {
-                            const comment = await UI.promptText({ title: 'Genehmigung freigeben', label: 'Kommentar (optional)', multiline: true, saveLabel: 'Freigeben' });
+                            const comment = await UI.promptText({ title: Lang.t('approvalGrantTitle'), label: Lang.t('approvalCommentOptional'), multiline: true, saveLabel: Lang.t('approve') });
                             if (comment === null) return;
                             if (await AdminBoard.decideApproval(t.id, 'approved', comment.trim())) {
-                                UI.toast('Genehmigung erteilt.');
+                                UI.toast(Lang.t('approvalGrantedToast'));
                                 await AdminBoard.openModal(t.id);
                                 await AdminBoard.render();
                             }
@@ -89,7 +89,7 @@ Object.assign(AdminBoard, {
                             const reason = await UI.promptText({ title: Lang.t('declineApprovalTitle'), label: Lang.t('declineApprovalLabel'), saveLabel: Lang.t('decline') });
                             if (!reason || !reason.trim()) return UI.toast(Lang.t('enterAReason'));
                             if (await AdminBoard.decideApproval(t.id, 'rejected', reason.trim())) {
-                                UI.toast('Genehmigung abgelehnt.');
+                                UI.toast(Lang.t('approvalDeclinedToast'));
                                 await AdminBoard.openModal(t.id);
                                 await AdminBoard.render();
                             }
@@ -268,7 +268,7 @@ Object.assign(AdminBoard, {
                 slaItem.hidden = !slaCountdown;
                 if (slaCountdown) {
                     slaBadge.className = `sla-badge sla-badge-${slaCountdown.tone}`;
-                    slaBadge.title = `Frist: ${slaCountdown.dueDateLabel}${t.customDueAt ? ' (manuell gesetzt)' : ''}`;
+                    slaBadge.title = Lang.format('slaDueTitle', { date: slaCountdown.dueDateLabel }) + (t.customDueAt ? Lang.t('slaDueManual') : '');
                     slaBadge.innerHTML = `${Icon(slaCountdown.overdue ? 'triangle-alert' : 'timer', 13)}${Utils.esc(slaCountdown.dueDateLabel)} · ${Utils.esc(slaCountdown.label)}${t.customDueAt ? ' ' + Icon('pin', 11) : ''}`;
                 }
             }
@@ -306,7 +306,7 @@ Object.assign(AdminBoard, {
                     await Store.addGlobalLog('Ticket Kategorien geändert', `Ticket: ${t.title}, Kategorien: ${t.category.join(', ')}`);
                     await AdminBoard.setupMentionAutocomplete(t);
                     await AdminBoard.render();
-                    UI.toast('Kategorien aktualisiert');
+                    UI.toast(Lang.t('categoriesUpdated'));
                 });
 
                 msContainer.classList.toggle('is-disabled', !!t.archived);
@@ -375,11 +375,11 @@ Object.assign(AdminBoard, {
                 headers: { 'content-type': 'application/json' },
                 body: JSON.stringify({ archived: false, status: 'In Bearbeitung' })
             }).catch(() => null);
-            if (!res || !res.ok) return UI.toast('Reaktivieren fehlgeschlagen.');
+            if (!res || !res.ok) return UI.toast(Lang.t('reactivateFailed'));
             Store._ticketsCache = null;
             await AdminBoard.openModal(id);
             await AdminBoard.render();
-            UI.toast('Ticket reaktiviert');
+            UI.toast(Lang.t('ticketReactivated'));
         });
     },
 
@@ -552,11 +552,11 @@ Object.assign(AdminBoard, {
             sidebar.innerHTML = `
                 <div class="sidebar-header">
                     <div class="sidebar-title-row">
-                        <span class="panel-title">${Icon('history', 16)}Ticket-Historie</span>
+                        <span class="panel-title">${Icon('history', 16)}${Utils.esc(Lang.t('ticketHistoryTitle'))}</span>
                         <button class="btn-ghost btn-icon" id="m-history-close" title="${Lang.t('close')}" aria-label="${Lang.t('close')}">${Icon('x', 16)}</button>
                     </div>
                     <div class="history-search-wrap">
-                        <input type="text" id="m-history-search" class="history-search-input" placeholder="Historie durchsuchen...">
+                        <input type="text" id="m-history-search" class="history-search-input" placeholder="${Utils.esc(Lang.t('ticketHistorySearch'))}">
                         <span class="history-search-icon">${Icon('search', 14)}</span>
                     </div>
                 </div>
@@ -595,7 +595,7 @@ Object.assign(AdminBoard, {
         const filtered = tickets.filter(t => words.every(word => haystackOf(t).includes(word)));
 
         if (filtered.length === 0) {
-            content.innerHTML = `<div class="empty-state">${words.length ? 'Keine Treffer' : 'Keine Historie vorhanden'}</div>`;
+            content.innerHTML = `<div class="empty-state">${Utils.esc(Lang.t(words.length ? 'ticketHistoryNoHits' : 'ticketHistoryEmpty'))}</div>`;
             return;
         }
 
@@ -611,7 +611,7 @@ Object.assign(AdminBoard, {
                     <span>${Utils.esc(Utils.fmtDate(ticket.createdAt).split(' ')[0])}</span>
                     <span>${Utils.esc(Lang.status(ticket.status))}</span>
                 </div>
-                ${isActive ? `<span class="history-badge">Aktiv</span>` : ''}
+                ${isActive ? `<span class="history-badge">${Utils.esc(Lang.t('active'))}</span>` : ''}
             `;
 
             card.onclick = () => AdminBoard.openModal(ticket.id);

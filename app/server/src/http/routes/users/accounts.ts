@@ -23,6 +23,7 @@ import { hashPassword } from '../../../domain/passwordHash.js';
 import { newPasswordFailures } from '../../../domain/passwordBlocklist.js';
 import { SELF_SERVICE_PROFILE_KEYS, userPermissionsSchema } from '../../../domain/adminPermissions.js';
 import { type UsersRouteDeps, loadContactDeks, encryptContactField, parseJsonObject, type UserHelpers } from './shared.js';
+import { bilingual, localize, userLanguage } from '../../../domain/userLanguage.js';
 
 // Granulare Zusatzrechte fuer Admin-Konten: Katalog mit Oberbegriffen in domain/adminPermissions.ts.
 
@@ -391,9 +392,11 @@ export function registerUserAccountRoutes(app: FastifyInstance, deps: UsersRoute
           action: 'user.email_changed', target_type: 'user', target_id: id, detail_json: null
         }).execute();
         // An die BISHERIGE Adresse: eine uebernommene Sitzung soll die Adresse nicht unbemerkt umleiten koennen.
+        const lang = await userLanguage({ db: app.db, env: deps.env, keyProvider: deps.keyProvider }, id);
         await queueMailIfConfigured({ db: app.db, env: deps.env, keyProvider: deps.keyProvider }, previousEmail,
-          'E-Mail-Adresse geaendert',
-          'Die E-Mail-Adresse deines Kontos wurde geaendert. Warst du das nicht, melde dich sofort beim Support.')
+          localize(bilingual('E-Mail-Adresse geändert', 'Email address changed'), lang),
+          localize(bilingual('Die E-Mail-Adresse deines Kontos wurde geändert. Warst du das nicht, melde dich sofort beim Support.',
+            'The email address of your account was changed. If this was not you, contact support immediately.'), lang))
           .catch(err => app.log.error({ err }, 'Hinweis-Mail (email_changed) nicht eingereiht'));
       }
 

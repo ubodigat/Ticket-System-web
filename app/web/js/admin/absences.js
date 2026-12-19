@@ -272,15 +272,15 @@ Object.assign(AdminBoard, {
         const nameOf = u => u.name || u.username;
         const belongs = (n, u) => n.absentUsername
             ? n.absentUsername === u.username
-            : (n.message || '').startsWith(`${nameOf(u)} hat dich`) || (n.title || '').startsWith(`${nameOf(u)} ·`);
+            : (n.message || '').startsWith(`${nameOf(u)} hat dich`) || (n.message || '').startsWith(`${nameOf(u)} has set you`) || (n.title || '').startsWith(`${nameOf(u)} ·`);
         const groups = absentUsers.map(u => ({ user: u, items: pending.filter(n => belongs(n, u)) }));
         const orphans = pending.filter(n => !groups.some(g => g.items.includes(n)));
         if (orphans.length || !groups.length) groups.push({ user: null, items: orphans.length ? orphans : pending });
         const panel = g => `
-            ${g.user ? `<div class="substitute-absence"><span>${Utils.esc(nameOf(g.user))} ist abwesend: ${Utils.esc(AdminBoard.absenceInfoText(g.user.absence))}</span></div>` : ''}
+            ${g.user ? `<div class="substitute-absence"><span>${Utils.esc(Lang.format('substituteAbsentInfo', { name: nameOf(g.user), info: AdminBoard.absenceInfoText(g.user.absence) }))}</span></div>` : ''}
             ${g.items.map(AdminBoard.renderSubstituteNotice).join('')}`;
         const body = groups.length > 1
-            ? `<div class="tabs substitute-tabs">${groups.map((g, i) => `<button type="button" class="tab-btn${i === 0 ? ' active' : ''}" data-idx="${i}">${Utils.esc(g.user ? nameOf(g.user) : 'Weitere')}</button>`).join('')}</div>
+            ? `<div class="tabs substitute-tabs">${groups.map((g, i) => `<button type="button" class="tab-btn${i === 0 ? ' active' : ''}" data-idx="${i}">${Utils.esc(g.user ? nameOf(g.user) : Lang.t('substituteMore'))}</button>`).join('')}</div>
                ${groups.map((g, i) => `<div class="substitute-panel" data-idx="${i}"${i ? ' hidden' : ''}>${panel(g)}</div>`).join('')}`
             : panel(groups[0]);
         const modal = document.createElement('div');
@@ -289,11 +289,11 @@ Object.assign(AdminBoard, {
         modal.innerHTML = `
             <div class="modal modal-md substitute-popup">
                 <div class="modal-header">
-                    <h3>${Icon('plane', 20)}Du bist als Vertretung eingetragen</h3>
+                    <h3>${Icon('plane', 20)}${Utils.esc(Lang.t('substitutePopupTitle'))}</h3>
                 </div>
                 <div class="modal-body substitute-popup-body">${body}</div>
                 <div class="modal-footer modal-footer-visible">
-                    <button class="btn-primary" id="substitute-popup-ok">${Icon('check', 16)}Verstanden</button>
+                    <button class="btn-primary" id="substitute-popup-ok">${Icon('check', 16)}${Utils.esc(Lang.t('understood'))}</button>
                 </div>
             </div>`;
         document.body.appendChild(modal);
@@ -393,8 +393,8 @@ Object.assign(AdminBoard, {
             lines.push(Lang.format('addedAsParticipantLabel', { count: addedAsParticipant.length }) + addedAsParticipant.map(t => `${t.ticketNumber || t.id} ${t.title}`).join('; '));
         }
         const todos = transferred.flatMap(t => (t.todos || []).filter(todo => !todo.done).map(todo => `${t.ticketNumber || t.id}: ${todo.title}`));
-        if (todos.length) lines.push(`Offene Teilaufgaben: ` + todos.join('; '));
-        const message = `${absentName} hat dich als Vertretung hinterlegt.\n` + (lines.length ? lines.join('\n') : 'Aktuell sind keine offenen Tickets betroffen.');
+        if (todos.length) lines.push(Lang.t('substituteOpenTodos') + todos.join('; '));
+        const message = `${Lang.format('substituteMessage', { name: absentName })}\n` + (lines.length ? lines.join('\n') : Lang.t('substituteNoTickets'));
         await Store.addNotifications([substitute.username], { id: null }, message, null, 'absence');
         await Notifications.refresh();
     }

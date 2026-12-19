@@ -26,6 +26,7 @@ import { isSourceLocked, recordSourceFailure, clearSourceFailures } from '../../
 import { queueUserMail } from '../../mail/queue.js';
 import { secondFactorWait, noteSecondFactorFailure, clearSecondFactorFailures } from '../../domain/secondFactorThrottle.js';
 import { routeError } from './routeError.js';
+import { bilingual } from '../../domain/userLanguage.js';
 
 export interface MfaRouteDeps {
   env: Env;
@@ -140,8 +141,9 @@ export function registerMfaRoutes(app: FastifyInstance, deps: MfaRouteDeps): voi
         }).execute();
         await queueUserMail(
           { db: app.db, env: deps.env, keyProvider: deps.keyProvider }, session.uid,
-          'Zwei-Faktor-Geraet geaendert',
-          'Fuer dein Konto wurde ein neues Geraet fuer die Zwei-Faktor-Anmeldung eingerichtet. Warst du das nicht, melde dich sofort beim Support.',
+          bilingual('Zwei-Faktor-Gerät geändert', 'Two-factor device changed'),
+          bilingual('Für dein Konto wurde ein neues Gerät für die Zwei-Faktor-Anmeldung eingerichtet. Warst du das nicht, melde dich sofort beim Support.',
+            'A new device for two-factor authentication was set up for your account. If this was not you, contact support immediately.'),
           'security'
         ).catch(err => app.log.error({ err }, 'Warn-Mail (mfa.rotated) nicht eingereiht'));
       } else {
@@ -192,8 +194,9 @@ export function registerMfaRoutes(app: FastifyInstance, deps: MfaRouteDeps): voi
       }).execute();
       await queueUserMail(
         { db: app.db, env: deps.env, keyProvider: deps.keyProvider }, session.uid,
-        'Zwei-Faktor-Anmeldung deaktiviert',
-        'Für dein Konto wurde die Zwei-Faktor-Anmeldung deaktiviert. Warst du das nicht, melde dich sofort beim Support.',
+        bilingual('Zwei-Faktor-Anmeldung deaktiviert', 'Two-factor authentication turned off'),
+        bilingual('Für dein Konto wurde die Zwei-Faktor-Anmeldung deaktiviert. Warst du das nicht, melde dich sofort beim Support.',
+          'Two-factor authentication was turned off for your account. If this was not you, contact support immediately.'),
         'security'
       );
       return reply.send({ success: true });

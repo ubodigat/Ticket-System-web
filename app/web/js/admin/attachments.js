@@ -126,10 +126,10 @@ Object.assign(AdminBoard, {
                 // im href -- lokal ausgewaehlte Dateien (File/Blob) fliessen nie in eine URL.
                 if (file instanceof Blob) return UI.toast(Lang.t('largeLocalFileNoPreview'));
                 const rawId = String(file?.attachmentId || file?.id || '');
-                if (!/^[A-Za-z0-9_-]+$/.test(rawId)) return UI.toast('Ungültige Anhang-ID.');
+                if (!/^[A-Za-z0-9_-]+$/.test(rawId)) return UI.toast(Lang.t('attachmentInvalidId'));
                 const link = document.createElement('a');
                 link.href = `/api/v2/uploads/${encodeURIComponent(rawId)}/content`;
-                link.download = file.name || 'Anhang'; document.body.appendChild(link); link.click(); link.remove();
+                link.download = file.name || Lang.t('attachment'); document.body.appendChild(link); link.click(); link.remove();
             }, file.name || Lang.t('attachment'));
             return;
         }
@@ -137,7 +137,7 @@ Object.assign(AdminBoard, {
         if (!attachment?.data && (attachment?.attachmentId || attachment?.id)) {
             attachment = await Store.getAttachment(attachment.attachmentId || attachment.id);
         }
-        if (!attachment?.data) return UI.toast('Anhang nicht gefunden.');
+        if (!attachment?.data) return UI.toast(Lang.t('attachmentNotFound'));
         AdminBoard._pdfViewer?.destroy(); AdminBoard._pdfViewer = null;
         if (AdminBoard._lastPreviewBlobUrl) {
             URL.revokeObjectURL(AdminBoard._lastPreviewBlobUrl);

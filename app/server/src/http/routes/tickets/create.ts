@@ -23,6 +23,7 @@ import { buildTicketNumber } from '../../../domain/ticketNumber.js';
 import { priorityFromImpact } from '../../../domain/categoryFaq.js';
 import { mysqlTimestamp } from '../../../db/date.js';
 import { type TicketsRouteDeps, loadTicketDeks, encryptTicketField, decryptTicketRow, type TicketHelpers } from './shared.js';
+import { bilingual, priorityInEnglish } from '../../../domain/userLanguage.js';
 
 const createTicketSchema = z.object({
   title: z.string().trim().min(1).max(255),
@@ -199,7 +200,8 @@ export function registerTicketCreateRoutes(app: FastifyInstance, deps: TicketsRo
             await createNotification(app, deps, {
               recipientUserId: approver.id, recipientUsername: approver.username, type: 'approvalRequested',
               ticketId: newId, ticketNumber: null,
-              message: `${session.username} hat ein Ticket mit Priorität ${parsed.data.priority} angelegt – bitte genehmigen.`
+              message: bilingual(`${session.username} hat ein Ticket mit Priorität ${parsed.data.priority} angelegt – bitte genehmigen.`,
+                `${session.username} created a ticket with priority ${priorityInEnglish(parsed.data.priority)} – please approve.`)
             });
             approvalRequested = true;
           }
@@ -213,12 +215,12 @@ export function registerTicketCreateRoutes(app: FastifyInstance, deps: TicketsRo
       // Ticket erst noch eine Genehmigung braucht.
       if (!isCreatorAdmin && !approvalRequested) {
         await notifyMany(await staffRecipients(assignedGroupId), { type: 'newTicket', ticketId: newId,
-          ticketNumber: ticketRow.ticket_number, message: `Neues Ticket von ${session.username} erstellt.`, actorUserId: session.uid });
+          ticketNumber: ticketRow.ticket_number, message: bilingual(`Neues Ticket von ${session.username} erstellt.`, `New ticket created by ${session.username}.`), actorUserId: session.uid });
       }
       // Im Auftrag angelegt: die Person, fuer die das Ticket gilt, erfaehrt davon.
       if (filedByUserId) {
         await notifyMany([authorUserId], { type: 'statusChange', ticketId: newId, ticketNumber: ticketRow.ticket_number,
-          message: `Für dich wurde das Ticket ${ticketRow.ticket_number} angelegt.`, actorUserId: session.uid });
+          message: bilingual(`Für dich wurde das Ticket ${ticketRow.ticket_number} angelegt.`, `Ticket ${ticketRow.ticket_number} was created for you.`), actorUserId: session.uid });
       }
 
       req.auditDetail = { ticket: ticketRow.ticket_number };

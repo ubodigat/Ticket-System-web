@@ -62,7 +62,7 @@ async function api(path, body) {
 async function browserLibrary() {
     if (!window.SimpleWebAuthnBrowser) await new Promise((resolve, reject) => {
         const script = document.createElement('script'); script.src = '/vendor/webauthn.js'; script.onload = resolve;
-        script.onerror = () => { script.remove(); reject(new Error('Passkey-Bibliothek konnte nicht geladen werden.')); }; document.head.appendChild(script);
+        script.onerror = () => { script.remove(); reject(new Error(text('Passkey-Bibliothek konnte nicht geladen werden.', 'The passkey library could not be loaded.'))); }; document.head.appendChild(script);
     });
     return window.SimpleWebAuthnBrowser;
 }

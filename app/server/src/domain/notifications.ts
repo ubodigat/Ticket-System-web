@@ -8,12 +8,13 @@ import { ensureDek } from '../crypto/dekService.js';
 import { fieldCipher } from '../crypto/fieldCrypto.js';
 import { isAccountExpired } from './accountValidity.js';
 import { queueUserMail, resolveNotificationPrefs } from '../mail/queue.js';
+import { bilingual, localize, userLanguage, type LocalizedText } from './userLanguage.js';
 
 export interface NotifyDeps { db: Kysely<Database>; env: Env; keyProvider: KeyProvider }
 export interface NotifyParams {
   recipientUserId: string | null;
   type: string;
-  message: string;
+  message: LocalizedText;
   ticketId?: string | null | undefined;
   ticketNumber?: string | null | undefined;
   actorUserId?: string | null | undefined;
@@ -29,10 +30,13 @@ export async function notifyUser(deps: NotifyDeps, params: NotifyParams, log?: F
     .where('id', '=', params.recipientUserId).executeTakeFirst();
   if (!recipient || recipient.account_archived || recipient.locked_permanent || isAccountExpired(recipient.account_valid_until)) return;
   const prefs = await resolveNotificationPrefs(deps.db, recipient, params.type);
+  if (!prefs.app && !prefs.email) return;
+  const lang = await userLanguage(deps, recipient.id);
+  const text = localize(params.message, lang);
   if (prefs.app) {
     const id = randomUUID();
     const dek = await ensureDek(deps.db, deps.keyProvider, 'notifications.message');
-    const message = fieldCipher.encryptField(params.message, dek, {
+    const message = fieldCipher.encryptField(text, dek, {
       installationId: deps.env.INSTALLATION_ID,
       tableName: 'notifications', recordId: id, fieldName: 'message'
     });
@@ -44,7 +48,7 @@ export async function notifyUser(deps: NotifyDeps, params: NotifyParams, log?: F
   if (prefs.email) {
     // Best-effort (Security-Audit R-15): ein Fehler beim Einreihen darf den ausloesenden Vorgang nie scheitern lassen.
     try {
-      await queueUserMail(deps, recipient.id, params.ticketNumber ? `Ticket ${params.ticketNumber}` : 'Benachrichtigung', params.message, params.type);
+      await queueUserMail(deps, recipient.id, params.ticketNumber ? `Ticket ${params.ticketNumber}` : localize(bilingual('Benachrichtigung', 'Notification'), lang), text, params.type);
     } catch (err) {
       log?.error({ err, recipientUserId: recipient.id }, 'Mail konnte nicht eingereiht werden');
     }

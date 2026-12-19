@@ -19,6 +19,11 @@ import { loadSlaContext, slaChanges } from '../../../domain/slaCalendar.js';
 import { mysqlTimestamp } from '../../../db/date.js';
 import { sanitizeServerHtml } from '../../../domain/sanitizer.js';
 import type { TicketsRouteDeps, TicketHelpers } from './shared.js';
+import { bilingual } from '../../../domain/userLanguage.js';
+
+const mentionText = (actor: string, ticketNumber: string | null | undefined) => bilingual(
+  `${actor} hat dich in einer internen Notiz zu Ticket ${ticketNumber ?? ''} erwähnt.`,
+  `${actor} mentioned you in an internal note on ticket ${ticketNumber ?? ''}.`);
 
 const sendMessageSchema = z.object({
   content: z.string().trim().max(50000),
@@ -244,7 +249,7 @@ export function registerTicketMessageRoutes(app: FastifyInstance, deps: TicketsR
       // Zustaendige und Beteiligte -- ist niemand zugewiesen, die Gruppe bzw. alle Admins (vorher
       // blieb eine Antwort auf ein nicht zugewiesenes Ticket fuer alle unbemerkt).
       const messageEvent = { type: 'newMessage', ticketId: id, ticketNumber: ticket.ticket_number,
-        message: `Neue Nachricht zu Ticket ${ticket.ticket_number}`, actorUserId: session.uid };
+        message: bilingual(`Neue Nachricht zu Ticket ${ticket.ticket_number}`, `New message on ticket ${ticket.ticket_number}`), actorUserId: session.uid };
       const involved = [ticket.assigned_to_user_id, ...await participantIds(id)].filter((value): value is string => !!value);
       if (isAdmin) await notifyMany([ticket.created_by_user_id, ...involved], messageEvent);
       else await notifyMany(involved.length ? involved : await staffRecipients(ticket.assigned_group_id), messageEvent);
@@ -346,7 +351,7 @@ export function registerTicketMessageRoutes(app: FastifyInstance, deps: TicketsR
       if (mentioned.length) {
         const info = await app.db.selectFrom('tickets').select('ticket_number').where('id', '=', id).executeTakeFirst();
         await notifyMany(mentioned, { type: 'mention', ticketId: id, ticketNumber: info?.ticket_number ?? null, actorUserId: session.uid,
-          message: `${session.username} hat dich in einer internen Notiz zu Ticket ${info?.ticket_number ?? ''} erwähnt.` });
+          message: mentionText(session.username, info?.ticket_number) });
       }
 
       const noteRow = await app.db.selectFrom('ticket_notes').selectAll().where('id', '=', noteId).executeTakeFirstOrThrow();
@@ -394,7 +399,7 @@ export function registerTicketMessageRoutes(app: FastifyInstance, deps: TicketsR
         if (added.length) {
           const info = await app.db.selectFrom('tickets').select('ticket_number').where('id', '=', id).executeTakeFirst();
           await notifyMany(added, { type: 'mention', ticketId: id, ticketNumber: info?.ticket_number ?? null, actorUserId: session.uid,
-            message: `${session.username} hat dich in einer internen Notiz zu Ticket ${info?.ticket_number ?? ''} erwähnt.` });
+            message: mentionText(session.username, info?.ticket_number) });
         }
       }
       const noteRow = await app.db.selectFrom('ticket_notes').selectAll().where('id', '=', noteId).executeTakeFirstOrThrow();

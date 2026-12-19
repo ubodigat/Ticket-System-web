@@ -353,24 +353,24 @@ Object.assign(AdminBoard, {
         const message = (AdminBoard._currentChatMessages || []).find(m => m.id === messageId);
         const user = await Store.currentUser();
         if (!message || !user) return;
-        if (message.sender_user_id !== user.id) return UI.toast('Du kannst nur eigene Nachrichten bearbeiten.');
+        if (message.sender_user_id !== user.id) return UI.toast(Lang.t('chatEditOwnOnly'));
         const modal = AdminBoard.genericModal();
         modal.querySelector('.modal').classList.replace('modal-sm', 'modal-md');
-        modal.querySelector('.modal-header h3').textContent = 'Chatnachricht bearbeiten';
-        modal.querySelector('.modal-body').innerHTML = '<div class="field"><label for="edit-chat-message">Nachricht</label><textarea id="edit-chat-message" rows="7"></textarea></div>';
+        modal.querySelector('.modal-header h3').textContent = Lang.t('chatEditTitle');
+        modal.querySelector('.modal-body').innerHTML = `<div class="field"><label for="edit-chat-message">${Utils.esc(Lang.t('chatEditLabel'))}</label><textarea id="edit-chat-message" rows="7"></textarea></div>`;
         q('#edit-chat-message').value = message.content || '';
         const saveButton = modal.querySelector('.modal-footer .btn-primary');
-        saveButton.textContent = 'Speichern';
+        saveButton.textContent = Lang.t('save');
         saveButton.onclick = async () => {
             const nextText = q('#edit-chat-message').value.trim();
-            if (!nextText) return UI.toast('Die Nachricht darf nicht leer sein.');
+            if (!nextText) return UI.toast(Lang.t('chatEditEmpty'));
             const res = await fetch(`/api/v2/tickets/${encodeURIComponent(ticketId)}/messages/${encodeURIComponent(messageId)}`, {
                 method: 'PATCH',
                 credentials: 'same-origin',
                 headers: { 'content-type': 'application/json' },
                 body: JSON.stringify({ content: nextText })
             }).catch(() => null);
-            if (!res || !res.ok) return UI.toast('Bearbeiten fehlgeschlagen.');
+            if (!res || !res.ok) return UI.toast(Lang.t('chatEditFailed'));
             modal.classList.remove('open');
             const ticket = (await Store.getTickets()).find(x => x.id === ticketId);
             await AdminBoard.renderChat(ticket, containerSelector);

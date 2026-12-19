@@ -33,6 +33,7 @@ import { backfillFirstResponses } from '../domain/reports.js';
 import { nextOccurrence } from '../domain/recurrence.js';
 import { runRecurringAdminTodos } from './adminTodos.js';
 import { notifyUser } from '../domain/notifications.js';
+import { bilingual, type LocalizedText } from '../domain/userLanguage.js';
 
 const DEFAULT_AUTO_ARCHIVE_DAYS = 3;
 
@@ -152,7 +153,7 @@ export async function runRecurringTickets(deps: MaintenanceDeps): Promise<number
 const DEFAULT_WAITING_REMINDER_DAYS = 2;
 const DEFAULT_WAITING_AUTO_CLOSE_DAYS = 7;
 
-async function notifyTicketAuthor(deps: MaintenanceDeps, ticket: { id: string; created_by_user_id: string | null; created_by_username: string; ticket_number: string }, message: string): Promise<void> {
+async function notifyTicketAuthor(deps: MaintenanceDeps, ticket: { id: string; created_by_user_id: string | null; created_by_username: string; ticket_number: string }, message: LocalizedText): Promise<void> {
   // Ueber die zentrale Zustellung: beachtet persoenliche Einstellungen und gesperrte/archivierte Konten.
   await notifyUser(deps, { recipientUserId: ticket.created_by_user_id, type: 'statusChange', ticketId: ticket.id,
     ticketNumber: ticket.ticket_number, message });
@@ -212,7 +213,8 @@ export async function runWaitingTickets(deps: MaintenanceDeps): Promise<{ remind
         id: randomUUID(), ticket_id: t.id, actor_user_id: null, actor_username: 'system',
         action: 'auto_closed_waiting'
       }).execute();
-      await notifyTicketAuthor(deps, t, 'Dein Ticket wurde automatisch geschlossen, weil wir keine Antwort erhalten haben. Du kannst jederzeit wieder antworten.');
+      await notifyTicketAuthor(deps, t, bilingual('Dein Ticket wurde automatisch geschlossen, weil wir keine Antwort erhalten haben. Du kannst jederzeit wieder antworten.',
+        'Your ticket was closed automatically because we did not receive a reply. You can reply at any time.'));
       closed++;
     } else if (config.waitingReminderEnabled !== false && daysWaiting >= reminderDays && !t.waiting_reminder_sent) {
       await deps.db.updateTable('tickets').set({ waiting_reminder_sent: true }).where('id', '=', t.id).execute();
@@ -230,7 +232,8 @@ export async function runWaitingTickets(deps: MaintenanceDeps): Promise<{ remind
           tableName: 'tickets', recordId: t.id, fieldName: 'waiting_message'
         });
       }
-      await notifyTicketAuthor(deps, t, `Erinnerung: Wir warten noch auf deine Antwort.${waitingMessageText ? ' ' + waitingMessageText : ''}`);
+      const extra = waitingMessageText ? ' ' + waitingMessageText : '';
+      await notifyTicketAuthor(deps, t, bilingual(`Erinnerung: Wir warten noch auf deine Antwort.${extra}`, `Reminder: we are still waiting for your reply.${extra}`));
       reminded++;
     }
   }

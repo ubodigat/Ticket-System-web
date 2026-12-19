@@ -84,7 +84,7 @@ auswerten. Gehostete Lösungen scheiden aus, wenn Inhalte das Haus nicht verlass
 | F-24 | Vertretung bei Abwesenheit | S | Vor Beginn des Zeitraums wird kein Ticket übertragen |
 | F-25 | Benachrichtigung in der Oberfläche, im Browser und per E-Mail | M | Nur an Konten, die das Ticket sehen dürfen |
 | F-26 | Auswertungen nach Zeitraum, Status, Kategorie und Priorität | S | Zahlen je Person erst nach Freigabe durch einen Superadmin |
-| F-27 | Oberfläche auf Deutsch und Englisch | M | Beide Sprachen haben dieselben Texte |
+| F-27 | Deutsch und Englisch für Oberfläche, Einrichtung, Benachrichtigungen und E-Mails | M | Beide Sprachen haben dieselben Texte; ohne eigene Wahl gilt die Browsersprache |
 
 ### Betrieb
 

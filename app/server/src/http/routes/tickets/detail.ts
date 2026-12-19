@@ -20,6 +20,7 @@ import { loadModules, maskTicketModules } from '../../../domain/modules.js';
 import { isValidTicketStatus } from '../../../domain/status.js';
 import { mysqlTimestamp } from '../../../db/date.js';
 import { type TicketsRouteDeps, type TicketDeks, loadTicketDeks, encryptTicketField, decryptTicketField, decryptTicketRow, type TicketHelpers } from './shared.js';
+import { bilingual, statusInEnglish } from '../../../domain/userLanguage.js';
 
 const updateTicketSchema = z.object({
   title: z.string().trim().min(1).max(255).optional(),
@@ -240,17 +241,19 @@ export function registerTicketDetailRoutes(app: FastifyInstance, deps: TicketsRo
             ...event,
             type: parsed.data.status === 'Geschlossen' ? 'ticketClosed' : 'statusChange',
             message: waitingInfo
-              ? `Ticket ${ticket.ticket_number}: Es werden Informationen benötigt – ${waitingInfo}`
-              : `Status von Ticket ${ticket.ticket_number} geändert zu "${parsed.data.status}"`
+              ? bilingual(`Ticket ${ticket.ticket_number}: Es werden Informationen benötigt – ${waitingInfo}`,
+                `Ticket ${ticket.ticket_number}: information is needed – ${waitingInfo}`)
+              : bilingual(`Status von Ticket ${ticket.ticket_number} geändert zu "${parsed.data.status}"`,
+                `Status of ticket ${ticket.ticket_number} changed to "${statusInEnglish(parsed.data.status)}"`)
           });
         }
         if (typeof updates.assigned_to_user_id === 'string') {
           await notifyMany([updates.assigned_to_user_id], { ...event, type: 'ticketAssigned',
-            message: `Ticket ${ticket.ticket_number} wurde dir zugewiesen.` });
+            message: bilingual(`Ticket ${ticket.ticket_number} wurde dir zugewiesen.`, `Ticket ${ticket.ticket_number} was assigned to you.`) });
         }
         if (isAdmin && ['title', 'description', 'priority', 'category', 'custom_due_at'].some(field => field in updates)) {
           await notifyMany([ticket.created_by_user_id], { ...event, type: 'ticketEdited',
-            message: `Ticket ${ticket.ticket_number} wurde vom Support bearbeitet.` });
+            message: bilingual(`Ticket ${ticket.ticket_number} wurde vom Support bearbeitet.`, `Ticket ${ticket.ticket_number} was edited by support.`) });
         }
       }
 

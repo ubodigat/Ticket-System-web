@@ -242,7 +242,7 @@ Object.assign(AdminBoard, {
         const todoTotal = todos.length;
         const todoDone = todos.filter(todo => todo.done).length;
         const progressCount = q('#todo-progress-count');
-        if (progressCount) progressCount.textContent = todoTotal ? `${todoDone} von ${todoTotal} erledigt` : '';
+        if (progressCount) progressCount.textContent = todoTotal ? Lang.format('todoProgress', { done: todoDone, total: todoTotal }) : '';
         const progressBar = q('#todo-progress-bar');
         const progressFill = q('#todo-progress-fill');
         if (progressBar) progressBar.hidden = !todoTotal;

@@ -4,6 +4,7 @@ import { fieldCipher } from '../crypto/fieldCrypto.js';
 import { mysqlTimestamp } from '../db/date.js';
 import { isSmtpConfigured, sendMail, type MailDeps } from './mailer.js';
 import { isAccountExpired } from '../domain/accountValidity.js';
+import { localize, userLanguage, type LocalizedText } from '../domain/userLanguage.js';
 
 const MAIL_TYPE = 'smtp.delivery';
 const MAX_ATTEMPTS = 5;
@@ -67,7 +68,7 @@ export async function resolveNotificationPrefs(db: MailDeps['db'], user: { role:
   return { app: pick('app'), email: pick('email') };
 }
 
-export async function queueUserMail(deps: MailDeps, userId: string, subject: string, text: string, type = 'statusChange'): Promise<void> {
+export async function queueUserMail(deps: MailDeps, userId: string, subject: LocalizedText, text: LocalizedText, type = 'statusChange'): Promise<void> {
   if (!await isSmtpConfigured(deps)) return;
   const user = await deps.db.selectFrom('users').select(['email_enc', 'name_enc', 'username', 'account_archived', 'locked_permanent', 'account_valid_until', 'notif_prefs_json', 'role'])
     .where('id', '=', userId).executeTakeFirst();
@@ -91,7 +92,9 @@ export async function queueUserMail(deps: MailDeps, userId: string, subject: str
     name = fieldCipher.decryptField(user.name_enc, nameDek, { installationId: deps.env.INSTALLATION_ID,
       tableName: 'users', recordId: userId, fieldName: 'name' });
   }
-  await queueMail(deps, email, subject, text, { recipientName: name, username: user.username || '' });
+  // Texte in beiden Sprachen: es gilt die persoenliche Spracheinstellung der Person.
+  const lang = typeof subject === 'string' && typeof text === 'string' ? 'de' : await userLanguage(deps, userId);
+  await queueMail(deps, email, localize(subject, lang), localize(text, lang), { recipientName: name, username: user.username || '' });
 }
 
 // A crashed worker's lease is reclaimed. SMTP is at-least-once: a crash after SMTP acceptance

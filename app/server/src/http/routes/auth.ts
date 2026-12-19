@@ -18,7 +18,6 @@ import { ensureDek } from '../../crypto/dekService.js';
 import { fieldCipher } from '../../crypto/fieldCrypto.js';
 import { clearCookieOptions, csrfCookieName, csrfCookieOptions, deviceCookieName, deviceCookieOptions, sessionCookieName, sessionCookieOptions } from '../cookies.js';
 import { csrfTokenFor } from '../requestGuards.js';
-import { APP_JS, AUTH_CSS, LOGIN_JS } from '../assets/authPage.js';
 import { defaultThemeFromConfig } from '../../domain/appearance.js';
 import { authenticateLdap } from '../../auth/ldap.js';
 import { loadSecurityPolicy, force2faAppliesToRole, type SecurityPolicy } from '../../domain/securityPolicy.js';
@@ -308,10 +307,6 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRouteDeps): v
     await issueSession({ db }, deps, req, reply, user, await loadSecurityPolicy(db));
     return { success: true, user: await decryptUser(app, deps, user) };
   });
-  app.get('/auth/auth.css', async (_req, reply) => reply.type('text/css; charset=utf-8').send(AUTH_CSS));
-  app.get('/auth/login.js', async (_req, reply) => reply.type('application/javascript; charset=utf-8').send(LOGIN_JS));
-  app.get('/auth/app.js', async (_req, reply) => reply.type('application/javascript; charset=utf-8').send(APP_JS));
-
   app.get('/login', async (req, reply) => {
     if (!(await setupCompleted(app))) return reply.redirect('/setup', 302);
     const user = await currentUser(req, app, deps);
@@ -534,15 +529,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRouteDeps): v
     });
   });
 
-  // Es gibt aktuell noch keine neue Oberfläche (die alte Legacy-Brücke wurde bewusst entfernt,
-  // siehe README "Was noch fehlt") -- ehrlicher Platzhalter statt einer Weiterleitung auf eine
-  // nicht mehr existierende Seite.
-  // Platzhalterseite bis die eigentliche (am alten Design orientierte) Oberfläche gebaut ist --
-  // bestätigt ehrlich, dass Login/Session funktionieren, ohne eine fertige Anwendung zu simulieren.
-  // Weiterleitung auf die (als Design-Basis weiterverwendete) Oberfläche -- diese spricht
-  // inzwischen für Benutzer/Login/Sitzung die echte v2-API an (siehe script.js Store.getUsers/
-  // Auth.login). Andere Bereiche (Tickets, Gruppen, Einstellungen, ...) sind noch nicht
-  // umgestellt und funktionieren dort entsprechend noch nicht zuverlässig.
+  // Einstieg nach der Anmeldung: Benutzer kommen auf ihr Dashboard, alle anderen auf das Admin-Board.
   app.get('/app', async (req, reply) => {
     if (!(await setupCompleted(app))) return reply.redirect('/setup', 302);
     const user = await currentUser(req, app, deps);

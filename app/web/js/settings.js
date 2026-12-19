@@ -20,7 +20,11 @@ export const Settings = {
     defaults: {
         theme: 'dark',
         accentColor: '#6366f1',
-        lang: 'de',
+        // Ohne eigene Wahl gilt die Sprache des Browsers: Deutsch fuer de-*, sonst Englisch.
+        get lang() {
+            const first = String(globalThis.navigator?.languages?.[0] || globalThis.navigator?.language || 'de').toLowerCase();
+            return first.startsWith('de') ? 'de' : 'en';
+        },
         bgType: 'default',
         bgValue: ''
     },
@@ -31,6 +35,7 @@ export const Settings = {
         if (toggle) {
             toggle.innerHTML = Icon('settings', 16);
             toggle.title = Lang.t('settings');
+            toggle.setAttribute('aria-label', Lang.t('settings'));
             toggle.id = 'btn-settings';
             toggle.classList.add('btn-icon');
             toggle.onclick = Settings.openModal;

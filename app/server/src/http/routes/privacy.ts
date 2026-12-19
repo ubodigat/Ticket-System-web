@@ -8,6 +8,7 @@ import { requireSession, requireSuperadmin } from './session.js';
 import { routeError } from './routeError.js';
 import { requireStepUp } from './stepUp.js';
 import { personalDataExport } from '../../domain/personalDataExport.js';
+import { userLanguage } from '../../domain/userLanguage.js';
 import type { Env } from '../../config/env.js';
 import type { KeyProvider } from '../../crypto/keyProvider.js';
 
@@ -24,8 +25,9 @@ export function registerPrivacyRoutes(app: FastifyInstance, deps: PrivacyRouteDe
       detail_json: '{}'
     }).execute();
     const stamp = new Date().toISOString().slice(0, 10);
+    const name = await userLanguage({ db: app.db, env: deps.env, keyProvider: deps.keyProvider }, actor.uid) === 'en' ? 'personal-data' : 'personenbezogene-daten';
     return reply.header('cache-control', 'no-store')
-      .header('content-disposition', `attachment; filename="personenbezogene-daten-${stamp}.json"`)
+      .header('content-disposition', `attachment; filename="${name}-${stamp}.json"`)
       .type('application/json; charset=utf-8').send(Readable.from(personalDataExport({ db: app.db, keyProvider: deps.keyProvider, installationId: deps.env.INSTALLATION_ID }, subject)));
   }
 

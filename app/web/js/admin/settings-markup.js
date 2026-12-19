@@ -56,7 +56,7 @@ export const settingsMarkup = () => `
                             <i data-lucide="contact-round"></i><span>${Lang.t('profilesTab')}</span>
                         </button>
                         <button class="tab-btn" data-tab="sys-notifications">
-                            <i data-lucide="bell"></i><span>Benachrichtigungen</span>
+                            <i data-lucide="bell"></i><span>${Lang.t('notifications')}</span>
                         </button>
                         <button class="tab-btn" data-tab="sys-email">
                             <i data-lucide="mail"></i><span>${Lang.t('emailSettings')}</span>
@@ -278,7 +278,7 @@ export const settingsMarkup = () => `
                                     <span class="check-text"><strong>${Lang.t('enableHtmlEmails')}</strong><span>${Lang.t('enableHtmlEmailsHint')}</span></span>
                                 </label>
                             </div>
-                            <div class="field field-wide"><label>${Lang.t('signatureHtml')} ${FieldHelp(Lang.t('signatureHtmlHelp'))}</label><textarea id="sys-email-signature" rows="5" placeholder="<p>Mit freundlichen Grüßen</p><strong>IT Service Desk</strong>"></textarea></div>
+                            <div class="field field-wide"><label>${Lang.t('signatureHtml')} ${FieldHelp(Lang.t('signatureHtmlHelp'))}</label><textarea id="sys-email-signature" rows="5" placeholder="${Utils.esc(Lang.t('signaturePlaceholder'))}"></textarea></div>
                             <div class="settings-section-title">${Icon('shield-check', 15)}${Lang.t('securityAndCertificates')}</div>
                             <div class="callout">${Lang.t('emailSecurityCallout')}</div>
                             <div class="form-grid">

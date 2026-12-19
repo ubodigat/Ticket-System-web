@@ -16,6 +16,7 @@ import { routeError } from '../routeError.js';
 import { canAccessTicket } from '../../../domain/ticketAccess.js';
 import { mysqlTimestamp } from '../../../db/date.js';
 import type { TicketHelpers } from './shared.js';
+import { bilingual } from '../../../domain/userLanguage.js';
 
 export function registerTicketLinkRoutes(app: FastifyInstance, helpers: TicketHelpers): void {
   const { participantIds, notifyMany } = helpers;
@@ -76,7 +77,8 @@ export function registerTicketLinkRoutes(app: FastifyInstance, helpers: TicketHe
       }).execute();
       await notifyMany(users.map(u => u.id).filter(uid => !previousParticipants.has(uid)), { type: 'ticketAssigned', ticketId: id,
         ticketNumber: ticket.ticket_number, actorUserId: session.uid,
-        message: `Du wurdest als beteiligte Person zu Ticket ${ticket.ticket_number} hinzugefügt.` });
+        message: bilingual(`Du wurdest als beteiligte Person zu Ticket ${ticket.ticket_number} hinzugefügt.`,
+          `You were added as a participant to ticket ${ticket.ticket_number}.`) });
       return reply.send({ success: true, participants: users });
     } catch (e: any) {
       return routeError(app, reply, e);

@@ -99,6 +99,17 @@ describe('Standarddesign (Oberflaeche)', () => {
     expect(await browser({ user: true, defaultTheme: 'light', stored: { theme: 'dark' } }).theme()).toBe('light');
     expect(await browser({ user: true, defaultTheme: 'light', preferences: { theme: 'dark' } }).theme()).toBe('dark');
   });
+  it('speichert ohne eigene Wahl die Sprache einmal, damit Benachrichtigungen dieselbe Sprache haben', async () => {
+    const fresh = browser({ user: true, defaultTheme: 'dark' });
+    await fresh.Store.getSettings();
+    expect(fresh.state.preferences).toEqual({ lang: 'de' });
+    const chosen = browser({ user: true, defaultTheme: 'dark', preferences: { lang: 'en' } });
+    expect((await chosen.Store.getSettings()).lang).toBe('en');
+    expect(chosen.state.preferences).toEqual({ lang: 'en' });
+    const signedOut = browser({ defaultTheme: 'dark' });
+    await signedOut.Store.getSettings();
+    expect(signedOut.state.preferences).toEqual({});
+  });
   it('merkt sich auf der Anmeldeseite auch das Zurueckstellen', async () => {
     const b = browser({ defaultTheme: 'dark' });
     const s = await b.Store.getSettings();

@@ -1,6 +1,6 @@
 # Prüfstand und Grenzen
 
-Stand: 15.12.2026. Diese Seite nennt, was automatisch geprüft wird und was jede Installation selbst prüfen
+Stand: 19.12.2026. Diese Seite nennt, was automatisch geprüft wird und was jede Installation selbst prüfen
 muss. Erfolgreiche Tests und ein leerer Schwachstellenscan garantieren weder Fehlerfreiheit noch das Fehlen
 aller Sicherheitslücken.
 
@@ -19,6 +19,8 @@ aller Sicherheitslücken.
 | Installer und Betrieb | Shell-Tests unter `app/tests/` für Installer, Sicherung und Updater | Docker ist teilweise simuliert |
 | Zertifikat vom Server | `app/tests/import-certificate.sh` mit nachgebildetem Docker; `app/tests/container.sh` mit echten Containern | certbot selbst wird nicht ausgeführt |
 | Verschlüsselung | `app/tests/container.sh`: quantensicherer Schlüsselaustausch, auch erzwungen, Ablehnung von TLS 1.2, Datenbank ohne Netz, Sicherung mit ML-KEM-1024 und Restore-Test; `app/tests/backup-roundtrip.sh`: beide Schichten einzeln, Signatur, veränderte und fremd signierte Sicherungen | Kein Test mit echten Browsern, keine unabhängige Prüfung der Kryptografie |
+| Sprachen | `app/server/test/web-structure.test.ts`: jeder verwendete Schlüssel in beiden Sprachdateien; `user-language.test.ts`: Benachrichtigungen in der Sprache der Person, englische Namen für Status und Prioritäten; `setup-page-language.test.ts`: Einrichtungsseite vollständig in beiden Sprachen, Fehlercodes; `default-theme.test.ts`: Browsersprache wird einmal gespeichert | Fest im Code stehende Texte ohne Sprachschlüssel findet nur eine Durchsicht; die Wirkung im Browser ist nicht automatisch geprüft |
+| Notfallzugang | `app/server/test/account-rescue.test.ts`: Entsperren, Zurücksetzen des zweiten Faktors nur für das genannte Konto, Einrichtungscode nur als HMAC gespeichert | Ohne echte Datenbank |
 | Updates | `app/tests/online-updates.sh`: Freigabe je Update, dauerhafte Erlaubnis, veränderte und zusätzliche Dateien werden abgelehnt | Ohne systemd und ohne GitHub (lokales Repository) |
 | Systempakete | `app/tests/refresh-packages.sh` mit nachgebildetem Docker: keine Updates, Neubau, jeder Fehlerfall mit Rückkehr, veränderter Code; `app/tests/container.sh` mit echten Containern | Der nächtliche Lauf selbst zeigt sich erst auf dem Server |
 | Protokollübertragung (SIEM) | `app/server/test/audit-forward.test.ts` mit einer TLS-Gegenstelle: Format, Reihenfolge, Ausfall, nicht vertrauenswürdiges Zertifikat; `app/tests/mariadb-security.mjs` mit echter Datenbank | Kein bestimmtes SIEM-Produkt |

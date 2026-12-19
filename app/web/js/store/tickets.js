@@ -128,7 +128,7 @@ Object.assign(Store, {
             const page = await Store.getTicketPage({ limit: 500, cursor });
             if (!page) {
                 if (Store._ticketsCache) return Store._ticketsCache;
-                throw new Error('Tickets konnten nicht geladen werden.');
+                throw new Error(Lang.t('ticketsLoadFailed'));
             }
             tickets.push(...page.tickets);
             cursor = page.nextCursor;
@@ -301,7 +301,7 @@ Object.assign(Store, {
                     body: JSON.stringify(patch)
                 }).catch(() => null);
                 if (!res || !res.ok) {
-                    Store.lastError = await Store.readResponseError(res, `Ticket ${t.id} konnte nicht gespeichert werden.`);
+                    Store.lastError = await Store.readResponseError(res, Lang.format('ticketSaveFailedId', { id: t.ticketNumber || t.id }));
                     console.error('Ticket speichern fehlgeschlagen:', Store.lastError, patch);
                     ok = false;
                 } else if (patch.description !== undefined) Store._descriptions.set(t.id, t.desc);

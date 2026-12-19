@@ -8,6 +8,7 @@ Contributors: see CONTRIBUTORS.md and CHANGES.md.
 */
 import { Icon, Utils } from './utils.js';
 import { UI } from './ui.js';
+import { Lang } from './lang.js';
 import { AdminBoard } from './admin-board.js';
 
 export function getStatusColor(s) {
@@ -127,15 +128,15 @@ export async function insertMarkdownLink(area) {
     const end = area.selectionEnd;
     const selected = area.value.substring(start, end).replace(/[\[\]]/g, '');
     const href = await UI.promptText({
-        title: 'Link einfügen',
-        label: 'Link-Adresse',
+        title: Lang.t('insertLink'),
+        label: Lang.t('linkAddress'),
         value: selected && /^(https?:\/\/|mailto:)/i.test(selected) ? selected : '',
-        placeholder: 'https://example.com oder mailto:name@example.com',
-        saveLabel: 'Link einfügen'
+        placeholder: Lang.t('linkPlaceholderExample'),
+        saveLabel: Lang.t('insertLink')
     });
     if (!href) return;
     if (!/^(https?:\/\/|mailto:)/i.test(href.trim())) {
-        UI.toast('Nur http-, https- und mailto-Links sind erlaubt.');
+        UI.toast(Lang.t('onlyHttpMailtoLinksAllowed'));
         return;
     }
     const label = selected || href.trim();
@@ -154,7 +155,7 @@ export function insertMarkdownTable(area, existingTable = null) {
     const sel = isRichEditor ? window.getSelection() : null;
     const savedRange = (isRichEditor && sel && sel.rangeCount && area.contains(sel.anchorNode)) ? sel.getRangeAt(0).cloneRange() : null;
     const rowsFromExisting = existingTable ? [...existingTable.rows].map(tr => [...tr.cells].map(cell => cell.textContent)) : null;
-    const rows = rowsFromExisting && rowsFromExisting.length ? rowsFromExisting : [['Überschrift 1', 'Überschrift 2'], ['Eintrag', 'Eintrag']];
+    const rows = rowsFromExisting && rowsFromExisting.length ? rowsFromExisting : [[Lang.format('tableHeading', { n: 1 }), Lang.format('tableHeading', { n: 2 })], [Lang.t('tableEntry'), Lang.t('tableEntry')]];
     const insert = () => {
         const header = rows[0];
         const lines = [header, header.map(() => '---'), ...rows.slice(1)].map(r => `| ${r.join(' | ')} |`);
@@ -190,12 +191,12 @@ export function insertMarkdownTable(area, existingTable = null) {
     };
     const modal = AdminBoard.openDialog({
         id: 'table-builder-modal',
-        title: existingTable ? 'Tabelle bearbeiten' : 'Tabelle einfügen',
+        title: Lang.t(existingTable ? 'tableEdit' : 'insertTable'),
         icon: 'table',
         size: 'md',
         body: `<div class="table-builder-toolbar">
-                   <button type="button" class="btn-secondary btn-sm" id="tbld-add-row">${Icon('plus', 14)}Zeile</button>
-                   <button type="button" class="btn-secondary btn-sm" id="tbld-add-col">${Icon('plus', 14)}Spalte</button>
+                   <button type="button" class="btn-secondary btn-sm" id="tbld-add-row">${Icon('plus', 14)}${Utils.esc(Lang.t('tableRow'))}</button>
+                   <button type="button" class="btn-secondary btn-sm" id="tbld-add-col">${Icon('plus', 14)}${Utils.esc(Lang.t('tableColumn'))}</button>
                </div>
                <div class="table-builder-wrap"><table class="table-builder" id="tbld-table"></table></div>`,
         onSave: (m) => { isRichEditor ? insertRich() : insert(); m.remove(); }
@@ -210,15 +211,15 @@ export function insertMarkdownTable(area, existingTable = null) {
                 const input = document.createElement('input');
                 input.type = 'text';
                 input.value = val;
-                input.placeholder = rIdx === 0 ? `Überschrift ${cIdx + 1}` : '';
+                input.placeholder = rIdx === 0 ? Lang.format('tableHeading', { n: cIdx + 1 }) : '';
                 input.oninput = () => { rows[rIdx][cIdx] = input.value; };
                 cell.appendChild(input);
                 if (rIdx === 0 && row.length > 1) {
                     const removeCol = document.createElement('button');
                     removeCol.type = 'button';
                     removeCol.className = 'btn-ghost btn-icon btn-xs btn-danger tbld-col-remove';
-                    removeCol.title = 'Spalte entfernen';
-                    removeCol.setAttribute('aria-label', 'Spalte entfernen');
+                    removeCol.title = Lang.t('tableRemoveColumn');
+                    removeCol.setAttribute('aria-label', Lang.t('tableRemoveColumn'));
                     removeCol.innerHTML = Icon('x', 12);
                     removeCol.onclick = () => { rows.forEach(r => r.splice(cIdx, 1)); render(); };
                     cell.appendChild(removeCol);
@@ -231,8 +232,8 @@ export function insertMarkdownTable(area, existingTable = null) {
                 const removeRow = document.createElement('button');
                 removeRow.type = 'button';
                 removeRow.className = 'btn-ghost btn-icon btn-xs btn-danger';
-                removeRow.title = 'Zeile entfernen';
-                removeRow.setAttribute('aria-label', 'Zeile entfernen');
+                removeRow.title = Lang.t('tableRemoveRow');
+                removeRow.setAttribute('aria-label', Lang.t('tableRemoveRow'));
                 removeRow.innerHTML = Icon('x', 13);
                 removeRow.onclick = () => { rows.splice(rIdx, 1); render(); };
                 actionCell.appendChild(removeRow);

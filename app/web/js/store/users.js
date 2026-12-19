@@ -10,6 +10,7 @@ Contributors: see CONTRIBUTORS.md and CHANGES.md.
 import { Utils } from '../utils.js';
 import { LogDiff } from '../log-diff.js';
 import { Store } from './core.js';
+import { Lang } from '../lang.js';
 
 Object.assign(Store, {
     // Eigenes Profil inkl. Rollen-/Sperr-/2FA-Status -- /api/v2/users/me ist für JEDE angemeldete
@@ -64,7 +65,7 @@ Object.assign(Store, {
         const res = await fetch('/api/v2/users/directory', { credentials: 'same-origin' }).catch(() => null);
         if (!res || !res.ok) {
             if (Store._directoryCache) return Store._directoryCache;
-            throw new Error('Benutzerverzeichnis konnte nicht geladen werden.');
+            throw new Error(Lang.t('directoryLoadFailed'));
         }
         const payload = await res.json();
         const users = (payload.users || []).map(Store.mapApiUserToLegacy);
@@ -122,7 +123,7 @@ Object.assign(Store, {
                 return Store.getUserDirectory();
             }
             if (Store._usersCache) return Store._usersCache;
-            throw new Error('Benutzerliste konnte nicht geladen werden.');
+            throw new Error(Lang.t('userListLoadFailed'));
         }
         const payload = await res.json();
         const users = (payload.users || []).map(Store.mapApiUserToLegacy);
@@ -203,7 +204,7 @@ Object.assign(Store, {
                     })
                 }).catch(() => null);
                 if (!res || !res.ok) {
-                    Store.lastError = await Store.readResponseError(res, `Benutzer ${u.username || ''} konnte nicht erstellt werden.`);
+                    Store.lastError = await Store.readResponseError(res, Lang.format('userCreateFailedName', { name: u.username || '' }));
                     console.error('Benutzer erstellen fehlgeschlagen:', Store.lastError, { username: u.username, role: u.role });
                     ok = false;
                 }
@@ -253,7 +254,7 @@ Object.assign(Store, {
                     body: JSON.stringify(patch)
                 }).catch(() => null);
                 if (!res || !res.ok) {
-                    Store.lastError = await Store.readResponseError(res, `Benutzer ${u.username || u.id} konnte nicht gespeichert werden.`);
+                    Store.lastError = await Store.readResponseError(res, Lang.format('userSaveFailedName', { name: u.username || u.id }));
                     console.error('Benutzer speichern fehlgeschlagen:', Store.lastError, { userId: u.id, patch });
                     ok = false;
                 }
@@ -266,7 +267,7 @@ Object.assign(Store, {
                     body: JSON.stringify({ new_password: u.password })
                 }).catch(() => null);
                 if (!res || !res.ok) {
-                    Store.lastError = await Store.readResponseError(res, `Passwort fuer ${u.username || u.id} konnte nicht geaendert werden.`);
+                    Store.lastError = await Store.readResponseError(res, Lang.format('userPasswordFailedName', { name: u.username || u.id }));
                     console.error('Benutzer-Passwort speichern fehlgeschlagen:', Store.lastError, { userId: u.id });
                     ok = false;
                 }
@@ -370,7 +371,7 @@ Object.assign(Store, {
         }).catch(() => null);
         if (!res) return { error: 'network' };
         if (!res.ok) return { error: (await res.json().catch(() => ({}))).error || (res.status === 429 ? 'rate_limited' : 'failed') };
-        const name = /filename="([^"]+)"/.exec(res.headers.get('content-disposition') || '')?.[1] || 'personenbezogene-daten.json';
+        const name = /filename="([^"]+)"/.exec(res.headers.get('content-disposition') || '')?.[1] || Lang.t('personalDataFileName');
         return { blob: await res.blob(), name };
     },
     roleGroup: (user) => (user && (user.role === 'admin' || user.role === 'superadmin')) ? 'admin' : 'user',

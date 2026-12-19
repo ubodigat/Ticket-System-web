@@ -87,18 +87,13 @@ Object.assign(AdminBoard, {
         if (view === 'users' || view === 'admins') {
             actions.innerHTML = `
                 ${canManageUsers ? `<button class="btn-secondary btn-icon" id="btn-csv-export" title="CSV-Export" aria-label="CSV-Export">${Icon('download', 16)}</button>` : ''}
-                ${isSuper ? `<button class="btn-secondary btn-icon" id="btn-csv-import" title="CSV-Import" aria-label="CSV-Import">${Icon('upload', 16)}</button>` : ''}
-                ${isSuper ? `<button class="btn-secondary btn-icon" id="btn-ldap-sync" title="LDAP-Sync" aria-label="LDAP-Sync">${Icon('refresh-cw', 16)}</button>` : ''}
-                ${canManageUsers ? `<button class="btn-primary" id="btn-add-user">${Icon('plus', 16)}Neu</button>` : ''}
+                ${isSuper ? `<button class="btn-secondary btn-icon" id="btn-csv-import" title="${Utils.esc(Lang.t('csvImport'))}" aria-label="${Utils.esc(Lang.t('csvImport'))}">${Icon('upload', 16)}</button>` : ''}
+                ${canManageUsers ? `<button class="btn-primary" id="btn-add-user">${Icon('plus', 16)}${Utils.esc(Lang.t('newUserButton'))}</button>` : ''}
             `;
             if (actions.querySelector('#btn-add-user')) actions.querySelector('#btn-add-user').onclick = () => AdminBoard.openEditUserModal(null, view);
             if (actions.querySelector('#btn-csv-export')) actions.querySelector('#btn-csv-export').onclick = () => AdminBoard.exportUsersCSV();
             if (isSuper) {
                 actions.querySelector('#btn-csv-import').onclick = () => AdminBoard.importUsersCSV();
-                actions.querySelector('#btn-ldap-sync').onclick = () => {
-                    UI.toast('LDAP Sync gestartet...');
-                    setTimeout(() => UI.toast('LDAP Sync erfolgreich (Simuliert)'), 1500);
-                };
             }
         } else if (view === 'groups') {
             actions.innerHTML = `<button class="btn-secondary" id="btn-goto-cats" title="${Utils.esc(Lang.t('manageCategoriesLink'))}">${Icon('tags', 16)}${Utils.esc(Lang.t('categoriesLabel'))}</button>

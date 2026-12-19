@@ -7,6 +7,7 @@ import { ensureDek } from '../crypto/dekService.js';
 import { fieldCipher } from '../crypto/fieldCrypto.js';
 import { mysqlTimestamp } from '../db/date.js';
 import { queueUserMail } from '../mail/queue.js';
+import { bilingual, localize, userLanguage } from './userLanguage.js';
 
 export interface TodoDeps { env: Env; keyProvider: KeyProvider }
 export function todoContext(deps: TodoDeps, tableName: string, fieldName: string, recordId: string) {
@@ -31,16 +32,19 @@ export async function insertAdminTodo(db: Kysely<Database>, deps: TodoDeps,
   const others = recipients.filter(r => r.id !== actor.uid);
   if (others.length) {
     const notificationDek = await ensureDek(db, deps.keyProvider, 'notifications.message');
+    const excerpt = data.content.slice(0, 1000);
+    const text = bilingual(`${actor.username} hat dir eine Aufgabe zugewiesen: ${excerpt}`, `${actor.username} assigned a task to you: ${excerpt}`);
+    // Jede Person bekommt den Hinweis in ihrer eingestellten Sprache.
+    const languages = new Map(await Promise.all(others.map(async r => [r.id, await userLanguage({ db, ...deps }, r.id)] as const)));
     await db.insertInto('notifications').values(others.map(r => {
       const notificationId = randomUUID();
       return { id: notificationId, recipient_user_id: r.id, recipient_username: r.username,
         type: 'todo_assigned', ticket_id: null, ticket_number: null, is_read: false,
-        message: fieldCipher.encryptField(`${actor.username} hat dir eine Aufgabe zugewiesen: ${data.content.slice(0, 1000)}`,
+        message: fieldCipher.encryptField(localize(text, languages.get(r.id) ?? 'de'),
           notificationDek, todoContext(deps, 'notifications', 'message', notificationId)) };
     })).execute();
     for (const recipient of others) {
-      await queueUserMail({ db, ...deps }, recipient.id, 'Neue Aufgabe',
-        `${actor.username} hat dir eine Aufgabe zugewiesen: ${data.content.slice(0, 1000)}`, 'todo_assigned');
+      await queueUserMail({ db, ...deps }, recipient.id, bilingual('Neue Aufgabe', 'New task'), text, 'todo_assigned');
     }
   }
   return id;

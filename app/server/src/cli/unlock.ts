@@ -6,49 +6,41 @@ The contents of this file are subject to the Common Public Attribution License V
 // entsperren -- setzt die manuelle Admin-Sperre, den kontoweiten Backoff-Zaehler und alle
 // automatischen Pro-Quellnetz-Sperren (login_failure_sources) fuer das angegebene Konto zurueck.
 // Aufruf auf dem Host/im Container: node dist/cli/unlock.js <benutzername>
-import { randomUUID } from 'node:crypto';
+// Rettungsanker, wenn ein Konto (z.B. der letzte Superadmin) gesperrt ist oder sein zweiter Faktor fehlt -- etwa nach dem
+// Einspielen einer Sicherung ohne den passenden Authenticator-Eintrag (Security-Audit R-11). Logik: domain/accountRescue.ts.
+// Aufruf: docker compose ... exec --user 10001:10001 app node dist/cli/unlock.js <benutzername> [--reset-mfa]
 import { loadEnv } from '../config/env.js';
 import { createDb } from '../db/connection.js';
+import { rescueAccount } from '../domain/accountRescue.js';
 
 async function main(): Promise<void> {
   const username = process.argv[2];
   const resetMfa = process.argv.includes('--reset-mfa');
-  if (!username) {
-    console.error('Verwendung: node dist/cli/unlock.js <benutzername>');
+  if (!username || username.startsWith('-')) {
+    console.error('Verwendung: node dist/cli/unlock.js <benutzername> [--reset-mfa]');
     process.exit(1);
   }
 
   const env = loadEnv();
   const db = createDb(env, env.DB_RUNTIME_USER ? 'runtime' : 'schema');
   try {
-    const user = await db.selectFrom('users').select(['id', 'username']).where('username', '=', username).executeTakeFirst();
-    if (!user) {
+    const result = await rescueAccount(db, env.COOKIE_SECRET, username, { resetMfa, actor: process.env.USER || process.env.USERNAME || 'unknown' });
+    if (!result) {
       console.error(`Kein Konto mit Benutzername "${username}" gefunden.`);
       process.exit(1);
     }
-
-    await db.updateTable('users')
-      .set({ locked_permanent: false, locked_until: null, failed_login_count: 0, failed_login_last_at: null })
-      .where('id', '=', user.id)
-      .execute();
-    await db.deleteFrom('login_failure_sources').where('user_id', '=', user.id).execute();
-    if (resetMfa) {
-      await db.transaction().execute(async trx => {
-        await trx.updateTable('users').set({ totp_enabled: false, totp_secret_enc: null, totp_pending_secret_enc: null, totp_last_step: null }).where('id', '=', user.id).execute();
-        await trx.deleteFrom('user_passkeys').where('user_id', '=', user.id).execute();
-        await trx.deleteFrom('mfa_flows').where('user_id', '=', user.id).execute();
-        await trx.deleteFrom('mfa_devices').where('user_id', '=', user.id).execute();
-        await trx.deleteFrom('mfa_recovery_codes').where('user_id', '=', user.id).execute();
-        await trx.updateTable('sessions').set({ revoked_at: new Date() }).where('user_id', '=', user.id).execute();
-      });
-      console.log('MFA-Methoden und Sitzungen zurückgesetzt. Bei der nächsten Anmeldung erneut einrichten.');
-    }
-    await db.insertInto('global_audit_log').values({
-      id: randomUUID(), actor_user_id: null, actor_username: `cli:${process.env.USER || process.env.USERNAME || 'unknown'}`,
-      action: resetMfa ? 'account.mfa_reset_via_cli' : 'account.unlocked_via_cli', target_type: 'user', target_id: user.id, detail_json: null
-    }).execute();
-
     console.log(`Konto "${username}" entsperrt (manuelle Sperre, Backoff und alle Pro-Quellnetz-Sperren zurückgesetzt).`);
+    if (result.enrollCode) {
+      console.log([
+        'Zweiter Faktor zurückgesetzt: Authenticator, Passkeys, Wiederherstellungscodes, gemerkte Geräte und Sitzungen.',
+        '',
+        `Einmaliger Einrichtungscode: ${result.enrollCode}`,
+        `Gültig bis ${result.expiresAt!.toISOString()} (24 Stunden), nur jetzt sichtbar.`,
+        '',
+        'Mit Benutzername und Passwort anmelden. Verlangt das Ticketsystem einen zweiten Faktor, diesen Code eingeben',
+        'und den Authenticator neu einrichten. Danach neue Wiederherstellungscodes erzeugen und getrennt aufbewahren.'
+      ].join('\n'));
+    }
   } finally {
     await db.destroy();
   }

@@ -8,6 +8,7 @@ Contributors: see CONTRIBUTORS.md and CHANGES.md.
 */
 // Persoenliche Einstellungen und lokaler Speicher
 import { Store } from './core.js';
+import { Lang } from '../lang.js';
 
 Object.assign(Store, {
     personalSnapshots: new WeakMap(),
@@ -18,17 +19,17 @@ Object.assign(Store, {
         if (!user) return {};
         if (!force && Store.preferenceCache?.uid === user.id && Date.now() - Store.preferenceCache.at < 10000) return Store.preferenceCache.value;
         const response = await fetch('/api/v2/users/me/preferences', { credentials: 'same-origin', cache: 'no-store' });
-        if (!response.ok) throw new Error('Persönliche Einstellungen konnten nicht geladen werden.');
+        if (!response.ok) throw new Error(Lang.t('prefsLoadFailed'));
         const value = (await response.json()).preferences || {};
         Store.preferenceCache = { uid: user.id, at: Date.now(), value };
         return value;
     },
     patchPersonalPreferences: async (patch) => {
         const user = await Store.currentUser();
-        if (!user) throw new Error('Bitte erneut anmelden.');
+        if (!user) throw new Error(Lang.t('pleaseSignInAgain'));
         const response = await fetch('/api/v2/users/me/preferences', { method: 'PATCH', credentials: 'same-origin',
             headers: { 'content-type': 'application/json' }, body: JSON.stringify(patch) });
-        if (!response.ok) throw new Error('Persönliche Einstellungen konnten nicht gespeichert werden.');
+        if (!response.ok) throw new Error(Lang.t('prefsSaveFailed'));
         const previous = Store.preferenceCache?.uid === user.id ? Store.preferenceCache.value : {};
         Store.preferenceCache = { uid: user.id, at: Date.now(), value: { ...previous, ...patch,
             ...(patch.collapsedSections ? { collapsedSections: { ...previous.collapsedSections, ...patch.collapsedSections } } : {}) } };

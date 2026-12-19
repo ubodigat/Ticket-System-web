@@ -52,13 +52,13 @@ Object.assign(Store, {
 
     // Welche Benachrichtigungs-Ereignisse es gibt, für wen sie relevant sind, und wie sie heißen.
     notifTypeMeta: {
-        newTicket: { label: 'Neues Ticket eingegangen', roles: ['admin'] },
-        ticketAssigned: { label: 'Ticket mir zugewiesen / als beteiligte Person hinzugefügt', roles: ['admin'] },
-        mention: { label: 'In einem Kommentar erwähnt worden', roles: ['admin'] },
-        statusChange: { label: 'Status deines Tickets geändert', roles: ['user'] },
-        newMessage: { label: 'Neue Chat-Nachricht', roles: ['user', 'admin'] },
-        ticketClosed: { label: 'Ticket wurde geschlossen', roles: ['user'] },
-        ticketEdited: { label: 'Ticket wurde bearbeitet', roles: ['user'] }
+        newTicket: { get label() { return Lang.t('notifTypeNewTicket'); }, roles: ['admin'] },
+        ticketAssigned: { get label() { return Lang.t('notifTypeTicketAssigned'); }, roles: ['admin'] },
+        mention: { get label() { return Lang.t('notifTypeMention'); }, roles: ['admin'] },
+        statusChange: { get label() { return Lang.t('notifTypeStatusChange'); }, roles: ['user'] },
+        newMessage: { get label() { return Lang.t('notifTypeNewMessage'); }, roles: ['user', 'admin'] },
+        ticketClosed: { get label() { return Lang.t('notifTypeTicketClosed'); }, roles: ['user'] },
+        ticketEdited: { get label() { return Lang.t('notifTypeTicketEdited'); }, roles: ['user'] }
     },
     // Werkseinstellung: wer darf was personalisieren, und was gilt, solange nichts eingestellt ist.
     defaultNotifPolicy: () => ({

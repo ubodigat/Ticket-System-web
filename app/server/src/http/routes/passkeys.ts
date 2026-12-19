@@ -25,6 +25,7 @@ import { enrollCodeHash, enrollCodeMatches, generateMailEnrollCode, MAIL_CODE_MA
   MAIL_CODE_TTL_MS } from '../../domain/mfaEnrollment.js';
 import { isSmtpConfigured } from '../../mail/mailer.js';
 import { routeError } from './routeError.js';
+import { bilingual, type LocalizedText } from '../../domain/userLanguage.js';
 
 const hash = (token: string) => createHash('sha256').update(token).digest('hex');
 const deviceCookie = '__Host-ticket_mfa_device';
@@ -117,7 +118,7 @@ export function registerPasskeyRoutes(app: FastifyInstance, deps: MfaRouteDeps,
       return work(trx, user);
     });
   }
-  async function securityMail(uid: string, subject: string, text: string) {
+  async function securityMail(uid: string, subject: LocalizedText, text: LocalizedText) {
     await queueUserMail({ db: app.db, env: deps.env, keyProvider: deps.keyProvider }, uid, subject, text, 'security')
       .catch(err => app.log.error({ err }, 'Sicherheits-Mail nicht eingereiht'));
   }
@@ -184,8 +185,9 @@ export function registerPasskeyRoutes(app: FastifyInstance, deps: MfaRouteDeps,
       state.enrollSends = (state.enrollSends ?? 0) + 1;
       state.enrollSentAt = Date.now();
       await save(flow, state);
-      await securityMail(user.id, 'Bestaetigungscode fuer die Zwei-Faktor-Einrichtung',
-        `Dein Bestaetigungscode lautet: ${code}\n\nEr gilt 15 Minuten. Hast du gerade keine Zwei-Faktor-Anmeldung eingerichtet, kennt jemand dein Passwort -- aendere es bitte sofort und melde dich beim Support.`);
+      await securityMail(user.id, bilingual('Bestätigungscode für die Zwei-Faktor-Einrichtung', 'Confirmation code for two-factor setup'), bilingual(
+        `Dein Bestätigungscode lautet: ${code}\n\nEr gilt 15 Minuten. Hast du gerade keine Zwei-Faktor-Anmeldung eingerichtet, kennt jemand dein Passwort -- ändere es bitte sofort und melde dich beim Support.`,
+        `Your confirmation code is: ${code}\n\nIt is valid for 15 minutes. If you are not setting up two-factor authentication right now, someone knows your password -- please change it immediately and contact support.`));
       return { sent: true };
     } catch (error) { return fail(reply, error); }
   });
@@ -243,8 +245,9 @@ export function registerPasskeyRoutes(app: FastifyInstance, deps: MfaRouteDeps,
         await secondFactorFailed(user.id, req.ip);
         return reply.code(401).send({ error: 'invalid_code' });
       }
-      if (enrolledNow) await securityMail(user.id, 'Zwei-Faktor-Anmeldung eingerichtet',
-        'Fuer dein Konto wurde eine Authenticator-App fuer die Zwei-Faktor-Anmeldung eingerichtet. Warst du das nicht, melde dich sofort beim Support.');
+      if (enrolledNow) await securityMail(user.id, bilingual('Zwei-Faktor-Anmeldung eingerichtet', 'Two-factor authentication set up'), bilingual(
+        'Für dein Konto wurde eine Authenticator-App für die Zwei-Faktor-Anmeldung eingerichtet. Warst du das nicht, melde dich sofort beim Support.',
+        'An authenticator app for two-factor authentication was set up for your account. If this was not you, contact support immediately.'));
       return { success: true };
     } catch (error) { return fail(reply, error); }
   });
@@ -290,8 +293,9 @@ export function registerPasskeyRoutes(app: FastifyInstance, deps: MfaRouteDeps,
             await trx.insertInto('global_audit_log').values({ id: randomUUID(), actor_user_id: user.id, actor_username: user.username,
               action: 'mfa.passkey_added', target_type: 'user', target_id: user.id, detail_json: null }).execute();
           });
-          await securityMail(user.id, 'Passkey hinzugefuegt',
-            'Fuer dein Konto wurde ein neuer Passkey registriert. Warst du das nicht, melde dich sofort beim Support.');
+          await securityMail(user.id, bilingual('Passkey hinzugefügt', 'Passkey added'), bilingual(
+            'Für dein Konto wurde ein neuer Passkey registriert. Warst du das nicht, melde dich sofort beim Support.',
+            'A new passkey was registered for your account. If this was not you, contact support immediately.'));
         } else {
           const credential = await app.db.selectFrom('user_passkeys').selectAll().where('user_id', '=', user.id).where('id', '=', response.id).executeTakeFirstOrThrow();
           const result = await verifyAuthenticationResponse({ response: response as unknown as AuthenticationResponseJSON, expectedChallenge,

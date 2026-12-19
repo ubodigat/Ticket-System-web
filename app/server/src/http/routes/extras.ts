@@ -18,6 +18,7 @@ import type { KeyProvider } from '../../crypto/keyProvider.js';
 import { ensureDek } from '../../crypto/dekService.js';
 import { fieldCipher } from '../../crypto/fieldCrypto.js';
 import { queueMailIfConfigured as sendMailSafe } from '../../mail/queue.js';
+import { bilingual, bothLanguages, type LocalizedText } from '../../domain/userLanguage.js';
 import { notifyUser } from '../../domain/notifications.js';
 import { canAccessTicket, canReadAttachment, recipientsWithAccess } from '../../domain/ticketAccess.js';
 import { mysqlTimestamp } from '../../db/date.js';
@@ -72,7 +73,7 @@ export async function createNotification(
   app: FastifyInstance,
   deps: ExtrasRouteDeps,
   params: { recipientUserId: string | null; recipientUsername?: string | undefined; type: string; ticketId?: string | null; ticketNumber?: string | null;
-    message: string; actorUserId?: string | null }
+    message: LocalizedText; actorUserId?: string | null }
 ): Promise<void> {
   await notifyUser({ db: app.db, env: deps.env, keyProvider: deps.keyProvider }, params, app.log);
 }
@@ -326,8 +327,10 @@ export function registerExtrasV2Routes(app: FastifyInstance, deps: ExtrasRouteDe
             await sendMailSafe(
               { db: app.db, env: deps.env, keyProvider: deps.keyProvider },
               email,
-              'Dein Konto wurde freigeschaltet',
-              `Hallo ${name},\n\ndein Konto wurde freigeschaltet. Du kannst dich jetzt anmelden.`
+              // Die Person hat noch keine Spracheinstellung: Betreff und Text in beiden Sprachen.
+              'Dein Konto wurde freigeschaltet / Your account has been activated',
+              bothLanguages(bilingual(`Hallo ${name},\n\ndein Konto wurde freigeschaltet. Du kannst dich jetzt anmelden.`,
+                `Hello ${name},\n\nyour account has been activated. You can sign in now.`))
             );
           }
         }

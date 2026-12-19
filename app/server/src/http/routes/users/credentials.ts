@@ -22,6 +22,7 @@ import { isSourceLocked, recordSourceFailure, clearSourceFailures } from '../../
 import { hashPassword } from '../../../domain/passwordHash.js';
 import { newPasswordFailures } from '../../../domain/passwordBlocklist.js';
 import type { UsersRouteDeps, UserHelpers } from './shared.js';
+import { bilingual } from '../../../domain/userLanguage.js';
 
 const changePasswordSchema = z.object({
   old_password: passwordField.optional(), // nicht required bei Admin-Reset
@@ -87,8 +88,10 @@ export function registerUserCredentialRoutes(app: FastifyInstance, deps: UsersRo
         id: randomUUID(), actor_user_id: session.uid, actor_username: session.username,
         action: 'user.mfa_enroll_code_created', target_type: 'user', target_id: id, detail_json: null
       }).execute();
-      await queueUserMail({ db: app.db, env: deps.env, keyProvider: deps.keyProvider }, id, 'Einrichtungscode fuer die Zwei-Faktor-Anmeldung erstellt',
-        'Fuer dein Konto wurde ein Einrichtungscode fuer die Zwei-Faktor-Anmeldung erstellt. Hast du keinen angefordert, melde dich bitte sofort beim Support.', 'security')
+      await queueUserMail({ db: app.db, env: deps.env, keyProvider: deps.keyProvider }, id,
+        bilingual('Einrichtungscode für die Zwei-Faktor-Anmeldung erstellt', 'Two-factor setup code created'),
+        bilingual('Für dein Konto wurde ein Einrichtungscode für die Zwei-Faktor-Anmeldung erstellt. Hast du keinen angefordert, melde dich bitte sofort beim Support.',
+          'A setup code for two-factor authentication was created for your account. If you did not request one, please contact support immediately.'), 'security')
         .catch(err => app.log.error({ err }, 'Hinweis-Mail (mfa_enroll_code) nicht eingereiht'));
       return reply.header('Cache-Control', 'no-store').send({ code, expires_at: expiresAt.toISOString() });
     } catch (e: any) {

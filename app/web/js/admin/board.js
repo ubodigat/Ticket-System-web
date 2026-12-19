@@ -170,7 +170,7 @@ Object.assign(AdminBoard, {
                     const btn = document.createElement('button');
                     btn.id = 'btn-manage-users';
                     btn.className = 'btn-ghost';
-                    btn.innerHTML = `${Icon(canManageUsers ? 'users' : 'shield-check', 16)}${canManageUsers ? Lang.t('userMgmt') : '2FA-Verwaltung'}`;
+                    btn.innerHTML = `${Icon(canManageUsers ? 'users' : 'shield-check', 16)}${Utils.esc(canManageUsers ? Lang.t('userMgmt') : Lang.t('mfaAdminOnly'))}`;
                     btn.onclick = AdminBoard.openUserManager;
                     actions.insertBefore(btn, q('#theme-toggle') || q('#btn-settings') || q('#logout'));
                 }
@@ -583,7 +583,7 @@ Object.assign(AdminBoard, {
                 </div>
                 <div class="card-title">${Utils.esc(t.title)}</div>
                 <div class="card-line card-deadline-row">
-                    ${pendingApproval ? `<span class="card-deadline approval-badge" title="${Utils.esc(pendingApprovalEntry.requestedAt ? Lang.format('awaitingApprovalSince', { date: Utils.fmtDate(pendingApprovalEntry.requestedAt) }) : Lang.t('awaitingApproval'))}">${Icon('hourglass', 11)}${Utils.esc(Lang.t('approvals'))}</span>` : sla ? `<span class="card-deadline sla-text-${Utils.esc(sla.tone)}" title="Frist: ${Utils.esc(sla.dueDateLabel)}">${Icon(sla.overdue ? 'triangle-alert' : 'timer', 11)}${Utils.esc(sla.label)}</span>` : '<span></span>'}
+                    ${pendingApproval ? `<span class="card-deadline approval-badge" title="${Utils.esc(pendingApprovalEntry.requestedAt ? Lang.format('awaitingApprovalSince', { date: Utils.fmtDate(pendingApprovalEntry.requestedAt) }) : Lang.t('awaitingApproval'))}">${Icon('hourglass', 11)}${Utils.esc(Lang.t('approvals'))}</span>` : sla ? `<span class="card-deadline sla-text-${Utils.esc(sla.tone)}" title="${Utils.esc(Lang.format('slaDueTitle', { date: sla.dueDateLabel }))}">${Icon(sla.overdue ? 'triangle-alert' : 'timer', 11)}${Utils.esc(sla.label)}</span>` : '<span></span>'}
                     <span class="card-prio-outline prio-${t.prio}">${Utils.esc(Lang.prio(t.prio))}</span>
                 </div>
                 <div class="card-line card-owner-line${ownerUsername ? '' : ' is-unassigned'}">
@@ -990,15 +990,15 @@ Object.assign(AdminBoard, {
         const menu = document.createElement('details');
         menu.id = 'topbar-admin-menu';
         menu.className = 'topbar-menu';
-        menu.innerHTML = `<summary class="btn-ghost">${Icon('layout-grid', 16)}Verwaltung</summary><div class="topbar-menu-body"></div>`;
+        menu.innerHTML = `<summary class="btn-ghost">${Icon('layout-grid', 16)}${Utils.esc(Lang.t('adminMenu'))}</summary><div class="topbar-menu-body"></div>`;
         right.insertBefore(menu, items[0]);
         const body = menu.querySelector('.topbar-menu-body');
         items.forEach(item => body.appendChild(item));
         const extras = [
-            ['btn-textblocks', 'message-square-plus', 'Textbausteine', 'textBlocks', () => AdminBoard.openTextBlocks()],
+            ['btn-textblocks', 'message-square-plus', Lang.t('textBlocks'), 'textBlocks', () => AdminBoard.openTextBlocks()],
             ['btn-reports', 'chart-column', Lang.t('reportsTitle'), 'reports', () => AdminBoard.openReports()],
-            ['btn-kb', 'book-open', 'Wissensdatenbank', 'kb', () => AdminBoard.openKnowledgeBase()],
-            ['btn-recurring', 'repeat', 'Wiederkehrende Tickets', 'recurring', () => AdminBoard.openRecurring()]
+            ['btn-kb', 'book-open', Lang.t('knowledgeBase'), 'kb', () => AdminBoard.openKnowledgeBase()],
+            ['btn-recurring', 'repeat', Lang.t('recurringTickets'), 'recurring', () => AdminBoard.openRecurring()]
         ];
         extras.filter(([, , , perm]) => AdminBoard.can(user, perm)).forEach(([id, icon, label, perm, handler]) => {
             const btn = document.createElement('button');
@@ -1006,7 +1006,7 @@ Object.assign(AdminBoard, {
             btn.type = 'button';
             btn.className = 'btn-ghost';
             if (perm === 'approvals') btn.dataset.module = 'approvals';
-            btn.innerHTML = `${Icon(icon, 16)}${label}`;
+            btn.innerHTML = `${Icon(icon, 16)}${Utils.esc(label)}`;
             btn.onclick = handler;
             body.appendChild(btn);
         });

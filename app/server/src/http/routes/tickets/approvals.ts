@@ -21,6 +21,7 @@ import { loadTicketScope, scopeAllowsTicket } from '../../../domain/ticketAccess
 import { mysqlTimestamp } from '../../../db/date.js';
 import { hasPermission } from '../../../domain/adminPermissions.js';
 import { type TicketsRouteDeps, loadTicketDeks, encryptTicketField, decryptTicketField, decryptCustomFieldsJson, type TicketHelpers } from './shared.js';
+import { bilingual } from '../../../domain/userLanguage.js';
 
 const requestApprovalSchema = z.object({
   approver_user_id: idField,
@@ -127,7 +128,8 @@ export function registerApprovalRoutes(app: FastifyInstance, deps: TicketsRouteD
         type: 'approvalRequested',
         ticketId: id,
         ticketNumber: ticketForApproval.ticket_number ?? null,
-        message: `${session.username} bittet dich um eine Genehmigung für Ticket ${ticketForApproval.ticket_number ?? ''}`
+        message: bilingual(`${session.username} bittet dich um eine Genehmigung für Ticket ${ticketForApproval.ticket_number ?? ''}`,
+          `${session.username} asks you to approve ticket ${ticketForApproval.ticket_number ?? ''}`)
       });
       return reply.send({ success: true });
     } catch (e: any) {
@@ -184,7 +186,9 @@ export function registerApprovalRoutes(app: FastifyInstance, deps: TicketsRouteD
       }).execute();
 
       // Benachrichtigt werden das erstellende Konto und, falls abweichend, die anfragende Person.
-      const message = `Genehmigung für Ticket ${ticket.ticket_number} ${parsed.data.decision === 'approved' ? 'erteilt' : 'abgelehnt'}`;
+      const message = parsed.data.decision === 'approved'
+        ? bilingual(`Genehmigung für Ticket ${ticket.ticket_number} erteilt`, `Approval for ticket ${ticket.ticket_number} granted`)
+        : bilingual(`Genehmigung für Ticket ${ticket.ticket_number} abgelehnt`, `Approval for ticket ${ticket.ticket_number} declined`);
       const recipients = new Map<string, string | null>();
       if (ticket.created_by_user_id) recipients.set(ticket.created_by_user_id, ticket.created_by_username);
       if (pending?.requested_by_user_id) recipients.set(pending.requested_by_user_id, pending.requested_by_username);

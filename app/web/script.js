@@ -159,8 +159,8 @@ const ScrollToTop = {
             icon.setAttribute('width', '18');
             icon.setAttribute('height', '18');
             btn.replaceChildren(icon);
-            btn.title = 'Nach oben';
-            btn.setAttribute('aria-label', 'Nach oben');
+            btn.title = Lang.t('scrollToTop');
+            btn.setAttribute('aria-label', Lang.t('scrollToTop'));
             btn.onclick = () => window.scrollTo({
                 top: 0,
                 behavior: 'smooth'

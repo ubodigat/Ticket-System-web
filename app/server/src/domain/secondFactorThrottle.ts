@@ -15,6 +15,7 @@ import type { Database } from '../db/types.js';
 import { loadSecurityPolicy, type SecurityPolicy } from './securityPolicy.js';
 import { recordSourceFailure } from './loginThrottle.js';
 import { queueUserMail } from '../mail/queue.js';
+import { bilingual } from './userLanguage.js';
 
 const THRESHOLD = 5;
 const MAX_WAIT_SECONDS = 15 * 60;
@@ -53,9 +54,11 @@ export function shouldWarnAboutSecondFactor(count: number): boolean {
 }
 
 export const SECOND_FACTOR_WARNING = {
-  subject: 'Viele falsche Anmeldecodes',
-  text: 'Fuer dein Konto wurden wiederholt falsche Zwei-Faktor-Codes eingegeben. Das bedeutet, dass jemand dein Passwort kennt. '
-    + 'Bitte aendere sofort dein Passwort und melde dich beim Support, falls du das nicht selbst warst.'
+  subject: bilingual('Viele falsche Anmeldecodes', 'Many wrong sign-in codes'),
+  text: bilingual('Für dein Konto wurden wiederholt falsche Zwei-Faktor-Codes eingegeben. Das bedeutet, dass jemand dein Passwort kennt. '
+    + 'Bitte ändere sofort dein Passwort und melde dich beim Support, falls du das nicht selbst warst.',
+  'Wrong two-factor codes were entered repeatedly for your account. This means that someone knows your password. '
+    + 'Please change your password immediately and contact support if this was not you.')
 };
 
 // Fehlschlag zaehlen und bei jedem zehnten Fehlversuch die Person per Sicherheits-Mail warnen.

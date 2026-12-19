@@ -2,7 +2,7 @@
 
 ```
                  ┌──────────────── Container "app" ────────────────┐         ┌── Container "mariadb" ─┐
-Browser ─HTTPS──▶│ Caddy ─Socket─▶ App (Fastify, Node 26) ──────────┼─Socket─▶│ MariaDB 12, ohne Netz  │
+Browser ─HTTPS──▶│ Caddy ─Socket─▶ App (Fastify, Node 26) ──────────┼─Socket─▶│ MariaDB 13, ohne Netz  │
                  │                  ├─Socket─▶ LibreOffice (PDF)    │         │ (Dateiverschlüsselung) │
                  │                  └─Socket─▶ ClamAV (zuschaltbar) │         └────────────────────────┘
                  └──────────────────┬───────────────────────────────┘
@@ -40,13 +40,31 @@ keine Netzverbindung (`network_mode: none`). Selbst signierte Zertifikate stellt
 
 Die Oberfläche kommt bewusst ohne Bundler und Framework aus: Ausgeliefert wird genau der Quelltext, den das
 Installationsmanifest prüft, und es gibt
-nur zwei mitgelieferte Bibliotheken (`web/vendor/`: DOMPurify, Lucide). Der Server liest `web/` beim Start
-ein und liefert nur diese Dateien aus (`routes/staticAssets.ts`); Browser fragen mit ETag nach, ob sich etwas
+nur zwei mitgelieferte Bibliotheken (`web/vendor/`: DOMPurify, Lucide). Dazu kommen pdf.js und der Browser-Teil von
+SimpleWebAuthn aus den npm-Paketen des Servers (`/vendor/pdfjs/`, `/vendor/webauthn.js`), festgelegt durch das Lockfile.
+Der Server liest `web/` beim Start ein und liefert nur diese Dateien aus (`routes/staticAssets.ts`); Browser fragen mit ETag nach, ob sich etwas
 geändert hat.
 
 Damit Oberfläche und Server nicht auseinanderlaufen, prüft `server/test/web-structure.test.ts` jeden
 API-Aufruf in `web/js` gegen die Routen des Servers. Er meldet auch fehlende Importe, unbekannte Namen,
 fehlende Sprachschlüssel und zu große Dateien. Neue Bereiche bekommen eine eigene Datei.
+
+## Sprachen
+
+Oberfläche, Einrichtung, Benachrichtigungen und E-Mails gibt es auf Deutsch und Englisch.
+
+- **Oberfläche:** Texte stehen in `web/js/lang/de.js` und `en.js` und werden über `Lang.t()` bzw. `Lang.format()`
+  eingesetzt. Ohne eigene Wahl gilt die Sprache des Browsers (Deutsch für `de-*`, sonst Englisch); nach der ersten
+  Anmeldung wird sie in den persönlichen Einstellungen gespeichert.
+- **Gespeicherte Werte** wie Status (`Neu`, `In Bearbeitung`, …) und Prioritäten bleiben in der Datenbank deutsch.
+  Übersetzt wird erst bei der Anzeige (`Lang.status()`, `Lang.prio()`). Selbst angelegte Inhalte wie Kategorien
+  erscheinen unverändert; die Kategorie `Allgemein` behält ihren Namen, weil die Ticket-Sichtbarkeit daran hängt.
+- **Benachrichtigungen und E-Mails** entstehen auf dem Server in beiden Sprachen; die Zustellung wählt die Sprache
+  aus den persönlichen Einstellungen der Person (`domain/userLanguage.ts`). Wer noch kein Konto hat
+  (Freischaltung einer Kontoanfrage), bekommt beide Sprachen in einer Mail.
+- **Einrichtungsseite** (`http/assets/setupPage.ts`): folgt der Browsersprache und lässt sich umschalten. Fehler meldet
+  der Server als Code (`error`), die Seite zeigt den passenden Text.
+- **Serverbefehle** (`cli/`, `app/scripts/`) und Protokolle sind für den Betrieb und bleiben deutsch.
 
 ## Eine Betriebsart
 

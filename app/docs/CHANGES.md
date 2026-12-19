@@ -1,5 +1,34 @@
 # Änderungen
 
+## 19.12.2026 – Englisch durchgängig
+
+- **Oberfläche:** Noch fest deutsche Texte stehen jetzt in beiden Sprachdateien, unter anderem Kontextmenü, Tabellen- und
+  Link-Dialog im Editor, PDF-Vorschau, Ticket-Historie, Genehmigung, Chat bearbeiten, Vertretungshinweis, Benachrichtigungsarten
+  in den Systemeinstellungen, Fehlermeldungen beim Laden und Speichern sowie Titel und Bedienhilfen einzelner Knöpfe.
+- **Sprache des Browsers:** Ohne eigene Wahl gilt die Browsersprache (Deutsch, sonst Englisch), auch vor der Anmeldung. Bei der
+  ersten Anmeldung wird sie in den persönlichen Einstellungen gespeichert.
+- **Benachrichtigungen und E-Mails** kommen in der Sprache der Person an, auch Erinnerungen, Sicherheitshinweise
+  (neuer Browser, 2FA, Passkey, geänderte E-Mail-Adresse) und zugewiesene Aufgaben. Status und Prioritäten erscheinen darin mit
+  ihren englischen Namen. Die Freischaltung einer Kontoanfrage geht in beiden Sprachen hinaus, weil die Person noch keine
+  Einstellung hat. Der Dateiname des eigenen Datenexports folgt ebenfalls der Sprache.
+- **Einrichtungsseite:** folgt der Browsersprache und lässt sich oben umschalten. Der Server meldet Fehler zusätzlich als Code,
+  die Seite zeigt sie in der gewählten Sprache.
+- **Entfernt:** Die Schaltfläche „LDAP-Sync“ in der Benutzerverwaltung meldete einen Abgleich, den es nicht gibt. Ebenso entfernt
+  sind die nicht mehr verwendete Anmelde- und Platzhalterseite des Servers (`/auth/login.js`, `/auth/app.js`, `/auth/auth.css`).
+- **Dokumentation:** Abschnitt [Sprachen](ARCHITECTURE.md#sprachen), MariaDB-Version und ausgelieferte Bibliotheken in der
+  Architektur korrigiert, Ordnerübersicht im README aktualisiert.
+- Tests: `user-language`, `setup-page-language`, Browsersprache in `default-theme`.
+
+## 19.12.2026 – Anmeldung nach dem Einspielen einer Sicherung
+
+- **Zweiter Faktor fehlt nach dem Einspielen:** Nach dem Einspielen gelten die Konten der Sicherung samt deren 2FA. Fehlte
+  der passende Authenticator-Eintrag, half bisher auch der Notfallbefehl `unlock.js --reset-mfa` nicht immer: Bei einer
+  2FA-Pflicht verlangte die Neueinrichtung einen Code per E-Mail oder von einem weiteren Admin. Der Befehl zeigt jetzt
+  selbst einen einmaligen Einrichtungscode (24 Stunden gültig). Alle Wege stehen unter
+  [Anmeldung nach dem Einspielen](OPERATIONS.md#anmeldung-nach-dem-einspielen); die Vorschau beim Einspielen weist darauf hin.
+- **CI:** Scheitert der Containertest, steht die Ursache jetzt direkt in der Zusammenfassung des Laufs.
+- Tests: `account-rescue`.
+
 ## 16.12.2026 – Tägliche Sicherheitsupdates der Systempakete, aktuelle Abhängigkeiten
 
 **Auf bestehenden Servern nach dem Update einmal als root `bash install/install.sh` ausführen.** Erst damit läuft die tägliche

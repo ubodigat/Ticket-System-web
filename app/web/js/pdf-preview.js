@@ -1,4 +1,6 @@
 import { Icon, Utils } from './utils.js';
+import { Lang } from './lang.js';
+const label = key => Utils.esc(Lang.t(key));
 
 export async function renderPdfPreview(bytes, host) {
     const pdfjs = await import('/vendor/pdfjs/pdf.mjs');
@@ -13,17 +15,17 @@ export async function renderPdfPreview(bytes, host) {
     host.replaceChildren();
     const root = document.createElement('div'); root.className = 'pdf-preview';
     root.innerHTML = `<div class="pdf-toolbar">
-        <button type="button" class="btn-ghost btn-icon" data-prev title="Vorherige Seite" aria-label="Vorherige Seite">${Icon('chevron-left', 16)}</button>
-        <input type="number" data-page min="1" max="${visiblePages}" value="1" aria-label="Seite"><span>/ ${Utils.esc(documentPdf.numPages)}</span>
-        <button type="button" class="btn-ghost btn-icon" data-next title="Nächste Seite" aria-label="Nächste Seite">${Icon('chevron-right', 16)}</button>
-        <button type="button" class="btn-ghost btn-icon" data-out title="Verkleinern" aria-label="Verkleinern">${Icon('zoom-out', 16)}</button>
-        <span data-zoom></span><button type="button" class="btn-ghost btn-icon" data-in title="Vergrößern" aria-label="Vergrößern">${Icon('zoom-in', 16)}</button>
-        <button type="button" class="btn-ghost btn-icon" data-fit title="An Breite anpassen" aria-label="An Breite anpassen">${Icon('scan-line', 16)}</button></div>
-        <div class="pdf-pages" tabindex="0" aria-label="Dokumentseiten"></div>`;
+        <button type="button" class="btn-ghost btn-icon" data-prev title="${label('pdfPrevPage')}" aria-label="${label('pdfPrevPage')}">${Icon('chevron-left', 16)}</button>
+        <input type="number" data-page min="1" max="${visiblePages}" value="1" aria-label="${label('pdfPage')}"><span>/ ${Utils.esc(documentPdf.numPages)}</span>
+        <button type="button" class="btn-ghost btn-icon" data-next title="${label('pdfNextPage')}" aria-label="${label('pdfNextPage')}">${Icon('chevron-right', 16)}</button>
+        <button type="button" class="btn-ghost btn-icon" data-out title="${label('pdfZoomOut')}" aria-label="${label('pdfZoomOut')}">${Icon('zoom-out', 16)}</button>
+        <span data-zoom></span><button type="button" class="btn-ghost btn-icon" data-in title="${label('pdfZoomIn')}" aria-label="${label('pdfZoomIn')}">${Icon('zoom-in', 16)}</button>
+        <button type="button" class="btn-ghost btn-icon" data-fit title="${label('pdfFitWidth')}" aria-label="${label('pdfFitWidth')}">${Icon('scan-line', 16)}</button></div>
+        <div class="pdf-pages" tabindex="0" aria-label="${label('pdfPages')}"></div>`;
     host.appendChild(root);
     if (visiblePages < documentPdf.numPages) {
         const notice = document.createElement('p'); notice.className = 'hint';
-        notice.textContent = 'Vorschau auf die ersten 500 Seiten begrenzt. Die vollständige Datei steht zum Download bereit.';
+        notice.textContent = Lang.t('pdfLimited');
         root.appendChild(notice);
     }
     const pages = root.querySelector('.pdf-pages');
@@ -39,7 +41,7 @@ export async function renderPdfPreview(bytes, host) {
             if (destroyed || version !== generation || rendered.get(section) !== record) return;
             const viewport = page.getViewport({ scale });
             const ratio = Math.min(window.devicePixelRatio || 1, 2, 32000 / viewport.width, 32000 / viewport.height, Math.sqrt(16000000 / (viewport.width * viewport.height)));
-            const canvas = document.createElement('canvas'); canvas.setAttribute('aria-label', `Seite ${section.dataset.page}`);
+            const canvas = document.createElement('canvas'); canvas.setAttribute('aria-label', Lang.format('pdfPageN', { n: section.dataset.page }));
             canvas.width = Math.max(1, Math.floor(viewport.width * ratio)); canvas.height = Math.max(1, Math.floor(viewport.height * ratio));
             canvas.style.width = `${viewport.width}px`; canvas.style.height = `${viewport.height}px`;
             section.style.width = `${viewport.width}px`; section.style.height = `${viewport.height}px`;
@@ -47,7 +49,7 @@ export async function renderPdfPreview(bytes, host) {
             record.task = page.render({ canvas, viewport, transform: ratio === 1 ? null : [ratio, 0, 0, ratio, 0, 0] });
             await record.task.promise;
         } catch (error) {
-            if (!destroyed && version === generation && error.name !== 'RenderingCancelledException') section.textContent = 'Seite konnte nicht dargestellt werden.';
+            if (!destroyed && version === generation && error.name !== 'RenderingCancelledException') section.textContent = Lang.t('pdfPageFailed');
         }
     };
     const observer = new IntersectionObserver(entries => {

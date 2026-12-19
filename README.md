@@ -10,7 +10,7 @@ oder Datenbank). Auf diesem Server **als root** ausführen; Docker und alle ben�
 installiert der Befehl selbst. Empfohlen: mindestens 4 GB RAM, mit Virenscanner 6 GB.
 
 ```bash
-bash -c 'set -euo pipefail; if ! command -v curl >/dev/null; then apt-get update && apt-get install -y curl ca-certificates; fi; f=$(mktemp); trap "rm -f \"$f\"" EXIT; curl -fsSL https://raw.githubusercontent.com/ubodigat/Ticket-System-web/main/install/install.sh -o "$f"; printf "%s  %s\n" "5065771d2e77c31d17707ca620fb0467ba94aeb15724d46d8ad838077e7487a4" "$f" | sha256sum -c -; INSTALL_MANIFEST_SHA256=69f0d0674dc102abbedfac25a87370f2f8d6f810874d045bb8adb179e4a285c8 bash "$f"'
+bash -c 'set -euo pipefail; if ! command -v curl >/dev/null; then apt-get update && apt-get install -y curl ca-certificates; fi; f=$(mktemp); trap "rm -f \"$f\"" EXIT; curl -fsSL https://raw.githubusercontent.com/ubodigat/Ticket-System-web/main/install/install.sh -o "$f"; printf "%s  %s\n" "c7710003eb13ace616dc30b1a3292e5bc8e82ab27593061720e45164cbe52c65" "$f" | sha256sum -c -; INSTALL_MANIFEST_SHA256=da674d741359f175777cd755a47677a4b0a34609b90e84bc839fcfacc1688315 bash "$f"'
 ```
 
 Der Befehl prüft das Installationsskript **vor der Ausführung** und danach alle Dateien des
@@ -89,6 +89,7 @@ Gut zu wissen:
 - SMTP mit verschlüsselter, dauerhafter Versandqueue; LDAP nach Einrichtung.
 - Argon2id, widerrufbare Sitzungen, MFA mit TOTP/Passkeys, CSRF-Schutz und Feldverschlüsselung.
 - Benutzerbezogenes Design über mehrere Geräte und Ticket-Timer mit verpflichtender Tätigkeitsdokumentation.
+- Deutsch und Englisch: Oberfläche, Einrichtung, Benachrichtigungen und E-Mails, je Person wählbar.
 
 Die Liste beschreibt den Funktionsumfang des Codes, keine Zusicherung eines vollständigen
 Funktionstests jeder Installation oder von Fehlerfreiheit. Externe Dienste benötigen passende
@@ -145,7 +146,8 @@ Die zehn Wiederherstellungscodes werden **nur einmal angezeigt** und gehasht ges
 Offline aufbewahren. Passwort + ein unbenutzter Code setzen bisherige MFA-Verfahren und
 Sitzungen zurück; vor dem Login müssen die vorgeschriebenen Verfahren neu eingerichtet
 werden. Neue Codes ersetzen alle alten. Ohne Code kann ein entsprechend berechtigter
-Superadmin zurücksetzen. Als letzter Rettungsweg auf dem Server:
+Superadmin zurücksetzen. Als letzter Rettungsweg auf dem Server, zum Beispiel nach dem Einspielen einer Sicherung ohne
+den passenden Authenticator-Eintrag ([Anmeldung nach dem Einspielen](app/docs/OPERATIONS.md#anmeldung-nach-dem-einspielen)):
 
 ```bash
 cd /opt/ticket-system
@@ -153,7 +155,7 @@ docker compose -f app/docker/docker-compose.yml --env-file app/config/.env exec 
 ```
 
 Dieser explizite Serverbefehl widerruft die bisherigen Verfahren/Sitzungen des genannten
-Kontos und wird protokolliert. Er ersetzt kein Passwort und deaktiviert keine globale MFA-Regel.
+Kontos, zeigt einen einmaligen Einrichtungscode für die Neueinrichtung (24 Stunden gültig) und wird protokolliert. Er ersetzt kein Passwort und deaktiviert keine globale MFA-Regel.
 Protokollimplementierung: [SimpleWebAuthn](https://simplewebauthn.dev/docs/packages/server).
 
 </details>
@@ -164,7 +166,14 @@ Protokollimplementierung: [SimpleWebAuthn](https://simplewebauthn.dev/docs/packa
 Design, Akzentfarbe, Sprache und eigenes Hintergrundbild liegen für angemeldete Personen
 verschlüsselt in MariaDB. Ein anderer Browser desselben Kontos übernimmt diese Werte.
 Änderungen werden einzeln zusammengeführt, damit eine neue Akzentfarbe kein Bild überschreibt.
-Vor der Anmeldung bleiben die Einstellungen browserbezogen. Vorhandene, nicht eindeutig
+Vor der Anmeldung bleiben die Einstellungen browserbezogen.
+
+**Sprache:** Ohne eigene Wahl gilt die Sprache des Browsers (Deutsch, sonst Englisch). Sie wird bei der ersten
+Anmeldung gespeichert und lässt sich in den persönlichen Einstellungen ändern. Benachrichtigungen und E-Mails
+kommen in der gewählten Sprache. Status und Prioritäten bleiben in der Datenbank deutsch und werden nur in der
+Anzeige übersetzt. Kategorien, Textbausteine und andere selbst angelegte Inhalte erscheinen so, wie sie angelegt wurden.
+
+Vorhandene, nicht eindeutig
 einem Konto zuordenbare Browserbilder werden nicht automatisch in ein fremdes Konto importiert;
 das gewünschte Bild nach dem Update einmal im eigenen Konto auswählen.
 
@@ -470,7 +479,7 @@ Weiterführend: [Produktanforderungen (PRD)](app/docs/PRD.md), [Architektur](app
 | `app/web/` | Oberfläche (HTML, CSS, JavaScript) |
 | `app/server/` | Server (TypeScript) mit Tests |
 | `app/docker/` | Dockerfile, Compose-Datei, Einstellungen von Datenbank und Virenscanner |
-| `app/scripts/` | Sicherung, Wiederherstellung, Updates, Schlüsselwechsel, Releases |
+| `app/scripts/` | Sicherung, Wiederherstellung, Updates, Schlüsselwechsel, Zertifikate, Prüfsummen-Manifest |
 | `app/tests/` | Tests für Installer, Container, Sicherung und Datenbank |
 | `app/docs/` | Dokumentation |
 

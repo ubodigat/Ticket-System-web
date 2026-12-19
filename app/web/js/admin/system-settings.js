@@ -186,7 +186,7 @@ Object.assign(AdminBoard, {
         return unitSelect?.value === 'days' ? value * 24 : value;
     },
 
-    roleLabel: { user: 'Benutzer', admin: 'Admins' },
+    roleLabel: { get user() { return Lang.t('notifRoleUsers'); }, get admin() { return Lang.t('notifRoleAdmins'); } },
     renderNotifMatrix: (container, policy) => {
         if (!container) return;
         const rows = [];
@@ -195,11 +195,11 @@ Object.assign(AdminBoard, {
                 const rule = policy[type]?.[role] || { appLocked: false, emailLocked: false, defaultApp: true, defaultEmail: false };
                 rows.push(`
                     <div class="notif-matrix-row" data-notif-type="${type}" data-notif-role="${role}">
-                        <div class="notif-matrix-label"><strong>${Utils.esc(meta.label)}</strong><span>${AdminBoard.roleLabel[role]}</span></div>
-                        <label class="check-row compact"><input type="checkbox" class="nm-default-app" ${rule.defaultApp ? 'checked' : ''}>In-App (Standard)</label>
-                        <label class="check-row compact"><input type="checkbox" class="nm-default-email" ${rule.defaultEmail ? 'checked' : ''}>E-Mail (Standard)</label>
-                        <label class="check-row compact"><input type="checkbox" class="nm-app-configurable" ${!rule.appLocked ? 'checked' : ''}>In-App anpassbar</label>
-                        <label class="check-row compact"><input type="checkbox" class="nm-email-configurable" ${!rule.emailLocked ? 'checked' : ''}>E-Mail anpassbar</label>
+                        <div class="notif-matrix-label"><strong>${Utils.esc(meta.label)}</strong><span>${Utils.esc(AdminBoard.roleLabel[role])}</span></div>
+                        <label class="check-row compact"><input type="checkbox" class="nm-default-app" ${rule.defaultApp ? 'checked' : ''}>${Utils.esc(Lang.t('notifInAppDefault'))}</label>
+                        <label class="check-row compact"><input type="checkbox" class="nm-default-email" ${rule.defaultEmail ? 'checked' : ''}>${Utils.esc(Lang.t('notifEmailDefault'))}</label>
+                        <label class="check-row compact"><input type="checkbox" class="nm-app-configurable" ${!rule.appLocked ? 'checked' : ''}>${Utils.esc(Lang.t('notifInAppConfigurable'))}</label>
+                        <label class="check-row compact"><input type="checkbox" class="nm-email-configurable" ${!rule.emailLocked ? 'checked' : ''}>${Utils.esc(Lang.t('notifEmailConfigurable'))}</label>
                     </div>`);
             });
         });

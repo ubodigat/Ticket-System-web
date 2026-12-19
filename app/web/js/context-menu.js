@@ -28,8 +28,8 @@ ContextMenu.providers.ticket = async (el) => {
     const statusOptions = ['Neu', 'In Bearbeitung', 'Warten auf Benutzer', 'Geschlossen'];
     const prioOptions = ['Niedrig', 'Normal', 'Hoch', 'Kritisch'];
     const copy = async (text, label) => {
-        try { await navigator.clipboard.writeText(text); UI.toast(`${label} kopiert.`); }
-        catch { UI.toast('Kopieren nicht möglich.'); }
+        try { await navigator.clipboard.writeText(text); UI.toast(Lang.format('ctxCopied', { label })); }
+        catch { UI.toast(Lang.t('copyFailed')); }
     };
     const setStatus = async (status) => {
         if (status === 'Warten auf Benutzer') {
@@ -42,17 +42,17 @@ ContextMenu.providers.ticket = async (el) => {
         await AdminBoard.render();
     };
     return [
-        { label: 'Öffnen', icon: 'external-link', shortcut: 'Enter', run: () => AdminBoard.openModal(t.id) },
+        { label: Lang.t('ctxOpen'), icon: 'external-link', shortcut: 'Enter', run: () => AdminBoard.openModal(t.id) },
         { separator: true },
         {
             label: 'Status', icon: 'circle-dot',
-            disabled: pendingApproval, title: pendingApproval ? 'Wartet noch auf Genehmigung' : undefined,
+            disabled: pendingApproval, title: pendingApproval ? Lang.t('ctxAwaitingApproval') : undefined,
             submenu: statusOptions.map(s => ({ label: Lang.status(s), disabled: t.status === s, run: () => setStatus(s) }))
         },
         {
-            label: 'Priorität', icon: 'flag',
+            label: Lang.t('priority'), icon: 'flag',
             submenu: prioOptions.map(p => ({
-                label: p, disabled: t.prio === p,
+                label: Lang.prio(p), disabled: t.prio === p,
                 run: async () => {
                     const all = await Store.getTickets();
                     const ticket = all.find(x => x.id === t.id);
@@ -65,7 +65,7 @@ ContextMenu.providers.ticket = async (el) => {
             }))
         },
         {
-            label: 'Mir zuweisen', icon: 'user-check', disabled: (t.assignees || []).includes(user?.username),
+            label: Lang.t('ctxAssignToMe'), icon: 'user-check', disabled: (t.assignees || []).includes(user?.username),
             run: async () => {
                 const all = await Store.getTickets();
                 const ticket = all.find(x => x.id === t.id);
@@ -78,15 +78,15 @@ ContextMenu.providers.ticket = async (el) => {
             }
         },
         {
-            label: 'Genehmigung anfordern', icon: 'badge-check',
-            disabled: pendingApproval, title: pendingApproval ? 'Es läuft bereits eine Genehmigung' : undefined,
+            label: Lang.t('requestApprovalTitle'), icon: 'badge-check',
+            disabled: pendingApproval, title: pendingApproval ? Lang.t('ctxApprovalRunning') : undefined,
             run: () => AdminBoard.requestApproval(t)
         },
         { separator: true },
-        { label: 'Ticketnummer kopieren', icon: 'copy', run: () => copy(t.ticketNumber || t.id, 'Ticketnummer') },
-        { label: 'Drucken / PDF', icon: 'printer', run: () => AdminBoard.printTicket(t.id) },
+        { label: Lang.t('ctxCopyTicketNumber'), icon: 'copy', run: () => copy(t.ticketNumber || t.id, Lang.t('ctxTicketNumber')) },
+        { label: Lang.t('ctxPrintPdf'), icon: 'printer', run: () => AdminBoard.printTicket(t.id) },
         { separator: true },
-        { label: 'Archivieren', icon: 'archive', danger: true, run: () => UI.confirm(`Ticket "${t.ticketNumber || t.id}" archivieren?`, async () => {
+        { label: Lang.t('archiveAction'), icon: 'archive', danger: true, run: () => UI.confirm(Lang.format('ctxConfirmArchive', { ticket: t.ticketNumber || t.id }), async () => {
             const all = await Store.getTickets();
             const ticket = all.find(x => x.id === t.id);
             if (!ticket) return;
@@ -94,7 +94,7 @@ ContextMenu.providers.ticket = async (el) => {
             ticket.archivedAt = Utils.nowISO();
             await Store.addLog(ticket, 'Archiviert (Kontextmenü)');
             await Store.saveTickets(all);
-            UI.toast('Ticket archiviert.');
+            UI.toast(Lang.t('ctxTicketArchived'));
             await AdminBoard.render();
         }) }
     ];
@@ -110,9 +110,9 @@ document.addEventListener('contextmenu', (e) => {
         e.preventDefault();
         const area = table.closest('.rich-editor');
         UI.contextMenu([
-            { label: 'Tabelle bearbeiten', icon: 'table', run: () => insertMarkdownTable(area, table) },
+            { label: Lang.t('tableEdit'), icon: 'table', run: () => insertMarkdownTable(area, table) },
             { separator: true },
-            { label: 'Tabelle löschen', icon: 'trash-2', danger: true, run: () => UI.confirm('Diese Tabelle löschen?', () => {
+            { label: Lang.t('tableDelete'), icon: 'trash-2', danger: true, run: () => UI.confirm(Lang.t('tableDeleteConfirm'), () => {
                 table.remove();
                 area.dispatchEvent(new Event('input', { bubbles: true }));
             }) }

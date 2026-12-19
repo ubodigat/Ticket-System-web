@@ -565,6 +565,30 @@ Eine ältere Sicherung lässt sich nach einem Update einspielen; der anschließe
 das Schema auf den aktuellen Stand, ohne Daten zu verlieren. Restore-Test mindestens vierteljährlich
 durchführen und dokumentieren.
 
+### Anmeldung nach dem Einspielen
+
+Nach dem Einspielen gelten Konten, Passwörter und zweite Faktoren **aus der Sicherung**. Was bei der Neuinstallation
+angelegt wurde, gibt es nicht mehr, auch nicht den Authenticator-Eintrag des neuen ersten Kontos.
+
+1. **Authenticator-Eintrag der alten Installation** verwenden. Er funktioniert weiter, auch unter neuer Adresse.
+2. **Wiederherstellungscode** der alten Installation (erzeugt ab dem 30.11.2026): Bei der Anmeldung statt des Codes eingeben.
+3. **Ein anderer Superadmin** setzt den zweiten Faktor unter Benutzerverwaltung zurück.
+4. **Ohne alles davon**, als root auf dem Server:
+
+   ```bash
+   cd /opt/ticket-system
+   docker compose -f app/docker/docker-compose.yml --env-file app/config/.env exec --user 10001:10001 app \
+     node dist/cli/unlock.js <benutzername> --reset-mfa
+   ```
+
+   Der Befehl entfernt Authenticator, Passkeys, Wiederherstellungscodes und Sitzungen dieses Kontos und zeigt einmal einen
+   **Einrichtungscode** (24 Stunden gültig). Mit Benutzername und Passwort anmelden, den Code eingeben, wenn das
+   Ticketsystem danach fragt, und den Authenticator neu einrichten. Danach neue Wiederherstellungscodes erzeugen. Der
+   Vorgang steht im Systemprotokoll (`account.mfa_reset_via_cli`).
+
+Passkeys gelten nur unter derselben Adresse wie in der alten Installation. Ein vergessenes Passwort setzt ein anderer
+Superadmin zurück.
+
 ## Schlüsselrotation
 
 ```bash

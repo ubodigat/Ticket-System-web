@@ -17,6 +17,7 @@ import { createNotification } from '../extras.js';
 import { groupWithDescendants } from '../../../domain/groups.js';
 import { recipientsWithAccess } from '../../../domain/ticketAccess.js';
 import { mysqlTimestamp } from '../../../db/date.js';
+import { type LocalizedText } from '../../../domain/userLanguage.js';
 
 export interface TicketsRouteDeps {
   env: Env;
@@ -174,7 +175,7 @@ export function createTicketHelpers(app: FastifyInstance, deps: TicketsRouteDeps
   // Security-Audit R-30: nur an Konten, die das Ticket oeffnen duerfen (Gruppen sind abgeschottet;
   // auch Erwaehnungen und der Fallback "alle Admins" erreichen niemanden ausserhalb).
   async function notifyMany(ids: Array<string | null | undefined>, params: { type: string; ticketId: string; ticketNumber: string | null;
-    message: string; actorUserId: string }) {
+    message: LocalizedText; actorUserId: string }) {
     for (const recipientUserId of await recipientsWithAccess(app.db, params.ticketId, ids)) {
       await createNotification(app, deps, { recipientUserId, ...params });
     }

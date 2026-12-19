@@ -96,6 +96,9 @@ export function registerSetupRoutes(app: FastifyInstance, deps: SetupRouteDeps):
         type: 'about:blank',
         title: 'Ungültige Eingabe',
         status: 400,
+        // Codes fuer die zweisprachige Setup-Seite: welche Felder nicht passen, ohne Freitext.
+        error: 'invalid_input',
+        fields: [...new Set(parsed.error.issues.map(i => String(i.path[0] ?? '')).filter(Boolean))],
         detail: [...new Set(parsed.error.issues.map(i => FIELD_HINTS[i.message] ?? i.message))].join('; ')
       });
     }
@@ -110,6 +113,7 @@ export function registerSetupRoutes(app: FastifyInstance, deps: SetupRouteDeps):
         type: 'about:blank',
         title: 'Setup-Token nicht konfiguriert',
         status: 503,
+        error: 'setup_token_not_configured',
         detail: 'SETUP_TOKEN ist nicht gesetzt. In Produktion ist die Einrichtung aus Sicherheitsgründen ohne dieses Token gesperrt -- siehe app/config/.env bzw. install.sh.'
       });
     }
@@ -123,6 +127,7 @@ export function registerSetupRoutes(app: FastifyInstance, deps: SetupRouteDeps):
           type: 'about:blank',
           title: 'Ungültiges Setup-Token',
           status: 403,
+          error: 'setup_token_invalid',
           detail: 'Das Setup-Token ist falsch oder fehlt. Es steht in der Konsolenausgabe von install.sh bzw. in app/config/.env.'
         });
       }
@@ -133,6 +138,7 @@ export function registerSetupRoutes(app: FastifyInstance, deps: SetupRouteDeps):
         type: 'about:blank',
         title: 'Passwort zu leicht zu erraten',
         status: 400,
+        error: 'password_guessable',
         detail: 'Dieses Passwort ist zu leicht zu erraten (häufig verwendet, wiederholt sich oder besteht aus deinen Angaben). Nimm zum Beispiel vier zufällige Wörter.'
       });
     }
@@ -235,6 +241,7 @@ export function registerSetupRoutes(app: FastifyInstance, deps: SetupRouteDeps):
           type: 'about:blank',
           title: 'Bereits eingerichtet',
           status: 409,
+          error: 'setup_already_completed',
           detail: 'Die Einrichtung wurde bereits abgeschlossen.'
         });
       }
@@ -259,6 +266,7 @@ export function registerSetupRoutes(app: FastifyInstance, deps: SetupRouteDeps):
         type: 'about:blank',
         title: 'Interner Fehler',
         status: 500,
+        error: 'setup_failed',
         detail: 'Die Einrichtung konnte nicht abgeschlossen werden.'
       });
     }
