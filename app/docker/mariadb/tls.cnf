@@ -1,6 +1,6 @@
-# Erzwingt TLS für Verbindungen zu MariaDB -- docs/CRYPTOGRAPHY.md §8 (App<->MariaDB
-# verschlüsselt). Zertifikate werden von install.sh in app/config/tls/mariadb/ erzeugt und über das
-# docker-compose-Volume ":/etc/mysql/tls:ro" bereitgestellt.
+# Die App spricht MariaDB über einen Unix-Socket an, der Container hat kein Netz (docker-compose.yml). Über TCP antwortet
+# MariaDB damit nur innerhalb des eigenen Containers (Healthcheck) -- auch dort nur mit TLS (docs/CRYPTOGRAPHY.md,
+# "Transport"). Die Zertifikate erzeugt install.sh in app/config/tls/mariadb/.
 [mariadb]
 ssl_ca = /etc/mysql/tls/ca.pem
 ssl_cert = /etc/mysql/tls/server-cert.pem

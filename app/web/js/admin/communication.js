@@ -116,10 +116,12 @@ Object.assign(AdminBoard, {
         if (!box || !t) return;
         const mentionUsers = await Store.getUsers();
         const mentionRegex = Utils.buildMentionRegex(mentionUsers);
-        const highlightMentions = (html) => mentionRegex ? html.replace(mentionRegex, (full, matched) => {
+        const markMentions = (text) => text.replace(mentionRegex, (full, matched) => {
             const found = mentionUsers.find(u => u.username === matched || u.name === matched);
             return found ? `<span class="mention">@${Utils.esc(found.name || found.username)}</span>` : full;
-        }) : html;
+        });
+        // Nur im Text zwischen den Elementen, nie innerhalb eines Elements (z. B. in der Adresse eines Links).
+        const highlightMentions = (html) => mentionRegex ? html.split(/(<[^>]*>)/).map((part, index) => index % 2 ? part : markMentions(part)).join('') : html;
         const searchWrap = q(`#${prefix}-search-wrap`);
         const searchInput = q(`#${prefix}-search`);
 
@@ -410,7 +412,7 @@ Object.assign(AdminBoard, {
             el.innerHTML = `
                 <div class="msg-meta">
                     <span class="msg-author">${Utils.avatarImg(m.sender_user_id || m.sender_username, 'msg-avatar')}${Utils.esc(m.sender_name || m.sender_username)}</span>
-                    <span class="msg-meta-actions">${Utils.fmtDate(m.created_at)}${m.edited_at ? `<span class="msg-edited" title="${Utils.esc(Lang.format('editedAt', { date: Utils.fmtDate(m.edited_at) }))}">${Utils.esc(Lang.t('edited'))}</span>` : ''}${isMe && !ticket.archived && m.content ? `<button type="button" class="btn-ghost btn-icon btn-xs chat-message-edit" data-message-id="${m.id}" title="${Utils.esc(Lang.t('editOwnMessage'))}" aria-label="${Utils.esc(Lang.t('editOwnMessage'))}">${Icon('pencil', 12)}</button>` : ''}</span>
+                    <span class="msg-meta-actions">${Utils.fmtDate(m.created_at)}${m.edited_at ? `<span class="msg-edited" title="${Utils.esc(Lang.format('editedAt', { date: Utils.fmtDate(m.edited_at) }))}">${Utils.esc(Lang.t('edited'))}</span>` : ''}${isMe && !ticket.archived && m.content ? `<button type="button" class="btn-ghost btn-icon btn-xs chat-message-edit" data-message-id="${Utils.esc(m.id)}" title="${Utils.esc(Lang.t('editOwnMessage'))}" aria-label="${Utils.esc(Lang.t('editOwnMessage'))}">${Icon('pencil', 12)}</button>` : ''}</span>
                 </div>
                 ${htmlText}
                 ${files}

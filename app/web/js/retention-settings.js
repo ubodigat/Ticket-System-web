@@ -17,7 +17,7 @@ const t = (key, values) => Utils.esc(values ? Lang.format(key, values) : Lang.t(
 const ACTIONS = [['keep', 'retKeep'], ['anonymize', 'retAnonymize'], ['delete', 'retDelete']];
 const OPTIONAL = [['attachmentsDays', 'retAttachments', 365], ['accountsDays', 'retAccounts', 365],
     ['accountRequestsDays', 'retAccountRequests', 90], ['notificationsDays', 'retNotifications', 180]];
-const LOGS = [['requests', 'retLogRequests', 7, 3650], ['audit', 'retLogAudit', 30, 3650], ['ticketActivity', 'retLogTicket', 30, 3650],
+const LOGS = [['requests', 'retLogRequests', 7, 3650], ['audit', 'retLogAudit', 365, 3650], ['ticketActivity', 'retLogTicket', 30, 3650],
     ['ipAddresses', 'retLogIp', 1, 365], ['sessions', 'retLogSessions', 1, 365]];
 const ERRORS = { wrong_password: 'wrongPassword', invalid_totp_code: 'invalidMfaCode', totp_code_required: 'invalidMfaCode', mfa_required: 'retMfaRequired', invalid_retention: 'retInvalid' };
 

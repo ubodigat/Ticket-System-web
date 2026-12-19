@@ -7,6 +7,7 @@ The Initial Developer of the Original Code is U:Bodigat. All portions of the cod
 Contributors: see CONTRIBUTORS.md and CHANGES.md.
 */
 // Konten lesen: Liste, Verzeichnis, eigenes Profil, Kontaktkarte
+import { z } from 'zod';
 import type { FastifyInstance } from 'fastify';
 import { avatarDescriptor } from '../../../domain/avatar.js';
 import { decryptUserProfile } from '../../../domain/userProfile.js';
@@ -349,9 +350,10 @@ export function registerUserProfileRoutes(app: FastifyInstance, deps: UsersRoute
     try {
       const session = requireAdmin(req);
       if (!(await hasAdminPermission(session, 'canManageUsers'))) return reply.code(403).send({ error: 'forbidden' });
-      const query = req.query as { name?: string; email?: string };
-      const nameInput = (query.name || '').trim();
-      const emailInput = (query.email || '').trim().toLowerCase();
+      const query = z.object({ name: z.string().trim().max(255).default(''), email: z.string().trim().max(255).default('') }).safeParse(req.query);
+      if (!query.success) return reply.code(400).send({ error: 'invalid_query' });
+      const nameInput = query.data.name;
+      const emailInput = query.data.email.toLowerCase();
       if (!nameInput && !emailInput) return reply.send({ exact: false, similar: [] });
 
       const nameDek = await ensureDek(app.db, deps.keyProvider, 'users.name');

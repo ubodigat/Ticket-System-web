@@ -9,7 +9,6 @@ import { describe, expect, it, vi } from 'vitest';
 import { registerUsersV2Routes } from '../src/http/routes/users.js';
 import { registerSetupRoutes } from '../src/http/routes/setup.js';
 import { backupStateFrom } from '../src/http/routes/update.js';
-import { SETUP_MFA_POLICY } from '../src/domain/securityPolicy.js';
 import { buildCaddyfile } from '../src/domain/serverConfig.js';
 import { derivedKey } from '../src/crypto/derivedKeys.js';
 
@@ -106,7 +105,8 @@ describe('Punkt 2: Zwei-Faktor-Pflicht fuer Admins ab der Einrichtung', () => {
     const app = Fastify();
     const { db, writes } = recorder(table => table === 'app_settings' ? { setup_completed_at: null } : table === 'groups' ? { id: 'g' } : undefined);
     app.decorate('db', db);
-    registerSetupRoutes(app, { env: { INSTALLATION_ID: '11111111-1111-4111-8111-111111111111', SETUP_TOKEN: 's'.repeat(24), COOKIE_SECRET: 'c'.repeat(32), NODE_ENV: 'production' } as any, keyProvider: {} as any });
+    registerSetupRoutes(app, { env: { INSTALLATION_ID: '11111111-1111-4111-8111-111111111111', SETUP_TOKEN: 's'.repeat(24), COOKIE_SECRET: 'c'.repeat(32), NODE_ENV: 'production' } as any, keyProvider: {} as any,
+      server: { antivirusPossible: async () => 'unavailable', setAntivirus: async () => undefined } });
     try {
       const response = await app.inject({ method: 'POST', url: '/api/v1/setup/complete', payload: {
         companyName: 'Firma', portalName: 'Portal', adminUsername: 'root', adminEmail: 'root@example.org',
@@ -116,7 +116,7 @@ describe('Punkt 2: Zwei-Faktor-Pflicht fuer Admins ab der Einrichtung', () => {
       const { mfaEnrollCode } = response.json();
       expect(mfaEnrollCode).toMatch(/^[A-Z0-9-]{8,}$/);
       const settings = writes.find(w => w.op === 'update' && w.table === 'app_settings');
-      expect(JSON.parse(settings!.values.config_json).securityConfig).toEqual(SETUP_MFA_POLICY);
+      expect(JSON.parse(settings!.values.config_json).securityConfig).toEqual({ mfaMode: 'either', mfaRoles: 'all' });
       const user = writes.find(w => w.op === 'insert' && w.table === 'users');
       expect(user!.values.role).toBe('superadmin');
       expect(user!.values.mfa_enroll_code_hash).toMatch(/^[0-9a-f]{64}$/);
@@ -126,10 +126,11 @@ describe('Punkt 2: Zwei-Faktor-Pflicht fuer Admins ab der Einrichtung', () => {
   });
 
   it('uebernimmt die Wahl zu Online-Updates und haelt die Einrichtung auch ohne Update-Dienst nicht auf', async () => {
-    const run = async (onlineUpdates: string | undefined, reply: string | null) => {
+    const run = async (onlineUpdates: string | undefined, reply: string | null, antivirus?: string, possible: 'yes' | 'no_memory' | 'unavailable' = 'yes') => {
       const dir = mkdtempSync(join(tmpdir(), 'setup-bridge-'));
       for (const name of ['requests', 'state']) mkdirSync(join(dir, name));
       if (reply) writeFileSync(join(dir, 'state', 'agent.env'), 'enabled=1\n');
+      const switched: boolean[] = [];
       const requests: string[] = [];
       const timer = setInterval(() => {
         for (const file of readdirSync(join(dir, 'requests')).filter(name => name.endsWith('.req'))) {
@@ -141,17 +142,22 @@ describe('Punkt 2: Zwei-Faktor-Pflicht fuer Admins ab der Einrichtung', () => {
       const app = Fastify();
       const { db, writes } = recorder(table => table === 'app_settings' ? { setup_completed_at: null } : table === 'groups' ? { id: 'g' } : undefined);
       app.decorate('db', db);
-      registerSetupRoutes(app, { env: { INSTALLATION_ID: '11111111-1111-4111-8111-111111111111', SETUP_TOKEN: 's'.repeat(24), COOKIE_SECRET: 'c'.repeat(32), NODE_ENV: 'production', UPDATE_BRIDGE_DIR: dir } as any, keyProvider: {} as any });
+      registerSetupRoutes(app, { env: { INSTALLATION_ID: '11111111-1111-4111-8111-111111111111', SETUP_TOKEN: 's'.repeat(24), COOKIE_SECRET: 'c'.repeat(32), NODE_ENV: 'production', UPDATE_BRIDGE_DIR: dir } as any, keyProvider: {} as any,
+        server: { antivirusPossible: async () => possible, setAntivirus: async enabled => { switched.push(enabled); } } });
       try {
-        const available = (await app.inject({ method: 'GET', url: '/api/v1/setup/status' })).json().updatesAvailable;
+        const before = (await app.inject({ method: 'GET', url: '/api/v1/setup/status' })).json();
+        expect(before.antivirus).toBe(possible);
+        const available = before.updatesAvailable;
         const response = await app.inject({ method: 'POST', url: '/api/v1/setup/complete', payload: {
           companyName: 'Firma', portalName: 'Portal', adminUsername: 'root', adminEmail: 'root@example.org',
-          adminName: 'Root', adminPassword: 'ein sehr langes passwort', setupToken: 's'.repeat(24), onlineUpdates
+          adminName: 'Root', adminPassword: 'ein sehr langes passwort', setupToken: 's'.repeat(24), onlineUpdates, antivirus
         } });
+        scanner = { result: response.json().antivirus, switched };
         return { status: response.statusCode, result: response.json().onlineUpdates, requests, available,
           audited: writes.some(w => w.table === 'global_audit_log' && w.values.action === 'update.policy_changed') };
       } finally { clearInterval(timer); await app.close(); rmSync(dir, { recursive: true, force: true }); }
     };
+    let scanner: { result: string; switched: boolean[] } | undefined;
     expect(await run('on', 'always')).toEqual({ status: 201, result: 'on', requests: ['allow'], available: true, audited: true });
     expect(await run('off', 'approve')).toEqual({ status: 201, result: 'off', requests: ['restrict'], available: true, audited: true });
     // Ohne Angabe gilt die strengere Wahl, damit die Entscheidung nicht offen bleibt.
@@ -159,11 +165,12 @@ describe('Punkt 2: Zwei-Faktor-Pflicht fuer Admins ab der Einrichtung', () => {
     expect(await run('on', 'policy_locked')).toEqual({ status: 201, result: 'failed', requests: ['allow'], available: true, audited: false });
     expect(await run('on', null)).toEqual({ status: 201, result: 'unavailable', requests: [], available: false, audited: false });
     expect((await run('vielleicht', 'always')).status).toBe(400);
+    // Security-Audit I-5: der Virenscanner ist ohne ausdrueckliche Abwahl an -- ausser der Speicher reicht nicht.
+    await run('off', 'approve'); expect(scanner).toEqual({ result: 'on', switched: [true] });
+    await run('off', 'approve', 'off'); expect(scanner).toEqual({ result: 'off', switched: [] });
+    await run('off', 'approve', 'on', 'no_memory'); expect(scanner).toEqual({ result: 'no_memory', switched: [] });
+    await run('off', 'approve', 'on', 'unavailable'); expect(scanner).toEqual({ result: 'unavailable', switched: [] });
   }, 20_000);
-
-  it('verlangt TOTP oder Passkey fuer Admin-Konten', () => {
-    expect(SETUP_MFA_POLICY).toEqual({ mfaMode: 'either', mfaRoles: 'admin' });
-  });
 });
 
 describe('Punkt 11/12/14: Oberflaeche und Transport', () => {
@@ -198,10 +205,11 @@ describe('Punkt 15: eigener abgeleiteter Schluessel je Zweck', () => {
 
 describe('Punkt 1 (Online-Update): Sicherungsstatus fuer die Oberflaeche', () => {
   it('liest backup.env robust und meldet fehlende externe Kopien', () => {
-    expect(backupStateFrom({ lastBackupAt: '2026-11-04T02:30:00Z', offsite: 'none', lastOffsiteAt: '', error: '' }))
-      .toEqual({ lastBackupAt: '2026-11-04T02:30:00Z', offsite: 'none', lastOffsiteAt: null, error: null });
+    expect(backupStateFrom({ lastBackupAt: '2026-11-04T02:30:00Z', offsite: 'none', lastOffsiteAt: '', error: '', postQuantum: '1', signed: '1' }))
+      .toEqual({ lastBackupAt: '2026-11-04T02:30:00Z', offsite: 'none', lastOffsiteAt: null, error: null, postQuantum: true, signed: true });
     expect(backupStateFrom({ lastBackupAt: '<script>', offsite: 'ftp', error: 'offsite_failed' }))
-      .toEqual({ lastBackupAt: null, offsite: 'none', lastOffsiteAt: null, error: 'offsite_failed' });
+      .toEqual({ lastBackupAt: null, offsite: 'none', lastOffsiteAt: null, error: 'offsite_failed', postQuantum: null, signed: null });
+    expect(backupStateFrom({ postQuantum: '0', signed: '0' })).toMatchObject({ postQuantum: false, signed: false });
     expect(backupStateFrom(null)).toBeNull();
   });
 });

@@ -16,7 +16,8 @@ sh "$root/app/scripts/provision-db.sh" "$fixture/repo"
 grep -q "IDENTIFIED BY 'RuntimePassword=='" "$FIXTURE_LOG"
 grep -q 'password="RuntimePassword=="' "$FIXTURE_LOG"
 grep -q 'REVOKE ALL PRIVILEGES' "$FIXTURE_LOG"
-grep -q -- '--ssl-verify-server-cert' "$FIXTURE_LOG.args"
+# So wie die App: ueber den Unix-Socket, die Datenbank hat kein Netz.
+grep -q -- '--protocol=socket' "$FIXTURE_LOG.args"
 ! grep -q 'Password' "$FIXTURE_LOG.args"
 grep -q '^DB_PASSWORD=MigrationPassword==$' "$envfile"
 grep -q '^DB_RUNTIME_PASSWORD=RuntimePassword==$' "$envfile"
@@ -153,4 +154,4 @@ grep -q '^armed=0$' "$bridge/state/status.env"
 [[ -z "$(ls -A "$bridge/requests")" ]] || { echo "Updater left request entries behind: $(ls -A "$bridge/requests")" >&2; exit 1; }
 grep -q '^keep me$' "$fixture/outside"
 grep -q '^keep me too$' "$fixture/outside2"
-echo 'Installer credential preservation, root recovery, TLS verification and failure handling: OK'
+echo 'Installer credential preservation, root recovery, account verification and failure handling: OK'

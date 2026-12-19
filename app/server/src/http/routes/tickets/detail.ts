@@ -9,6 +9,7 @@ Contributors: see CONTRIBUTORS.md and CHANGES.md.
 // Ein Ticket lesen und aendern, Anhaenge und Verlauf
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
+import { optionalIdField, usernameField } from '../../../domain/inputFields.js';
 import { randomUUID } from 'node:crypto';
 import { requireSession, requireAdmin } from '../session.js';
 import { ensureDek } from '../../../crypto/dekService.js';
@@ -29,9 +30,9 @@ const updateTicketSchema = z.object({
   // (slaHoursByPriority ist nach genau diesen vier Werten indiziert) herausfallen.
   priority: z.enum(['Niedrig', 'Normal', 'Hoch', 'Kritisch']).optional(),
   category: z.string().trim().max(128).nullable().optional(),
-  assigned_to_user_id: z.string().nullable().optional(),
-  assigned_to_username: z.string().nullable().optional(),
-  custom_due_at: z.string().nullable().optional(),
+  assigned_to_user_id: optionalIdField.nullable().optional(),
+  assigned_to_username: usernameField.nullable().optional(),
+  custom_due_at: z.string().max(40).nullable().optional(),
   // approval_status/approval_text bewusst NICHT hier: sonst koennte jede Admin-Person per
   // generischem PATCH die Genehmigung direkt setzen und damit die Pruefer-/Vertretungs-
   // Beschraenkung von POST /tickets/:id/approval-decision umgehen. Aenderungen am

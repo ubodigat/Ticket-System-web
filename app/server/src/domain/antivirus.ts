@@ -49,8 +49,9 @@ export async function scanBuffer(target: string | { host: string; port: number }
     socket.on('data', chunk => { response += chunk.toString('utf8'); });
     socket.on('close', () => {
       finish(() => {
-        // clamd antwortet z.B. "stream: OK" oder "stream: Eicar-Test-Signature FOUND".
-        const trimmed = response.trim();
+        // clamd antwortet z.B. "stream: OK" oder "stream: Eicar-Test-Signature FOUND", bei Befehlen mit
+        // z-Vorsatz mit einem Nullzeichen am Ende (trim() entfernt es nicht).
+        const trimmed = response.replaceAll('\0', '').trim();
         if (trimmed.endsWith('OK')) return resolve({ clean: true });
         const match = trimmed.match(/:\s*(.+)\s+FOUND$/);
         if (match) return resolve({ clean: false, signature: match[1] });

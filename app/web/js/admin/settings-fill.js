@@ -20,6 +20,7 @@ async function fillGeneral({ settings, general, companyBranding }) {
     q('#sys-portal-name').value = general.portalName || 'Support Portal';
     q('#sys-auto-archive').value = general.autoArchiveDays || 0;
     q('#sys-upload-limit').value = settings.uploadConfig?.maxFileMb || 1024;
+    q('#sys-default-theme').value = settings.appearanceConfig?.defaultTheme === 'light' ? 'light' : 'dark';
     q('#sys-avatars').value = settings.avatarConfig?.enabled === false ? 'off' : 'on';
     q('#sys-default-prio').value = ['Niedrig', 'Normal', 'Hoch'].includes(general.defaultPrio) ? general.defaultPrio : 'Normal';
     q('#sys-require-activity').checked = settings.timeTrackingConfig?.requireActivity !== false;

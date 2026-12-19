@@ -9,6 +9,7 @@ Contributors: see CONTRIBUTORS.md and CHANGES.md.
 // Genehmigungen: anfragen, entscheiden, Verlauf
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
+import { idField } from '../../../domain/inputFields.js';
 import { randomUUID } from 'node:crypto';
 import { requireSession, requireAdmin } from '../session.js';
 import { ensureDek } from '../../../crypto/dekService.js';
@@ -22,7 +23,7 @@ import { hasPermission } from '../../../domain/adminPermissions.js';
 import { type TicketsRouteDeps, loadTicketDeks, encryptTicketField, decryptTicketField, decryptCustomFieldsJson, type TicketHelpers } from './shared.js';
 
 const requestApprovalSchema = z.object({
-  approver_user_id: z.string().min(1),
+  approver_user_id: idField,
   text: z.string().trim().max(5000).optional()
 });
 

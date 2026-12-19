@@ -9,7 +9,7 @@
 import assert from 'node:assert/strict';
 import { createCipheriv, createHash, randomBytes, randomUUID, scryptSync } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import Fastify from 'fastify';
@@ -46,7 +46,7 @@ async function installation(name) {
   const id = randomUUID();
   const kekPath = join(temp, `${name}.kek`);
   await writeFile(kekPath, generateNewKekMaterial(), { mode: 0o600 });
-  const env = { ...base, INSTALLATION_ID: id, KEK_FILE_PATH: kekPath, WEBAUTHN_ORIGIN: `https://${name}.example.test` };
+  const env = { ...base, DATA_DIR: join(temp, name), INSTALLATION_ID: id, KEK_FILE_PATH: kekPath, WEBAUTHN_ORIGIN: `https://${name}.example.test` };
   const keyProvider = createFileKeyProvider(kekPath);
   await wipe();
   await syncSchema(db);
@@ -100,14 +100,26 @@ try {
   await db.insertInto('user_passkeys').values({ id: 'cred-1', user_id: a.uid, public_key: Buffer.from([1, 2, 3]), counter: 0, label: 'Laptop', transports_json: '[]' }).execute();
   await db.insertInto('sessions').values({ id: randomUUID(), user_id: a.uid, expires_at: new Date(Date.now() + 3600_000) }).execute();
 
-  // Sicherung ueber die echte Route (Passwort + 2FA); eine schwache Passphrase wird abgelehnt.
-  const weak = await a.app.inject({ method: 'POST', url: '/api/v2/system/backup', payload: { ...(await stepUp(a.uid, a.totpSecret)), passphrase: 'aaaaaaaaaaaaaaaaaaaa' } });
-  assert.equal(weak.json().error, 'passphrase_too_weak');
-  const created = await a.app.inject({ method: 'POST', url: '/api/v2/system/backup', payload: { ...(await stepUp(a.uid, a.totpSecret)), passphrase: PASSPHRASE } });
+  // Sicherung ueber die echte Route (Passwort + 2FA); die Passphrase erzeugt immer der Server.
+  const created = await a.app.inject({ method: 'POST', url: '/api/v2/system/backup', payload: { ...(await stepUp(a.uid, a.totpSecret)), passphrase: 'wird ignoriert' } });
   assert.equal(created.statusCode, 200, created.body);
-  const file = created.rawPayload;
-  const sha256 = created.headers['x-backup-sha256'];
-  assert.equal(readBackupHeader(file).header.format, 2);
+  const { id: downloadId, passphrase: GENERATED, sha256 } = created.json();
+  assert.equal(created.headers['x-backup-passphrase'], undefined);
+  assert.equal((await a.app.inject({ method: 'GET', url: `/api/v2/system/backup/download/${randomUUID()}` })).statusCode, 404);
+  const download = await a.app.inject({ method: 'GET', url: `/api/v2/system/backup/download/${downloadId}` });
+  assert.equal(download.statusCode, 200, download.body);
+  const file = download.rawPayload;
+  assert.equal((await a.app.inject({ method: 'GET', url: `/api/v2/system/backup/download/${downloadId}` })).statusCode, 404, 'Sicherung zweimal abholbar');
+  assert.match(GENERATED, /^([A-Za-z2-9]{5}-){5}[A-Za-z2-9]{5}$/);
+  // Geloescht wird unmittelbar nach dem Ende des Downloads.
+  for (let i = 0; i < 40 && (await readdir(join(temp, 'a', 'backup-tmp'))).length; i++) await new Promise(resolve => setTimeout(resolve, 50));
+  assert.deepEqual(await readdir(join(temp, 'a', 'backup-tmp')), [], 'Sicherungsdatei blieb auf dem Server liegen');
+  assert.ok(!JSON.stringify(await db.selectFrom('global_audit_log').selectAll().execute()).includes(GENERATED), 'Passphrase im Protokoll');
+  const path = join(temp, 'backup.tsbackup');
+  await writeFile(path, file);
+  const { header: createdHeader } = await readBackupHeader(path);
+  assert.equal(createdHeader.format, 2);
+  assert.equal(createdHeader.kdf.N, 2 ** 18);
   assert.ok(!file.includes(Buffer.from('Drucker defekt')) && !file.includes(Buffer.from('root-a')), 'Klartext in der Sicherungsdatei');
 
   // --- Installation B (andere KEK, andere Kennung) ---
@@ -115,7 +127,7 @@ try {
   // Abgeschlossene Neuverschluesselung in B: darf nach dem Einspielen nicht als erledigt stehen bleiben.
   await db.insertInto('crypto_jobs').values({ job_key: 'tickets.title', last_id: null, processed: 1, failed: 0, target_version: 1, done_at: new Date() }).execute();
   const restore = async payload => b.app.inject({ method: 'POST', url: '/api/v2/system/backup/restore',
-    payload: { ...(await stepUp(b.app.sessionUid, b.app.sessionSecret ?? b.totpSecret)), passphrase: PASSPHRASE, sha256, confirm: 'WIEDERHERSTELLEN', ...payload } });
+    payload: { ...(await stepUp(b.app.sessionUid, b.app.sessionSecret ?? b.totpSecret)), passphrase: GENERATED, sha256, confirm: 'WIEDERHERSTELLEN', ...payload } });
   const upload = await b.app.inject({ method: 'PUT', url: '/api/v2/system/backup/upload', headers: { 'content-type': 'application/octet-stream' }, payload: file });
   assert.equal(upload.statusCode, 200, upload.body);
   assert.deepEqual({ same: upload.json().sameInstallation, blocker: upload.json().blocker, differences: upload.json().differences }, { same: false, blocker: null, differences: true });
@@ -157,8 +169,8 @@ try {
   b.app.sessionUid = a.uid; b.app.sessionName = 'root-a'; b.app.sessionSecret = a.totpSecret;
 
   // --- Sicherung einer AELTEREN Version mit inzwischen entfallener Spalte: angepasst eingespielt ---
-  const opened = await openBackup(file, PASSPHRASE);
-  const old = await createBackupWriter(PASSPHRASE, { installationId: a.id, schemaFingerprint: null, appRelease: '2026.11.01' });
+  const opened = await openBackup(path, GENERATED);
+  const old = await createBackupWriter(join(temp, 'old.tsbackup'), PASSPHRASE, { installationId: a.id, schemaFingerprint: null, appRelease: '2026.11.01' });
   let meta = null;
   for await (const line of opened.lines()) {
     if (!meta) {
@@ -168,7 +180,7 @@ try {
     }
     await old.write(line.t === 'tickets' ? { ...line, r: [...line.r, encodeValue(1)] } : line);
   }
-  const oldFile = Buffer.concat((await old.finish()).chunks);
+  const oldFile = await readFile((await old.finish()).path);
   const oldUpload = await b.app.inject({ method: 'PUT', url: '/api/v2/system/backup/upload', headers: { 'content-type': 'application/octet-stream' }, payload: oldFile });
   assert.equal(oldUpload.json().relation, 'older');
   const oldRestore = await b.app.inject({ method: 'POST', url: '/api/v2/system/backup/restore', payload: { ...(await stepUp(a.uid, a.totpSecret)), passphrase: PASSPHRASE,
@@ -179,9 +191,9 @@ try {
   assert.equal(await b.dec('tickets.title', 'tickets', ticketId, 'title', again.title), 'Drucker defekt');
 
   // --- Sicherung einer NEUEREN Version: abgelehnt, nichts geaendert ---
-  const newer = await createBackupWriter(PASSPHRASE, { installationId: b.id, schemaFingerprint: null, appRelease: '2099.01.01' });
+  const newer = await createBackupWriter(join(temp, 'newer.tsbackup'), PASSPHRASE, { installationId: b.id, schemaFingerprint: null, appRelease: '2099.01.01' });
   await newer.write({ kind: 'meta', tables: [], keys: [] });
-  const newerFile = Buffer.concat((await newer.finish()).chunks);
+  const newerFile = await readFile((await newer.finish()).path);
   await b.app.inject({ method: 'PUT', url: '/api/v2/system/backup/upload', headers: { 'content-type': 'application/octet-stream' }, payload: newerFile });
   const newerRestore = await b.app.inject({ method: 'POST', url: '/api/v2/system/backup/restore', payload: { ...(await stepUp(a.uid, a.totpSecret)), passphrase: PASSPHRASE,
     sha256: createHash('sha256').update(newerFile).digest('hex'), confirm: 'WIEDERHERSTELLEN', accept_differences: true } });

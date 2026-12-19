@@ -6,11 +6,13 @@ root="$(cd "$(dirname "$0")/../.." && pwd)"
 fixture=$(mktemp -d "${TMPDIR:-/tmp}/ticket-online-updates.XXXXXXXX")
 case "$fixture" in */ticket-online-updates.*) ;; *) exit 1;; esac
 trap 'rm -rf -- "$fixture"' EXIT
+# Ohne Meldung liesse sich ein Fehlschlag in der CI nicht zuordnen.
+set -E
+trap 'echo "online-updates: Zeile $LINENO fehlgeschlagen: $BASH_COMMAND" >&2; [[ ! -s "$fixture/out" ]] || tail -n 20 "$fixture/out" >&2' ERR
 export GIT_CONFIG_GLOBAL="$fixture/gitconfig" GIT_CONFIG_NOSYSTEM=1
 git config --global user.name Test; git config --global user.email test@example.invalid
 git config --global init.defaultBranch main; git config --global commit.gpgsign false
-mkdir -p "$fixture/sys" "$fixture/gpg" "$fixture/src/app/scripts/updater" "$fixture/src/app/docker" "$fixture/src/install"
-chmod 0700 "$fixture/gpg"
+mkdir -p "$fixture/sys" "$fixture/src/app/scripts/updater" "$fixture/src/app/docker" "$fixture/src/install"
 
 # Quell-Repository wie auf GitHub: Skripte, Manifest (SHA-256 aller Dateien in app/ und install/).
 src="$fixture/src"
@@ -20,7 +22,7 @@ printf 'app/config/\n' > "$src/.gitignore"
 printf 'Version 1\n' > "$src/app/app.txt"
 printf '# Test\n' > "$src/README.md"
 manifest() { (cd "$src" && git ls-files --cached --others --exclude-standard -- app install | grep -vxF install/install-manifest.sha256 | LC_ALL=C sort | xargs sha256sum --text > install/install-manifest.sha256); }
-commit() { manifest; git -C "$src" add -A; git -C "$src" commit -qm "$1" "${@:2}"; git -C "$src" push -q origin HEAD:main; git -C "$src" rev-parse HEAD; }
+commit() { manifest; git -C "$src" add -A; git -C "$src" commit -qm "$1"; git -C "$src" push -q origin HEAD:main; git -C "$src" rev-parse HEAD; }
 git init -q "$src"
 git init -q --bare "$fixture/origin.git"
 git -C "$src" remote add origin "$fixture/origin.git"
@@ -74,13 +76,12 @@ grep -q '^ONLINE_UPDATES=true$' "$repo/app/config/.env"
 ! grep -q '^UPDATE_ALLOW_MAIN_DEPLOY=' "$repo/app/config/.env"
 grep -q '^DB_NAME=ticketsystem$' "$repo/app/config/.env"
 run status > "$fixture/out"; grep -q "Freigabe: Version ${v2:0:7}" "$fixture/out"
-grep -q 'Signaturpruefung: aus' "$fixture/out"
 
 # Host-Updater: Freigabe gilt fuer genau den freigegebenen Commit und genau einen Lauf.
 bridge="$fixture/bridge"; mkdir -p "$bridge/requests" "$bridge/state" "$fixture/bin"
 printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "%s"\n' "$fixture/spawned" > "$fixture/bin/systemd-run"
 chmod +x "$fixture/bin/systemd-run"
-printf 'REPO_DIR=%q\nBRIDGE_DIR=%q\nKEY_DIR=%q\nARM_FILE=%q\nPOLICY_FILE=%q\n' "$repo" "$bridge" "$sys/etc/ticket-system-updater/keys" "$arm" "$sys/etc/ticket-system-updater/policy" > "$fixture/updater.conf"
+printf 'REPO_DIR=%q\nBRIDGE_DIR=%q\nARM_FILE=%q\nPOLICY_FILE=%q\n' "$repo" "$bridge" "$arm" "$sys/etc/ticket-system-updater/policy" > "$fixture/updater.conf"
 dispatch() { printf '%s\n' "$1" > "$bridge/requests/$(date +%s%N).req"; PATH="$fixture/bin:$PATH" TICKET_SYSTEM_UPDATER_CONF="$fixture/updater.conf" bash "$repo/app/scripts/updater/ticket-system-updater.sh" dispatch; }
 nonce=0123456789abcdef0123456789abcdef
 dispatch "status $nonce -"
@@ -141,6 +142,19 @@ dispatch "allow $nonce -"; grep -qx 'result=policy_locked' "$bridge/state/accept
 # root schaltet dauerhaft ein; eine Einzelfreigabe beendet das wieder.
 expect_fail enable --always "--commit=$v2"
 run enable --always > "$fixture/out"; grep -q 'EINGESCHALTET' "$fixture/out"; grep -qx always "$policy"; [[ ! -e "$arm" ]]
+# Eine unbekannte Einstellung zaehlt nicht als Erlaubnis.
+printf 'immer\n' > "$policy"
+dispatch "status $nonce -"; grep -qx 'policy=approve' "$bridge/state/status.env"
+dispatch "run $nonce $v2"; grep -qx 'result=update_not_armed' "$bridge/state/accepted.env"
+# Jeder Lauf prueft die Dateien selbst noch einmal und bricht vor jeder Aenderung ab, wenn etwas nicht passt.
+printf 'Boeswillig\n' > "$src/app/app.txt"
+git -C "$src" commit -qam 'Datei ohne Manifest geaendert'; git -C "$src" push -q origin HEAD:main
+updater() { TICKET_SYSTEM_UPDATER_CONF="$fixture/updater.conf" bash "$repo/app/scripts/updater/ticket-system-updater.sh" "$@"; }
+updater job run "$nonce" "$(git -C "$src" rev-parse HEAD)" >/dev/null 2>&1 || true
+grep -qx 'failed=1' "$bridge/state/job.env"; grep -qx 'step=check' "$bridge/state/job.env"
+grep -q 'Pruefsumme passt nicht: app/app.txt' "$bridge/state/job.log"
+[[ "$(git -C "$repo" rev-parse HEAD)" == "$v1" ]]
+git -C "$src" reset -q --hard "$v2"; git -C "$src" push -q --force origin HEAD:main
 grep -q '^POLICY_FILE=/etc/ticket-system-updater/policy$' "$conf"
 run enable "--commit=$v2" > /dev/null; grep -qx approve "$policy"
 
@@ -162,51 +176,33 @@ extra="$(git -C "$src" rev-parse HEAD)"
 expect_fail enable "--commit=$extra"
 grep -q 'Dateiliste' "$fixture/out"
 grep -qx "commit=$v2" "$arm"
-
-# Optionaler GPG-Schluessel: falscher Fingerabdruck und Datei mit zwei Schluesseln werden abgelehnt;
-# mit hinterlegtem Schluessel muss die Version signiert sein.
-key() { GNUPGHOME="$fixture/gpg" gpg --batch --quiet --passphrase '' --quick-gen-key "$1" ed25519 sign 1y; GNUPGHOME="$fixture/gpg" gpg --batch --with-colons --fingerprint "$1" | awk -F: '/^fpr:/ {print $10; exit}'; }
-fpr="$(key 'Release <release@example.invalid>')"
-other="$(key 'Other <other@example.invalid>')"
-GNUPGHOME="$fixture/gpg" gpg --batch --armor --export "$fpr" > "$fixture/release.asc"
-GNUPGHOME="$fixture/gpg" gpg --batch --armor --export "$fpr" "$other" > "$fixture/two-keys.asc"
-expect_fail enable "--key=$fixture/release.asc" "--fingerprint=$other"
-grep -q 'passt NICHT' "$fixture/out"
-expect_fail enable "--key=$fixture/two-keys.asc" "--fingerprint=$fpr"
-grep -q 'genau einen' "$fixture/out"
-expect_fail enable "--fingerprint=$fpr"
-grep -q 'nur zusammen mit --key' "$fixture/out"
+# Danach wieder eine saubere Version: Sie wird angezeigt und laesst sich freigeben.
 git -C "$src" rm -q app/extra.txt
 printf 'Version 4\n' > "$src/app/app.txt"
-unsigned="$(commit 'Version 4 unsigniert')"
-expect_fail enable "--key=$fixture/release.asc" "--fingerprint=${fpr,,}" "--commit=$unsigned"
-grep -q 'Keine gueltige Signatur' "$fixture/out"
-printf 'Version 5\n' > "$src/app/app.txt"
-signed="$(GNUPGHOME="$fixture/gpg" commit 'Version 5 signiert' -S"$fpr")"
-run enable "--commit=$signed" > "$fixture/out"
-grep -q 'Signatur OK' "$fixture/out"
-grep -qx "commit=$signed" "$arm"
-run status > "$fixture/out"; grep -q "Signaturpruefung: $fpr" "$fixture/out"
+v4="$(commit 'Version 4')"
+dispatch "status $nonce -"; grep -qx "remoteCommit=$v4" "$bridge/state/status.env"
+run enable "--commit=$v4" > "$fixture/out"
+grep -qx "commit=$v4" "$arm"
 
 # Manuelles Update (verify-and-pull.sh): gleiche Pruefung, Uebernahme nur nach Bestaetigung des Commits.
-pull() { TICKET_SYSTEM_UPDATE_KEYS="$sys/etc/ticket-system-updater/keys" bash "$repo/app/scripts/verify-and-pull.sh" "$@" </dev/null >"$fixture/out" 2>&1; }
+pull() { bash "$repo/app/scripts/verify-and-pull.sh" "$@" </dev/null >"$fixture/out" 2>&1; }
 if pull; then echo 'verify-and-pull ohne Bestaetigung uebernommen' >&2; exit 1; fi
-grep -q -- "--commit=$signed" "$fixture/out"
+grep -q -- "--commit=$v4" "$fixture/out"
 if pull "--commit=$v2"; then echo 'verify-and-pull mit falschem Commit uebernommen' >&2; exit 1; fi
 [[ "$(git -C "$repo" rev-parse HEAD)" == "$v1" ]]
-pull "--commit=$signed"
-grep -q 'Signatur OK' "$fixture/out"
-[[ "$(git -C "$repo" rev-parse HEAD)" == "$signed" ]]
-printf 'Version 6\n' > "$src/app/app.txt"
-git -C "$src" commit -qam 'Version 6 ohne Manifest'; git -C "$src" push -q origin HEAD:main
+pull "--commit=$v4"
+grep -q 'Pruefsummen OK' "$fixture/out"
+[[ "$(git -C "$repo" rev-parse HEAD)" == "$v4" ]]
+printf 'Version 5\n' > "$src/app/app.txt"
+git -C "$src" commit -qam 'Version 5 ohne Manifest'; git -C "$src" push -q origin HEAD:main
 if pull "--commit=$(git -C "$src" rev-parse HEAD)"; then echo 'verify-and-pull hat manipulierte Version uebernommen' >&2; exit 1; fi
 grep -q 'Pruefsumme passt nicht' "$fixture/out"
-[[ "$(git -C "$repo" rev-parse HEAD)" == "$signed" ]]
+[[ "$(git -C "$repo" rev-parse HEAD)" == "$v4" ]]
 
-# Ausschalten entfernt Erlaubnis, Freigabe, Dienst, Konfiguration und Schluessel.
+# Ausschalten entfernt Erlaubnis, Freigabe, Dienst und Konfiguration.
 run disable > "$fixture/out"
 grep -q 'AUS' "$fixture/out"
-[[ ! -e "$arm" && ! -e "$policy" && ! -e "$conf" && ! -e "$sys/etc/ticket-system-updater/keys" ]]
+[[ ! -e "$arm" && ! -e "$policy" && ! -e "$conf" ]]
 [[ ! -e "$sys/var/lib/ticket-system-update/state/agent.env" ]]
 [[ ! -e "$sys/usr/local/libexec/ticket-system-updater" && ! -e "$sys/etc/systemd/system/ticket-system-updater.path" ]]
 grep -q '^ONLINE_UPDATES=false$' "$repo/app/config/.env"

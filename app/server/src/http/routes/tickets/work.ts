@@ -9,6 +9,7 @@ Contributors: see CONTRIBUTORS.md and CHANGES.md.
 // Zeiterfassung und Teilaufgaben
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
+import { optionalIdField, usernameField } from '../../../domain/inputFields.js';
 import { randomUUID } from 'node:crypto';
 import { requireSession, requireAdmin } from '../session.js';
 import { ensureDek } from '../../../crypto/dekService.js';
@@ -27,14 +28,14 @@ const addTimeEntrySchema = z.object({
 
 const createTodoSchema = z.object({
   content: z.string().trim().min(1).max(2000),
-  assignee_user_id: z.string().nullable().optional(),
-  assignee_username: z.string().nullable().optional()
+  assignee_user_id: optionalIdField.nullable().optional(),
+  assignee_username: usernameField.nullable().optional()
 });
 
 const updateTodoSchema = z.object({
   content: z.string().trim().min(1).max(2000).optional(),
-  assignee_user_id: z.string().nullable().optional(),
-  assignee_username: z.string().nullable().optional(),
+  assignee_user_id: optionalIdField.nullable().optional(),
+  assignee_username: usernameField.nullable().optional(),
   done: z.boolean().optional()
 });
 
