@@ -13,6 +13,13 @@ import { Store } from '../store.js';
 import { UI } from '../ui.js';
 import { AdminBoard } from './core.js';
 
+// Fehler der taeglichen Paketaktualisierung: Text und der Befehl, der weiterhilft (Standard: erneut versuchen).
+const PACKAGE_ERRORS = {
+    check_failed: ['sysPackagesErrorCheck'], disk_full: ['sysPackagesErrorDisk'], restart_failed: ['sysPackagesErrorRestart'],
+    code_changed: ['sysPackagesErrorCode', 'install/install.sh'], rollback_failed: ['sysPackagesErrorRollback', 'install/install.sh'],
+    backup_failed: ['sysPackagesErrorBackup', 'app/scripts/backup.sh']
+};
+
 Object.assign(AdminBoard, {
     // Fortschritt eines Update-Laufs (Schritte wie in app/scripts/updater). job.step bleibt nach einem
     // Fehler auf dem zuletzt gestarteten Schritt stehen, job.failed/job.rolledBack zeigen den Ausgang.
@@ -46,6 +53,7 @@ Object.assign(AdminBoard, {
 
     // pollTimer: laeuft ein Update, wird der Status alle 4 s neu abgefragt (ein Build dauert Minuten).
     updatePollTimer: null,
+    updateWaitSince: 0,
     // Anleitung im Update-Tab. Jede settings-section-title-Ueberschrift wird beim Aufbau des Dialogs
     // zu einem eigenen, einklappbaren Abschnitt (siehe Aufbau der .tab-content-Bereiche).
     // Systemeinstellungen > Info & Updates: Versionen und Zustand der Installation (nur Superadmin).
@@ -73,17 +81,29 @@ Object.assign(AdminBoard, {
         const libs = list => list.length
             ? list.map(lib => `<div class="sys-info-row"><dt><code>${Utils.esc(lib.name)}</code></dt><dd>${v(lib.version)}</dd></div>`).join('')
             : `<div class="sys-info-row"><dt>–</dt><dd>–</dd></div>`;
-        area.innerHTML = `
+        // Laeuft taeglich auf dem Server (app/scripts/refresh-packages.sh). Bleibt sie drei Tage aus, ist das ein Hinweis wert.
+        const pkg = info.systemPackages;
+        const packageDate = value => value ? Utils.fmtDate(value) : '–';
+        const overdue = pkg && Date.now() - Date.parse(pkg.checkedAt) > 3 * 86400000;
+        const packages = !pkg ? Lang.t('sysPackagesMissing')
+            : Lang.format(pkg.ok ? 'sysPackagesOk' : 'sysPackagesFailed', { checked: packageDate(pkg.checkedAt), updated: packageDate(pkg.updatedAt) });
+        const [packageText, packageScript = 'app/scripts/refresh-packages.sh'] = !pkg ? ['sysPackagesMissingText', 'install/install.sh']
+            : !pkg.ok ? PACKAGE_ERRORS[pkg.error] || ['sysPackagesErrorOther'] : ['sysPackagesOverdue'];
+        const packageWarning = !pkg || !pkg.ok || overdue ? `<div class="callout callout-warning"><strong>${Utils.esc(Lang.t('sysPackagesWarnTitle'))}</strong>
+            <p>${Utils.esc(Lang.t(packageText))}</p>
+            <div class="code-copy"><pre class="update-guide-code"><code>${Utils.esc(AdminBoard.serverCommand(packageScript))}</code></pre>${AdminBoard.copyButton()}</div></div>` : '';
+        area.innerHTML = `${packageWarning}
             <div class="settings-summary-grid">
                 ${card('sysInfoAppVersion', info.app.version, commit ? `Commit ${commit}` : Lang.t('sysInfoUnknownCommit'))}
                 ${card('sysInfoNode', info.runtime.node, info.runtime.platform)}
-                ${card('sysInfoDatabase', info.database.version, info.database.tls ? Lang.t('sysInfoTlsOn') : Lang.t('sysInfoTlsOff'))}
+                ${card('sysInfoDatabase', info.database.version, Lang.t(info.database.local ? 'sysInfoDbLocal' : info.database.tls ? 'sysInfoTlsOn' : 'sysInfoTlsOff'))}
                 ${card('sysInfoSchema', Lang.t(info.database.schema?.upToDate ? 'sysInfoSchemaOk' : 'sysInfoSchemaOutdated'), [Lang.format('sysInfoSchemaFingerprint', { value: (info.database.schema?.applied || '–').slice(0, 12) }), info.database.reencryptPending ? Lang.t('sysInfoReencryptPending') : ''].filter(Boolean).join(' · '))}
             </div>
             <h4 class="section-title">${Utils.esc(Lang.t('sysInfoInstallation'))}</h4>
             <dl class="sys-info-list">
                 ${row('sysInfoCommit', info.app.commit ? `<span class="code-copy is-inline"><code>${v(info.app.commit)}</code>${AdminBoard.copyButton()}</span>` : v(null))}
                 ${row('sysInfoBuiltAt', v(info.app.builtAt ? Utils.fmtDate(info.app.builtAt) : null))}
+                ${row('sysInfoPackages', v(packages))}
                 ${row('sysInfoPublicUrl', v(info.installation.publicUrl))}
                 ${row('sysInfoEnvironment', v(info.installation.environment))}
                 ${row('sysInfoInstallationId', info.installation.installationId ? `<span class="code-copy is-inline"><code>${v(info.installation.installationId)}</code>${AdminBoard.copyButton()}</span>` : v(null))}
@@ -94,7 +114,7 @@ Object.assign(AdminBoard, {
             </dl>
             <h4 class="section-title">${Utils.esc(Lang.t('sysInfoIntegrations'))}</h4>
             <dl class="sys-info-list">
-                ${row('sysInfoDbTls', state(info.database.tls) + (info.database.cipher ? ` <code>${v(info.database.cipher)}</code>` : ''))}
+                ${info.database.local ? row('sysInfoDbConnection', v(Lang.t('sysInfoDbLocal'))) : row('sysInfoDbTls', state(info.database.tls) + (info.database.cipher ? ` <code>${v(info.database.cipher)}</code>` : ''))}
                 ${row('sysInfoSmtp', state(info.integrations.smtp))}
                 ${row('sysInfoLdap', state(info.integrations.ldap))}
                 ${row('sysInfoPasskeys', state(info.integrations.passkeys))}
@@ -125,8 +145,9 @@ Object.assign(AdminBoard, {
         const valid = typeof value === 'string' && value.length <= 200 && /^(?:\/[A-Za-z0-9._-]+)+$/.test(value)
             && !value.split('/').some(segment => segment === '.' || segment === '..');
         const changed = valid && value !== AdminBoard.hostDir;
-        if (changed) AdminBoard.hostDir = value;
-        return changed;
+        if (!changed) return;
+        AdminBoard.hostDir = value;
+        if (q('#sys-update-guide')) q('#sys-update-guide').innerHTML = AdminBoard.updateGuideMarkup();
     },
     serverCommand: (script, args = '') => `bash ${AdminBoard.hostDir}/${script}${args ? ` ${args}` : ''}`,
 
@@ -152,7 +173,6 @@ Object.assign(AdminBoard, {
                 ${step('updateGuideStatusOne', updates('status'))}
                 ${step('updateGuideDisableOne', updates('disable'))}
                 ${step('updateGuideAutomationStep', updates('enable --commit=<COMMIT-HASH>'))}
-                ${step('updateGuideKeyStep', updates('enable --key=/root/release-signing-key.asc'))}
             </ol>
             ${title('updateGuideManualTitle')}
             ${p('updateGuideManualText')}
@@ -166,21 +186,32 @@ Object.assign(AdminBoard, {
         const runBtn = q('#sys-update-run');
         if (runBtn) runBtn.hidden = true;
         const actor = await Store.currentUser();
-        if (actor?.role !== 'superadmin') { area.textContent = Lang.t('onlySuperadminsCanUpdate'); return; }
-        area.innerHTML = `<div class="empty-state compact">${Icon('loader-circle', 16)} ${Lang.t('updateStatusChecking')}</div>`;
+        if (actor && actor.role !== 'superadmin') { area.textContent = Lang.t('onlySuperadminsCanUpdate'); return; }
+        // Waehrend eines Updates bleibt der letzte Fortschritt stehen, bis der neue da ist.
+        const following = !!AdminBoard._lastUpdateStatus?.job?.running && !!area.querySelector('.update-log');
+        if (!following) area.innerHTML = `<div class="empty-state compact">${Icon('loader-circle', 16)} ${Lang.t('updateStatusChecking')}</div>`;
         const status = await Store.getUpdateStatus();
         if (!q('#sys-update-status')) return;
+        // Datenbank und App starten beim Update neu und sind kurz nicht erreichbar: weiter abfragen (hoechstens
+        // 10 Minuten), statt mit einer Fehlermeldung stehen zu bleiben.
+        if (following && (status.httpStatus === 0 || status.httpStatus >= 500)) {
+            AdminBoard.updateWaitSince ||= Date.now();
+            if (Date.now() - AdminBoard.updateWaitSince < 600000) {
+                if (!q('#sys-update-wait')) area.insertAdjacentHTML('afterbegin', `<div class="callout callout-info" id="sys-update-wait" role="status">${Utils.esc(Lang.t('updRestarting'))}</div>`);
+                AdminBoard.updatePollTimer = setTimeout(() => AdminBoard.renderUpdateStatus(), 4000);
+                return;
+            }
+        }
+        AdminBoard.updateWaitSince = 0;
         // Befehle mit dem tatsaechlichen Installationsverzeichnis anzeigen (auch in der Anleitung darunter).
-        if (AdminBoard.setHostDir(status.installDir) && q('#sys-update-guide')) q('#sys-update-guide').innerHTML = AdminBoard.updateGuideMarkup();
-        // Solange ein Wiederherstellungs-Kit auf dem Server liegt, deutlich warnen (Security-Audit 11/2026).
-        const kitWarning = Number(status.recoveryKits) > 0
-            ? `<div class="callout callout-danger upd-kit">${Icon('key-round', 16)}<div><strong>${Lang.t('recoveryKitOnServerTitle')}</strong><p>${Lang.t('recoveryKitOnServerText')}</p><code>${Utils.esc(`shred -u ${AdminBoard.hostDir}/app/recovery-kit-*`)}</code></div></div>`
-            : '';
+        AdminBoard.setHostDir(status.installDir);
         const notice = (kind, text, retry = false) => {
-            area.innerHTML = `${kitWarning}<div class="callout callout-${kind}">${text}</div>${retry ? `<button class="btn-secondary btn-sm" id="sys-update-retry" type="button">${Icon('refresh-cw', 15)}${Lang.t('checkAgain')}</button>` : ''}`;
+            area.innerHTML = `<div class="callout callout-${kind}">${text}</div>${retry ? `<button class="btn-secondary btn-sm" id="sys-update-retry" type="button">${Icon('refresh-cw', 15)}${Lang.t('checkAgain')}</button>` : ''}`;
             q('#sys-update-retry')?.addEventListener('click', () => AdminBoard.renderUpdateStatus());
             if (window.lucide) lucide.createIcons();
         };
+        if (status.httpStatus === 401) return notice('warning', `<p>${Utils.esc(Lang.t('updSessionEnded'))}</p><a class="btn-primary btn-sm" href="/login">${Utils.esc(Lang.t('backupGoToLogin'))}</a>`);
+        if (status.httpStatus === 403) return notice('info', Utils.esc(Lang.t('onlySuperadminsCanUpdate')));
         if (status.httpStatus === 0) return notice('danger', Lang.t('serverUnreachableRetry'), true);
         const command = text => `<div class="code-copy"><pre class="update-guide-code"><code>${Utils.esc(text)}</code></pre>${AdminBoard.copyButton()}</div>`;
         const approveCommand = command(AdminBoard.serverCommand('app/scripts/online-updates.sh', 'enable'));
@@ -200,7 +231,7 @@ Object.assign(AdminBoard, {
         const changes = (status.changes || []).map(c => `<li><span class="upd-change-date">${Utils.esc(Utils.fmtDate(c.date).split(' ')[0])}</span><span>${Utils.esc(c.subject)}</span></li>`).join('');
         const hero = updateAvailable
             ? `<div class="upd-hero is-available">${Icon('sparkles', 22)}<div>
-                    <strong>${Lang.format('updNewVersion', { count: status.commitsBehind || 1 })}</strong>
+                    <strong>${Lang.format('updNewVersion', { count: Number(status.commitsBehind) || 1 })}</strong>
                     <span>${Lang.format('updVersionLine', { commit: short(status.remoteCommit), date: date(status.remoteDate) })}</span>
                 </div></div>
                 ${changes ? `<details class="upd-changes" open><summary>${Lang.t('updWhatsNew')}</summary><ul>${changes}</ul></details>` : ''}
@@ -245,8 +276,8 @@ Object.assign(AdminBoard, {
                     ${approveCommand}<p class="hint">${Utils.esc(Lang.t('updApprovalOnceHint'))}</p>
                     <p>${Utils.esc(Lang.t('updAlwaysCommandText'))}</p>${alwaysCommand}</div></div>`
                 : '';
-        const checks = `<p class="hint upd-checks">${Icon('shield', 14)} ${Utils.esc(Lang.t(status.signatureRequired ? 'updChecksWithSignature' : 'updChecksHashes'))}</p>`;
-        area.innerHTML = `${kitWarning}${hero}${approval}${updateAvailable || armedCommit ? checks : ''}${AdminBoard.renderBackupState(status)}${jobBox}`;
+        const checks = `<p class="hint upd-checks">${Icon('shield', 14)} ${Utils.esc(Lang.t('updChecksHashes'))}</p>`;
+        area.innerHTML = `${hero}${approval}${updateAvailable || armedCommit ? checks : ''}${AdminBoard.renderBackupSummary(status)}${jobBox}`;
 
         if (runBtn) {
             runBtn.hidden = !canRun;
@@ -261,6 +292,7 @@ Object.assign(AdminBoard, {
                 : Lang.t('updPolicyFailed'));
             await AdminBoard.renderUpdateStatus();
         };
+        if (q('#sys-update-backup')) q('#sys-update-backup').onclick = () => q('.sys-settings-nav [data-tab="sys-backup"]')?.click();
         if (q('#sys-update-allow')) q('#sys-update-allow').onclick = choosePolicy('always');
         if (q('#sys-update-restrict')) q('#sys-update-restrict').onclick = choosePolicy('approve');
         // Abgebrochener Lauf ohne neue Version: den aktuellen Stand erneut ausrollen.

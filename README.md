@@ -16,8 +16,7 @@ bash -c 'set -euo pipefail; if ! command -v curl >/dev/null; then apt-get update
 Der Befehl prüft das Installationsskript **vor der Ausführung** und danach alle Dateien des
 Installationsstands gegen ein festgelegtes SHA-256-Manifest; bei Abweichungen bricht er ab. Immer
 den vollständigen Befehl aus diesem README verwenden, nicht durch ein ungeprüftes `curl | bash`
-ersetzen. Für den Produktivbetrieb gibt es zusätzlich signierte Releases:
-[Betrieb](app/docs/OPERATIONS.md#signiertes-release-installieren).
+ersetzen.
 
 Am Ende zeigt der Installer die Adresse (`https://<IP-des-Servers>/setup`), das **Setup-Token**, den
 Fingerabdruck des Stammzertifikats und das **Wiederherstellungs-Kit** mit Passphrase. Das Kit sofort
@@ -29,20 +28,22 @@ Auf dem Server laufen danach genau **zwei Container**:
 | Container | Inhalt |
 |---|---|
 | `app` | Ticketsystem mit HTTPS, Office-Vorschau und zuschaltbarem Virenscanner |
-| `mariadb` | Datenbank, nur für `app` erreichbar |
+| `mariadb` | Datenbank ohne Netzverbindung, nur für `app` erreichbar |
 
 ## Einrichtung im Browser
 
 1. **Adresse öffnen.** Beim ersten Aufruf zeigt der Browser eine Zertifikatswarnung, weil das
    Zertifikat selbst signiert ist. Den Fingerabdruck mit der Ausgabe des Installers vergleichen und
    fortfahren.
-2. **Setup ausfüllen:** Setup-Token, Unternehmen und das erste Superadmin-Konto. Danach anmelden.
+2. **Setup ausfüllen:** Setup-Token, Unternehmen, das erste Superadmin-Konto, Zwei-Faktor-Pflicht (alle, nur Admins oder
+   keine; empfohlen: alle), Virenscanner (empfohlen) und Updates. Danach anmelden.
 3. **Adresse und Zertifikat festlegen** unter **Systemeinstellungen › Adresse & HTTPS**. Im internen
    Netz ohne eigenen Namen kann alles bleiben, wie es ist.
 
 | Ich möchte … | Adresse | Zertifikat | Was sonst nötig ist |
 |---|---|---|---|
 | nur im internen Netz arbeiten | leer (IP) oder eigener Name | Selbst signiert | bei einem Namen: A-Eintrag im eigenen DNS |
+| nur intern arbeiten, aber ohne Zertifikatswarnung auf allen Geräten | öffentliche Domain, intern auf den Server zeigend | Let’s Encrypt, nur intern erreichbar | Domain bei Cloudflare und ein API-Token; sonst certbot (Anleitung in der Oberfläche) |
 | ein Zertifikat der eigenen Firmen-PKI verwenden | eigener Name | Eigenes Zertifikat hochladen | Zertifikat und Schlüssel als PEM |
 | aus dem Internet erreichbar sein | öffentliche Domain | Let’s Encrypt | öffentlicher DNS-Eintrag, Port 443 erreichbar |
 | einen Reverse Proxy oder Tunnel davorsetzen | öffentliche Domain | Selbst signiert | IP-Adresse des Proxys eintragen |
@@ -56,7 +57,9 @@ Gut zu wissen:
   Adresse immer mit `https://` weitergeben.
 - **Zertifikatswarnung abstellen:** Beim selbst signierten Zertifikat das Stammzertifikat unter
   `https://<Adresse>/ticket-system-ca.crt` laden und auf den Arbeitsplätzen als vertrauenswürdige
-  Stammzertifizierungsstelle einrichten (im Unternehmen am besten per Gruppenrichtlinie).
+  Stammzertifizierungsstelle einrichten (im Unternehmen am besten per Gruppenrichtlinie). Es gilt nur für
+  die Adressen dieses Ticketsystems, nicht für andere Webseiten. Nach einem Wechsel der Adresse das neue
+  verteilen.
 - **Ohne Internet** funktioniert alles außer Let’s Encrypt und den Signaturen des Virenscanners.
 - **Passkeys** brauchen einen Namen statt einer IP-Adresse und ein vertrauenswürdiges Zertifikat.
 - Reverse Proxy, Tunnel und Fehlersuche: [Betrieb](app/docs/OPERATIONS.md#adresse-und-https).
@@ -102,9 +105,10 @@ keine allgemeine DSGVO-Konformität her.
 umgewandelt und im Browser angezeigt. Das ist eine reine Ansicht; Schriftarten oder besondere
 Office-Funktionen können von Microsoft Office abweichen. Makroformate bleiben gesperrt, Dateien über
 15 MB werden heruntergeladen statt angezeigt. Die Vorschau ist immer dabei und muss nicht eingerichtet
-werden. Sie läuft unter einem eigenen Benutzer ohne Zugriff auf Datenbank, Schlüssel und Anmeldung.
+werden. Sie läuft abgeschottet unter einem eigenen Benutzer: ohne Netzwerk, ohne Zugriff auf Datenbank,
+Schlüssel und Anmeldung.
 
-**Virenscanner:** Unter **Systemeinstellungen › Adresse & HTTPS** einschalten. Er braucht 2 GB freien
+**Virenscanner:** Im Setup vorausgewählt, später unter **Systemeinstellungen › Adresse & HTTPS**. Er braucht 2 GB freien
 Arbeitsspeicher und beim ersten Mal Internet für die Signaturen. Das Ticketsystem läuft während der
 Einrichtung normal weiter. Sobald der Scanner bereit ist, wird jede hochgeladene Datei geprüft;
 ungeprüfte Dateien werden dann abgelehnt.
@@ -116,7 +120,7 @@ ungeprüfte Dateien werden dann abgelehnt.
 
 Unter **Systemeinstellungen → Sicherheit → MFA-Methoden** stehen nach dem Passwort
 TOTP, Passkey, TOTP oder Passkey sowie TOTP + Passkey zur Auswahl. Die Pflicht kann für
-alle Konten, Admins inklusive Superadmins oder Benutzer gelten. Bei TOTP + Passkey beträgt
+alle Konten, Admins inklusive Superadmins oder Benutzer gelten. Ohne Pflicht entscheidet jede Person selbst. Bei TOTP + Passkey beträgt
 die zusätzliche Gerätefreigabe standardmäßig **14 Tage**; `0` verlangt den Passkey bei jeder
 Anmeldung. Das Gerät wird über ein HttpOnly-Cookie und einen benutzergebundenen
 Datenbanknachweis erkannt. Ein neues Gerät benötigt einen neuen Nachweis. Eine reine
@@ -124,7 +128,9 @@ Passkey-Regel verlangt den Passkey weiterhin bei jeder Anmeldung.
 
 Passkeys benötigen einen **Namen mit vertrauenswürdigem HTTPS**, eine IP-Adresse reicht nicht. Sie sind
 an die Adresse gebunden, unter der sie eingerichtet wurden, und müssen nach einer Änderung der Adresse
-neu registriert werden. Die Pflicht zu Passkeys lässt sich nur aktivieren, wenn unter
+neu registriert werden. Das geht auch bei der Anmeldung: Schlägt der Passkey fehl, den Authenticator-Code
+eingeben und „Neuen Passkey für diese Adresse einrichten“ wählen. Wer das Ticketsystem über die IP-Adresse
+öffnet, bekommt statt des Passkeys einen Knopf zur richtigen Adresse. Die Pflicht zu Passkeys lässt sich nur aktivieren, wenn unter
 **Systemeinstellungen › Adresse & HTTPS** ein Name eingetragen ist. Bestehende Sitzungen behalten ihre
 normale Laufzeit; die neue Anmelderegel greift bei der nächsten Anmeldung.
 
@@ -193,12 +199,12 @@ Dateien über 15 MB werden blockweise übertragen und verschlüsselt in MariaDB 
 die Freigabe erfolgt erst nach vollständiger Prüfung. Das
 Tageskontingent beträgt für normale Konten einmal, für Admins viermal die eingestellte
 Dateigröße, für die gesamte Installation mindestens 20 GB. Dateien über 15 MB werden
-heruntergeladen statt vorgerendert. Die abschließende Prüfung hält jede Datei einmal im
-Arbeitsspeicher, höchstens zwei gleichzeitig. Die In-App-Datenbanksicherung (Systeminfo) ist auf 512 MB begrenzt;
+heruntergeladen statt vorgerendert. Die abschließende Prüfung arbeitet in
+Teilstücken von höchstens 8 MB. Die In-App-Datenbanksicherung (Systeminfo) ist auf 512 MB begrenzt;
 Installationen mit großen Anhängen zusätzlich auf Datenbankebene sichern (`mariadb-dump`).
 
-Die In-App-Sicherung ist mit einer Passphrase verschlüsselt (AES-256-GCM, Schlüssel per scrypt) und
-lässt sich in **jede** Installation einspielen – auch in eine neuere Version (mit Warnhinweis und
+Die In-App-Sicherung ist verschlüsselt (AES-256-GCM). Die Passphrase erzeugt der Server und zeigt sie
+einmal an; sie getrennt von der Datei aufbewahren. Die Sicherung lässt sich in **jede** Installation einspielen – auch in eine neuere Version (mit Warnhinweis und
 Bestätigung). Details: [Betrieb](app/docs/OPERATIONS.md#sicherung-in-der-oberfläche).
 
 Optionaler vollständiger 500-MiB-Test (isolierte Datenbank-Nachbildung, ca. 1–2 GB RAM):
@@ -274,8 +280,7 @@ bash install/install.sh
 
 `verify-and-pull.sh` holt den neuen Stand, zeigt die Änderungen, prüft alle Dateien per SHA-256
 gegen `install/install-manifest.sha256` und übernimmt erst nach Bestätigung des angezeigten Commits
-(Fast-Forward). Ist für Online-Updates ein GPG-Schlüssel hinterlegt, muss der Stand zusätzlich damit
-signiert sein (Security-Audit R-14).
+(Fast-Forward).
 
 Der Installer übernimmt bestehende Daten und Schlüssel, sichert die Datenbank, prüft das
 Laufzeit-Datenbankkonto und bringt die Datenbank auf das aktuelle Schema. Es gibt keine
@@ -322,7 +327,7 @@ privates Subnetz setzen und `bash install/install.sh` ausführen.
 ### Installation startet nicht / Datenbankanmeldung scheitert
 
 `bash install/install.sh` erhält Passwörter einschließlich aller `=`-Zeichen. Es richtet das
-eingeschränkte Laufzeitkonto mit Root-Rechten ein und prüft dessen Anmeldung über TLS,
+eingeschränkte Laufzeitkonto mit Root-Rechten ein und prüft dessen Anmeldung,
 bevor die App neu gestartet wird. DDL-Zugangsdaten gelangen nicht in die laufende App.
 
 Fehlt ein Schlüssel oder Passwort zu einer vorhandenen Datenbank, bricht der Installer ab, ohne Daten
@@ -379,20 +384,18 @@ Schutzmaßnahmen:
   bisherige Version wiederhergestellt.
 - Nur Superadmins können Updates starten, mit erneuter Bestätigung von Passwort und 2FA-Code. Jede
   Aktion wird protokolliert.
-- Optional: `enable --key=/pfad/schluessel.asc` hinterlegt den GPG-Schlüssel des Herausgebers. Der
-  Befehl zeigt den Fingerabdruck zum Vergleich. Danach muss jede Version zusätzlich mit diesem
-  Schlüssel signiert sein (Commit oder Release-Tag `v…`/`release-…`). Bei einer Installation über
-  einen signierten Release-Tag ist dieser Schlüssel automatisch hinterlegt.
+- Die Prüfsummen zeigen, dass nichts beschädigt oder am Manifest vorbei geändert wurde. Dass eine Version aus diesem
+  Repository stammt, stützt sich auf HTTPS und den Schutz des GitHub-Kontos.
 
 Weitere Befehle (als root):
 
 ```bash
-bash /opt/ticket-system/app/scripts/online-updates.sh status                   # Dienst, Einstellung, Freigabe, Signaturprüfung
+bash /opt/ticket-system/app/scripts/online-updates.sh status                   # Dienst, Einstellung, Freigabe
 bash /opt/ticket-system/app/scripts/online-updates.sh enable --commit=<HASH>   # ohne Rückfrage (Automatisierung)
 bash /opt/ticket-system/app/scripts/online-updates.sh disable                  # Updates abschalten, Dienst entfernen
 ```
 
-`disable` entfernt Dienst, Konfiguration und hinterlegte Schlüssel. Daten und Einstellungen bleiben
+`disable` entfernt Dienst und Konfiguration. Daten und Einstellungen bleiben
 erhalten. Ein Lauf von `install/install.sh` behält den Zustand bei (`ONLINE_UPDATES` in `app/config/.env`).
 Rollbacks mit Schemaänderungen sind gesperrt und erfordern eine Wiederherstellung mit passendem
 Datenbank-Backup.
@@ -408,6 +411,11 @@ HTTPS-Port, Zurücksetzen der Adresse und Sonderfälle: [Betrieb](app/docs/OPERA
 bash app/scripts/backup.sh
 bash app/scripts/restore.sh
 ```
+
+Gesichert wird täglich und vor jedem Update, verschlüsselt und signiert. Eine veränderte Sicherung lehnt die
+Wiederherstellung ab. Unter **Systemeinstellungen › Datensicherung › Externe Kopie einrichten**
+kopiert das Ticketsystem jede Sicherung verschlüsselt auf ein NAS oder eine Windows-Freigabe, oder ein eigenes
+Backup-Programm wie Veeam oder Synology Active Backup holt sie ab: [Externe Kopie](app/docs/OPERATIONS.md#externe-kopie).
 
 Backup-Anweisungen und erforderliche Parameter in den Skripten beachten. KEK,
 Installations-ID, Datenbank und Konfiguration gehören zusammen; ein Datenbankdump ohne
@@ -425,7 +433,7 @@ Node.js 24+, für Integrationstests eine separate MariaDB-Testdatenbank:
 
 ```bash
 cd app
-npm ci
+npm ci --ignore-scripts
 npm run typecheck
 npm run test
 npm run build
@@ -447,8 +455,9 @@ Der erste Befehl aktualisiert Manifest und Installationsbefehle im README. Alle 
 gemeinsam veröffentlichen. CI weist ein veraltetes Manifest zurück. Das README ist als
 Hash-Vertrauensanker selbst nicht Teil des Manifests.
 
-Weiterführend: [Architektur](app/docs/ARCHITECTURE.md), [Sicherheitsmodell](app/docs/THREAT_MODEL.md),
-[Kryptografie](app/docs/CRYPTOGRAPHY.md), [Betrieb](app/docs/OPERATIONS.md),
+Weiterführend: [Produktanforderungen (PRD)](app/docs/PRD.md), [Architektur](app/docs/ARCHITECTURE.md), [Sicherheitsmodell](app/docs/THREAT_MODEL.md),
+[Kryptografie](app/docs/CRYPTOGRAPHY.md), [ISO/IEC 27001](app/docs/ISO27001.md), [Betrieb](app/docs/OPERATIONS.md),
+[Entwicklungsprozess](app/docs/SECURE_DEVELOPMENT.md), [Sicherheitsvorgaben](app/docs/SECURITY_TARGET.md),
 [Änderungen](app/docs/CHANGES.md), [Schwachstelle melden](.github/SECURITY.md).
 
 </details>

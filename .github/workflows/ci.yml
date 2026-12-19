@@ -4,6 +4,10 @@ on:
   push:
     branches: [main]
   pull_request:
+  # Neue Schwachstellen werden auch ohne neuen Commit bekannt (Security-Audit I-4).
+  schedule:
+    - cron: '17 4 * * 1'
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -22,7 +26,7 @@ jobs:
       TZ: ${{ matrix.tz }}
     services:
       mariadb:
-        image: mariadb:12.3@sha256:99c125f103f5d081ebbc9ffe064e63daf7f688ac33a5f7f29af2d7260a96debf
+        image: mariadb:12.3@sha256:b34e1f2b9d369e43e98f3345357ad009bbbe05ccba97c83f1ee616b6f614d021
         env:
           TZ: ${{ matrix.tz }}
           MARIADB_ROOT_PASSWORD: ci-root-password
@@ -37,7 +41,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           # Security-Audit R-22: muss die Node-Version aus den Produktions-Images spiegeln
           # (app/docker/Dockerfile) -- sonst wird eine Laufzeit
@@ -47,7 +51,7 @@ jobs:
           cache: 'npm'
           cache-dependency-path: app/package-lock.json
 
-      - run: npm ci
+      - run: npm ci --ignore-scripts
         working-directory: app
 
       - name: Verify pinned installation manifest
@@ -56,14 +60,23 @@ jobs:
       - name: Installer security regressions
         run: bash app/tests/installer-security.sh
 
-      - name: Signed release regressions (release tags, foreign keys, release assets)
-        run: bash app/tests/release-signature.sh
+      - name: Image scanner regressions (without Docker or downloads)
+        run: bash app/tests/image-scan-regressions.sh
 
-      - name: Online updates (approval per update, checksums, optional signature)
+      - name: Online updates (approval per update, checksums)
         run: bash app/tests/online-updates.sh
 
       - name: Backup and restore regressions (asymmetric backups, recovery kit)
         run: bash app/tests/backup-roundtrip.sh
+
+      - name: Offsite backup copies (input checks, retention, stored credentials)
+        run: bash app/tests/backup-target.sh
+
+      - name: Certificate import on the server (input checks, key never on the command line)
+        run: bash app/tests/import-certificate.sh
+
+      - name: Daily system package refresh (only when needed, rollback, never new code)
+        run: bash app/tests/refresh-packages.sh
 
       - name: Typecheck
         run: npm run typecheck
@@ -122,6 +135,27 @@ jobs:
         with:
           scan-args: --lockfile=app/package-lock.json
 
+      # Stueckliste (SBOM) der ausgelieferten npm-Pakete im Format CycloneDX.
+      - name: Software bill of materials (npm, CycloneDX)
+        if: matrix.tz == 'UTC'
+        run: npm sbom --sbom-format cyclonedx --omit dev --package-lock-only > "$RUNNER_TEMP/npm.cdx.json"
+        working-directory: app
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: matrix.tz == 'UTC'
+        with:
+          name: sbom-npm
+          path: ${{ runner.temp }}/npm.cdx.json
+          if-no-files-found: error
+
+  # Externe Kopie der Sicherungen auf eine echte SMB-Freigabe, mit echtem smbclient und systemd-Abschottung.
+  backup-nas:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Copy backups to a real Samba share
+        run: sudo --preserve-env=CI bash app/tests/backup-target-samba.sh
+
   # Installation mit dem echten Installer und echten Containern: genau zwei Container, HTTPS in allen
   # Varianten, Office-Vorschau, Virenscanner einschalten ohne Ausfall, Notfallbefehl, erneute Installation.
   container:
@@ -131,3 +165,34 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install and verify the two containers
         run: sudo --preserve-env=CI bash app/tests/container.sh
+      # npm audit und OSV-Scan sehen nur die npm-Pakete; LibreOffice, ClamAV, OpenSSL und Debian stecken im Image.
+      - name: Scan the images for known vulnerabilities (Debian, npm, Caddy, MariaDB)
+        run: sudo --preserve-env=CI SBOM_DIR="$RUNNER_TEMP/reports" bash app/tests/image-scan.sh
+      - name: Dynamic scan of the running installation (OWASP ZAP baseline)
+        run: sudo --preserve-env=CI REPORT_DIR="$RUNNER_TEMP/reports" bash app/tests/dast.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: sbom-and-security-reports
+          path: ${{ runner.temp }}/reports
+          if-no-files-found: warn
+
+  # Herkunftsnachweis (SLSA Provenance, Sigstore): Dieser Stand wurde in diesem Repository mit erfolgreicher CI gebaut und
+  # geprueft. Das Manifest enthaelt die SHA-256 aller Dateien der Installation. Pruefen:
+  #   gh attestation verify install/install-manifest.sha256 --repo <besitzer>/<repository>
+  provenance:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [server, backup-nas, container]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            install/install.sh
+            install/install-manifest.sha256

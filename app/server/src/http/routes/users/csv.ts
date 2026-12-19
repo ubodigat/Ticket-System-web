@@ -10,13 +10,15 @@ Contributors: see CONTRIBUTORS.md and CHANGES.md.
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { randomUUID } from 'node:crypto';
-import * as argon2 from 'argon2';
+import { hashPassword } from '../../../domain/passwordHash.js';
 import { requireAdmin } from '../session.js';
 import { ensureDek } from '../../../crypto/dekService.js';
 import { fieldCipher, computeBlindIndex, blindIndexCandidates } from '../../../crypto/fieldCrypto.js';
 import { routeError } from '../routeError.js';
 import { loadPasswordPolicy, generatePolicyPassword } from '../../../domain/passwordPolicy.js';
 import { type UsersRouteDeps, loadContactDeks, encryptContactField, decryptContactFields, csvSafeCell, parseCsvLine, type UserHelpers } from './shared.js';
+
+export const CSV_IMPORT_MAX_ROWS = 1000;
 
 export function registerUserCsvRoutes(app: FastifyInstance, deps: UsersRouteDeps, helpers: UserHelpers): void {
   const { grantsPrivileges, hasAdminPermission } = helpers;
@@ -87,6 +89,8 @@ export function registerUserCsvRoutes(app: FastifyInstance, deps: UsersRouteDeps
 
       const rawLines = parsed.data.csv.split(/\r?\n/).filter(l => l.trim().length > 0);
       if (rawLines.length < 2) return reply.code(400).send({ error: 'empty_csv' });
+      // Jede Zeile kostet eine Passwort-Berechnung: eine Datei darf den Server nicht minutenlang auslasten.
+      if (rawLines.length > CSV_IMPORT_MAX_ROWS + 1) return reply.code(413).send({ error: 'too_many_rows', max: CSV_IMPORT_MAX_ROWS });
       const header = parseCsvLine(rawLines[0]!).map(h => h.trim().toLowerCase());
       const results: Array<{ username: string; status: string; temporaryPassword?: string }> = [];
 
@@ -112,7 +116,7 @@ export function registerUserCsvRoutes(app: FastifyInstance, deps: UsersRouteDeps
 
         const newId = randomUUID();
         const tempPassword = generatePolicyPassword(await loadPasswordPolicy(app.db));
-        const password_hash = await argon2.hash(tempPassword, { type: argon2.argon2id });
+        const password_hash = await hashPassword(tempPassword);
         const nameDek = await ensureDek(app.db, deps.keyProvider, 'users.name');
         const emailDek = await ensureDek(app.db, deps.keyProvider, 'users.email');
         const blindIndexDek = await ensureDek(app.db, deps.keyProvider, 'blind-index.users.email');

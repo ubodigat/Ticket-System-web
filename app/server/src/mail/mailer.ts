@@ -17,6 +17,7 @@ import type { KeyProvider } from '../crypto/keyProvider.js';
 import { ensureDek } from '../crypto/dekService.js';
 import { fieldCipher } from '../crypto/fieldCrypto.js';
 import { buildSignedMimeMessage } from '../domain/smime.js';
+import { sanitizeMailSignature } from '../domain/sanitizer.js';
 import { readMailSecrets } from './secrets.js';
 
 export interface MailDeps {
@@ -133,6 +134,9 @@ export async function sendMail(deps: MailDeps, to: string, subject: string, text
     greetingTimeout: 15000,
     socketTimeout: 30000,
     requireTLS,
+    // Inhalte kommen nur aus der App: Eine Nachricht darf nie Dateien des Servers oder fremde Adressen nachladen.
+    disableFileAccess: true,
+    disableUrlAccess: true,
     tls: { rejectUnauthorized, minVersion: 'TLSv1.2' },
     auth: loaded.config.user ? { user: loaded.config.user, pass: loaded.password ?? undefined } : undefined,
     ...(dkim ? { dkim } : {})
@@ -141,13 +145,14 @@ export async function sendMail(deps: MailDeps, to: string, subject: string, text
   const finalText = textSignature ? `${text}\n\n${textSignature}` : text;
   // Security-Audit M-2: "text" kann Nutzereingaben enthalten (z.B. Genehmigungsbegründungen,
   // Ticket-Titel in Benachrichtigungen) -- ohne Escaping würde eingeschleustes HTML/Links im
-  // HTML-Teil der Mail ausgeführt. Nur die Signatur (von Admins in den Einstellungen gepflegt,
-  // bewusst als HTML gedacht) bleibt ungeändert.
+  // HTML-Teil der Mail ausgeführt. Nur die Signatur (von Admins in den Einstellungen gepflegt)
+  // ist bewusst HTML -- bereinigt auf Gestaltung, Tabellen und Bilder.
   const escapeHtml = (value: string) => value.replace(/[&<>"']/g, c => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
   }[c] as string));
+  const htmlSignature = sanitizeMailSignature(emailConfig.htmlSignature);
   const html = emailConfig.htmlEnabled
-    ? `${escapeHtml(text).replace(/\n/g, '<br>')}${emailConfig.htmlSignature ? `<br><br>${emailConfig.htmlSignature}` : ''}`
+    ? `${escapeHtml(text).replace(/\n/g, '<br>')}${htmlSignature ? `<br><br>${htmlSignature}` : ''}`
     : undefined;
   const fromHeader = loaded.config.fromName ? `${loaded.config.fromName} <${loaded.config.from}>` : loaded.config.from;
 
@@ -181,7 +186,7 @@ export async function sendMail(deps: MailDeps, to: string, subject: string, text
   }
 
   await transport.sendMail({
-    from: fromHeader,
+    from: loaded.config.fromName ? { name: loaded.config.fromName, address: loaded.config.from } : loaded.config.from,
     to,
     ...(emailConfig.replyTo ? { replyTo: emailConfig.replyTo } : {}),
     ...(emailConfig.bccArchive ? { bcc: emailConfig.bccArchive } : {}),

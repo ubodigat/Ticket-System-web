@@ -17,16 +17,12 @@
 #   --reset-address             Adresse, Zertifikat und Proxy auf den Auslieferungszustand setzen (Notfall)
 #   --enable-updates            Online-Updates dauerhaft erlauben (ohne diese Option fragt die Ersteinrichtung)
 #   --disable-updates           Online-Updates entfernen
-#   --backup-public-key=DATEI   eigener oeffentlicher Sicherungsschluessel statt eines neu erzeugten
+#   --backup-public-key=DATEI   eigene oeffentliche Sicherungsschluessel statt neu erzeugter: OpenPGP, dahinter in
+#                               derselben Datei der quantensichere (ML-KEM-1024, "BEGIN PUBLIC KEY")
 set -euo pipefail
 
 REPO_URL="${REPO_URL:-https://github.com/ubodigat/Ticket-System-web.git}"
 INSTALL_MANIFEST_SHA256="${INSTALL_MANIFEST_SHA256:-}"
-# Vertrauensanker (Review 11/2026, Punkt 6): Installation eines signierten Release-Tags. Der
-# Fingerabdruck des Signaturschluessels wird an einer zweiten, vom Repository unabhaengigen Stelle
-# veroeffentlicht und hier uebergeben -- ein kompromittiertes Repository allein reicht dann nicht.
-INSTALL_REF="${INSTALL_REF:-}"
-INSTALL_SIGNER_FINGERPRINT="${INSTALL_SIGNER_FINGERPRINT:-}"
 INSTALL_DIR="${INSTALL_DIR:-/opt/ticket-system}"
 HTTPS_PORT_ARG=""
 RESET_ADDRESS=false
@@ -35,6 +31,7 @@ DISABLE_UPDATES=false
 BACKUP_PUBLIC_KEY_ARG=""
 RECOVERY_KIT_PATH=""
 RECOVERY_KIT_PASSPHRASE=""
+RECOVERY_KIT_RENEWED=false
 
 for arg in "$@"; do
   case "$arg" in
@@ -218,14 +215,6 @@ ensure_update_bridge() {
   run_root chmod 0700 "$UPDATE_BRIDGE_HOST_DIR/requests"
 }
 
-trust_release_key_for_updates() {
-  local key="$REPO_DIR/install/release-signing-key.asc"
-  [[ -n "$INSTALL_REF" && -f "$key" ]] || return 0
-  release_key_matches "$key" || { echo "Release-Schluessel passt nicht zum Fingerabdruck -- nicht fuer Online-Updates hinterlegt." >&2; return 1; }
-  run_root env GNUPGHOME=/etc/ticket-system-updater/keys gpg --batch --quiet --import "$key"
-  log "Release signing key $INSTALL_SIGNER_FINGERPRINT trusted for online updates"
-}
-
 # Was der Update-Dienst einspielen darf (siehe app/scripts/updater). Neue Installation: "setup", die
 # Ersteinrichtung im Browser entscheidet einmal. Eine getroffene Wahl bleibt bestehen; sonst gilt die
 # strengere Einstellung "approve" (jedes Update einzeln auf dem Server freigeben).
@@ -241,12 +230,11 @@ set_update_policy() {
 install_host_updater() {
   command -v systemctl >/dev/null 2>&1 || { warn "Kein systemd gefunden -- Online-Updates sind auf diesem Server nicht moeglich."; return 0; }
   ensure_update_bridge
-  run_root install -d -m 0700 /etc/ticket-system-updater /etc/ticket-system-updater/keys
-  trust_release_key_for_updates
+  run_root install -d -m 0700 /etc/ticket-system-updater
   run_root install -d -m 0755 /usr/local/libexec
   run_root install -m 0755 "$APP_DIR/scripts/updater/ticket-system-updater.sh" /usr/local/libexec/ticket-system-updater
   set_update_policy
-  printf 'REPO_DIR=%q\nBRIDGE_DIR=%q\nUPDATE_BRANCH=main\nKEY_DIR=/etc/ticket-system-updater/keys\nARM_FILE=/etc/ticket-system-updater/armed\nPOLICY_FILE=/etc/ticket-system-updater/policy\n' \
+  printf 'REPO_DIR=%q\nBRIDGE_DIR=%q\nUPDATE_BRANCH=main\nARM_FILE=/etc/ticket-system-updater/armed\nPOLICY_FILE=/etc/ticket-system-updater/policy\n' \
     "$REPO_DIR" "$UPDATE_BRIDGE_HOST_DIR" | run_root tee /etc/ticket-system-updater.conf >/dev/null
   run_root chmod 0600 /etc/ticket-system-updater.conf
   run_root install -m 0644 "$APP_DIR/scripts/updater/ticket-system-updater.service" /etc/systemd/system/ticket-system-updater.service
@@ -263,6 +251,23 @@ install_backup_timer() {
   run_root install -m 0644 "$APP_DIR/scripts/ticket-system-backup.timer" /etc/systemd/system/ticket-system-backup.timer
   run_root systemctl daemon-reload
   run_root systemctl enable --now ticket-system-backup.timer >/dev/null
+}
+
+# Taeglich Sicherheitsupdates der Systempakete, auch ohne neue Version. Abschalten: PACKAGE_REFRESH=false in app/config/.env.
+install_refresh_timer() {
+  command -v systemctl >/dev/null 2>&1 || { warn "Kein systemd gefunden -- die taegliche Paketaktualisierung (bash app/scripts/refresh-packages.sh) bitte selbst einplanen."; return 0; }
+  if [[ "$(public_env_value PACKAGE_REFRESH)" == false ]]; then
+    run_root systemctl disable --now ticket-system-refresh.timer >/dev/null 2>&1 || true
+    run_root rm -f /etc/systemd/system/ticket-system-refresh.timer /etc/systemd/system/ticket-system-refresh.service "$UPDATE_BRIDGE_HOST_DIR/state/packages.env"
+    run_root systemctl daemon-reload
+    return 0
+  fi
+  sed "s#@REPO_DIR@#$REPO_DIR#g" "$APP_DIR/scripts/ticket-system-refresh.service" | run_root tee /etc/systemd/system/ticket-system-refresh.service >/dev/null
+  run_root install -m 0644 "$APP_DIR/scripts/ticket-system-refresh.timer" /etc/systemd/system/ticket-system-refresh.timer
+  # Gerade frisch gebaut: Das ist der erste bekannte Stand.
+  printf 'checkedAt=%s\nok=1\nerror=\nupdatedAt=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" | run_root tee "$UPDATE_BRIDGE_HOST_DIR/state/packages.env" >/dev/null
+  run_root systemctl daemon-reload
+  run_root systemctl enable --now ticket-system-refresh.timer >/dev/null
 }
 
 remove_host_updater() {
@@ -305,40 +310,6 @@ verify_installation() {
   )
 }
 
-release_key_matches() {
-  local key="$1" home pubs fpr rc=0
-  home="$(mktemp -d)"; chmod 0700 "$home"
-  GNUPGHOME="$home" gpg --batch --quiet --import "$key" 2>/dev/null || rc=1
-  pubs="$(GNUPGHOME="$home" gpg --batch --with-colons --list-keys 2>/dev/null | awk -F: '$1=="pub" {n++} END {print n+0}')"
-  fpr="$(GNUPGHOME="$home" gpg --batch --with-colons --fingerprint 2>/dev/null | awk -F: '/^fpr:/ {print $10; exit}')"
-  rm -rf "$home"
-  [[ "$rc" == 0 && "$pubs" == 1 && "${fpr^^}" == "${INSTALL_SIGNER_FINGERPRINT^^}" ]]
-}
-
-verify_release_tag() {
-  local dir="$1" home status rc=0
-  [[ -n "$INSTALL_REF" ]] || return 0
-  [[ "$INSTALL_SIGNER_FINGERPRINT" =~ ^[A-Fa-f0-9]{40}$ ]] || { echo "INSTALL_SIGNER_FINGERPRINT (40 Hex-Zeichen) fehlt -- ohne unabhaengig veroeffentlichten Fingerabdruck keine Tag-Installation." >&2; return 1; }
-  [[ -f "$dir/install/release-signing-key.asc" ]] || { echo "install/release-signing-key.asc fehlt im Release." >&2; return 1; }
-  if ! release_key_matches "$dir/install/release-signing-key.asc"; then
-    echo "Der Signaturschluessel im Repository passt NICHT zum veroeffentlichten Fingerabdruck (oder enthaelt weitere Schluessel). Abbruch." >&2
-    return 1
-  fi
-  home="$(mktemp -d)"; chmod 0700 "$home"
-  GNUPGHOME="$home" gpg --batch --quiet --import "$dir/install/release-signing-key.asc" 2>/dev/null || rc=1
-  if [[ "$rc" == 0 ]]; then
-    status="$(GNUPGHOME="$home" git -C "$dir" -c safe.directory="$dir" verify-tag --raw "$INSTALL_REF" 2>&1 >/dev/null || true)"
-    if ! awk -v want="${INSTALL_SIGNER_FINGERPRINT^^}" '$1 == "[GNUPG:]" && $2 == "VALIDSIG" && toupper($NF) == want { ok = 1 } END { exit !ok }' <<<"$status"; then
-      echo "Release-Tag $INSTALL_REF ist nicht mit dem veroeffentlichten Schluessel signiert. Abbruch." >&2; rc=1
-    fi
-  fi
-  if [[ "$rc" == 0 && "$(git -C "$dir" -c safe.directory="$dir" rev-parse "$INSTALL_REF^{commit}")" != "$(git -C "$dir" -c safe.directory="$dir" rev-parse HEAD)" ]]; then
-    echo "Ausgecheckter Stand entspricht nicht dem Release-Tag $INSTALL_REF. Abbruch." >&2; rc=1
-  fi
-  rm -rf "$home"
-  return "$rc"
-}
-
 assert_clean_install_checkout() {
   local dir="$1" untracked
   untracked="$(run_root git -C "$dir" -c safe.directory="$dir" ls-files --others --exclude-standard)" || return 1
@@ -366,28 +337,18 @@ rerun_from_clone_if_needed() {
   log "Repository laden"
   if [[ -d "$INSTALL_DIR/.git" ]]; then
     assert_clean_install_checkout "$INSTALL_DIR" || exit 1
-    if [[ -n "$INSTALL_REF" ]]; then
-      retry_root 5 bash -c 'git -C "$1" -c safe.directory="$1" fetch --tags origin && git -C "$1" -c safe.directory="$1" switch --detach "$2"' _ "$INSTALL_DIR" "$INSTALL_REF" \
-        || { print_clone_help; exit 1; }
-    else
-      retry_root 5 git -C "$INSTALL_DIR" -c safe.directory="$INSTALL_DIR" pull --ff-only || { print_clone_help; exit 1; }
-    fi
+    retry_root 5 git -C "$INSTALL_DIR" -c safe.directory="$INSTALL_DIR" pull --ff-only || { print_clone_help; exit 1; }
   else
     run_root mkdir -p "$(dirname "$INSTALL_DIR")"
     if [[ -e "$INSTALL_DIR" ]] && [[ -n "$(ls -A "$INSTALL_DIR" 2>/dev/null)" ]]; then
       echo "Das Installationsverzeichnis ist nicht leer und kein Git-Repository: $INSTALL_DIR" >&2; exit 1
     fi
-    if [[ -n "$INSTALL_REF" ]]; then
-      retry_root 5 git clone --branch "$INSTALL_REF" "$REPO_URL" "$INSTALL_DIR" || { print_clone_help; exit 1; }
-    else
-      retry_root 5 git clone "$REPO_URL" "$INSTALL_DIR" || { print_clone_help; exit 1; }
-    fi
+    retry_root 5 git clone "$REPO_URL" "$INSTALL_DIR" || { print_clone_help; exit 1; }
   fi
 
   run_root chown -R "$(id -u):$(id -g)" "$INSTALL_DIR" 2>/dev/null || true
-  verify_release_tag "$INSTALL_DIR" || exit 1
   verify_installation "$INSTALL_DIR"
-  export INSTALL_MANIFEST_SHA256 INSTALL_REF INSTALL_SIGNER_FINGERPRINT
+  export INSTALL_MANIFEST_SHA256
   log "Weiter mit $INSTALL_DIR"
   exec bash "$INSTALL_DIR/install/install.sh" "$@"
 }
@@ -507,6 +468,9 @@ print_installation_summary() {
     printf '  %sJETZT ERLEDIGEN:%s Datei vom Server herunterladen, getrennt von der\n' "$bold" "$reset"
     printf '  Passphrase aufbewahren und danach auf dem Server löschen:\n'
     printf '    shred -u %s\n' "${RECOVERY_KIT_PATH:-}"
+    if [[ "${RECOVERY_KIT_RENEWED:-}" == true ]]; then
+      printf '  Das bisherige Kit weiter aufbewahren: Nur damit lassen sich ältere Sicherungen lesen.\n'
+    fi
   fi
 
   printf '\n  %sWENN DIE SEITE NICHT ERREICHBAR IST%s\n' "$bold" "$reset"
@@ -624,24 +588,55 @@ ensure_update_bridge
 log "Ticketsystem bauen (beim ersten Mal einige Minuten)"
 set_env_var APP_COMMIT "$(git -C "$REPO_DIR" -c safe.directory="$REPO_DIR" rev-parse HEAD 2>/dev/null || echo unknown)" "$ENV_FILE"
 set_env_var APP_BUILT_AT "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$ENV_FILE"
-set_env_var PACKAGES_MONTH "$(date -u +%Y-%m)" "$ENV_FILE"
+sed -i '/^PACKAGES_MONTH=/d' "$ENV_FILE"
+set_env_var PACKAGES_STAMP "$(date -u +%Y-%m-%d)" "$ENV_FILE"
 compose build app
+# Frische Sicherheitsupdates auch dann, wenn der Upstream-Digest unveraendert ist.
+compose build --no-cache mariadb
 
 # Sicherungsschluessel: der oeffentliche bleibt auf dem Server, der private nur im
 # Wiederherstellungs-Kit (Review 11/2026, Punkt 4).
 BACKUP_RECIPIENT="$SECRETS_DIR/backup-recipient.asc"
-if [[ -n "$BACKUP_PUBLIC_KEY_ARG" ]]; then
-  log "Eigenen Sicherungsschluessel verwenden"
-  run_root install -m 0644 "$BACKUP_PUBLIC_KEY_ARG" "$BACKUP_RECIPIENT"
-elif [[ ! -f "$BACKUP_RECIPIENT" ]]; then
-  log "Sicherungsschluessel und Wiederherstellungs-Kit erzeugen"
+BACKUP_RECIPIENT_PQ="$SECRETS_DIR/backup-recipient-pq.pem"
+BACKUP_SIGNING_KEY="$SECRETS_DIR/backup-signing-pq.key"
+create_backup_keys() { # --init-keys | --renew-keys
   RECOVERY_KIT_PASSPHRASE="$(openssl rand -base64 30 | tr -d '/+=' | cut -c1-32)"
   export BACKUP_KIT_PASSPHRASE="$RECOVERY_KIT_PASSPHRASE"
-  RECOVERY_KIT_PATH="$(run_root_keep_env BACKUP_KIT_PASSPHRASE bash "$APP_DIR/scripts/backup.sh" --init-keys | sed -n 's/^==> Wiederherstellungs-Kit: //p')"
+  RECOVERY_KIT_PATH="$(run_root_keep_env BACKUP_KIT_PASSPHRASE bash "$APP_DIR/scripts/backup.sh" "$1" | sed -n 's/^==> Wiederherstellungs-Kit: //p')"
   unset BACKUP_KIT_PASSPHRASE
-elif compose ps mariadb --format json 2>/dev/null | grep -q '"Health":"healthy"'; then
+}
+# Vom Ticketsystem erzeugt, nicht mit --backup-public-key vorgegeben?
+generated_backup_key() {
+  run_root cat "$BACKUP_RECIPIENT" | gpg --batch --with-colons --import-options show-only --import 2>/dev/null | grep -q 'backup@ticket-system\.invalid'
+}
+if [[ -n "$BACKUP_PUBLIC_KEY_ARG" ]]; then
+  log "Eigenen Sicherungsschluessel verwenden"
+  sed -n '/BEGIN PGP PUBLIC KEY BLOCK/,/END PGP PUBLIC KEY BLOCK/p' "$BACKUP_PUBLIC_KEY_ARG" | run_root tee "$BACKUP_RECIPIENT" >/dev/null
+  run_root test -s "$BACKUP_RECIPIENT" || { run_root rm -f "$BACKUP_RECIPIENT"; echo "$BACKUP_PUBLIC_KEY_ARG enthaelt keinen oeffentlichen OpenPGP-Schluessel (ASCII-Format)." >&2; exit 1; }
+  run_root chmod 0644 "$BACKUP_RECIPIENT"
+  if grep -q 'BEGIN PUBLIC KEY' "$BACKUP_PUBLIC_KEY_ARG"; then
+    sed -n '/BEGIN PUBLIC KEY/,/END PUBLIC KEY/p' "$BACKUP_PUBLIC_KEY_ARG" | run_root tee "$BACKUP_RECIPIENT_PQ" >/dev/null
+    run_root chmod 0644 "$BACKUP_RECIPIENT_PQ"
+  else
+    run_root rm -f "$BACKUP_RECIPIENT_PQ"
+    warn "Die Datei enthaelt keinen quantensicheren Schluessel (ML-KEM-1024). Sicherungen sind damit nur klassisch verschluesselt."
+  fi
+elif [[ ! -f "$BACKUP_RECIPIENT" ]]; then
+  log "Sicherungsschluessel und Wiederherstellungs-Kit erzeugen"
+  create_backup_keys --init-keys
+elif { ! run_root test -f "$BACKUP_RECIPIENT_PQ" || ! run_root test -f "$BACKUP_SIGNING_KEY"; } && generated_backup_key; then
+  log "Sicherungsschluessel auf quantensichere Verschluesselung und Signatur umstellen (neues Wiederherstellungs-Kit)"
+  create_backup_keys --renew-keys
+  RECOVERY_KIT_RENEWED=true
+fi
+# Eigener Sicherungsschluessel: Der zum Signieren entsteht trotzdem hier, er gehoert zum Server.
+if ! run_root test -f "$BACKUP_SIGNING_KEY"; then run_root bash "$APP_DIR/scripts/backup.sh" --signing-key; fi
+if [[ -z "$RECOVERY_KIT_PATH" || "$RECOVERY_KIT_RENEWED" == true ]] && compose ps mariadb --format json 2>/dev/null | grep -q '"Health":"healthy"'; then
   log "Datensicherung vor der Aenderung"
-  run_root bash "$APP_DIR/scripts/backup.sh" || { echo "Datensicherung fehlgeschlagen -- nichts wurde geaendert." >&2; exit 1; }
+  backup_result=0
+  run_root bash "$APP_DIR/scripts/backup.sh" || backup_result=$?
+  # 3: lokal gesichert, nur die externe Kopie ist fehlgeschlagen.
+  [[ "$backup_result" == 0 || "$backup_result" == 3 ]] || { echo "Datensicherung fehlgeschlagen -- nichts wurde geaendert." >&2; exit 1; }
 fi
 
 log "Datenbank starten"
@@ -663,6 +658,7 @@ compose up -d --force-recreate --remove-orphans app
 wait_healthy app 60 || exit 1
 if grep -Eq '^ONLINE_UPDATES=(true|setup)$' "$ENV_FILE"; then install_host_updater; else remove_host_updater; fi
 install_backup_timer
+install_refresh_timer
 
 log "Webseite pruefen"
 WEB_PROBE_CA_FILE="$CONFIG_DIR/tls/ticket-system-ca.crt"

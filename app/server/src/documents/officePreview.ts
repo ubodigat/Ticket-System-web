@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { request } from 'node:http';
 
 const cache = new Map<string, { data: Buffer; expires: number }>();
@@ -34,6 +35,12 @@ function requestConversion(socketPath: string, extension: string, input: Buffer)
     req.on('error', reject);
     req.end(input);
   });
+}
+
+// Datei, die (noch) an keinem Ticket haengt: nichts davon bleibt im Zwischenspeicher.
+export async function convertUnsavedOffice(extension: string, input: Buffer, socketPath: string): Promise<Buffer> {
+  const id = `unsaved:${randomUUID()}`;
+  try { return await convertOfficePreview(id, `document.${extension}`, input, socketPath); } finally { discardOfficePreview(id); }
 }
 
 export async function convertOfficePreview(id: string, filename: string, input: Buffer, socketPath: string): Promise<Buffer> {

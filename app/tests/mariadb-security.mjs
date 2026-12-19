@@ -4,7 +4,7 @@
 // Lesbarkeit und Neuverschluesselung des alten Feldformats, DEK-/KEK-Rotation, Blind-Index-Neuaufbau,
 // UTC-Sitzungszeitzone und die dauerhafte Mail-Warteschlange.
 import assert from 'node:assert/strict';
-import { createCipheriv, randomBytes } from 'node:crypto';
+import { createCipheriv, randomBytes, randomUUID } from 'node:crypto';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -18,6 +18,7 @@ import { computeBlindIndex, describeStoredField, fieldCipher } from '../server/d
 import { cryptoStatus, pruneRetiredDeks, reencryptAll, rewrapAllDeks, rotateDek } from '../server/dist/crypto/rotation.js';
 import { queueMail, drainMailQueue } from '../server/dist/mail/queue.js';
 import { isAccountExpired } from '../server/dist/domain/accountValidity.js';
+import { forwardAuditLog } from '../server/dist/domain/auditForward.js';
 import { createRateLimitStore } from '../server/dist/http/rateLimitStore.js';
 import { withTicketSequence } from '../server/dist/domain/ticketCounter.js';
 import { afterCursor, visibleTickets } from '../server/dist/domain/ticketQuery.js';
@@ -324,6 +325,20 @@ try {
   assert.deepEqual((await db.selectFrom('tickets').select('id').where('id', 'in', [ids[0], ids[1]]).execute()).map(row => row.id), [ids[1]]);
   await runLogRetention({ db });
   await retention(undefined);
+
+  // Protokolluebertragung (SIEM): jeder Eintrag genau einmal und in der richtigen Reihenfolge, auch bei gleichem Zeitpunkt.
+  await db.updateTable('app_settings').set({ audit_forward_json: JSON.stringify({ enabled: true, host: 'siem.example.com', port: 6514, caPem: '' }), audit_forward_cursor: '2019-12-31 23:59:59|' }).where('id', '=', 1).execute();
+  const auditIds = [...Array(1200)].map(() => randomUUID());
+  for (let i = 0; i < auditIds.length; i += 300) {
+    await db.insertInto('global_audit_log').values(auditIds.slice(i, i + 300).map((id, index) => ({ id, actor_username: 'siem', action: 'siem.test', created_at: new Date(Date.UTC(2020, 0, 1, 0, 0, Math.floor((i + index) / 400))) }))).execute();
+  }
+  const forwarded = [];
+  await forwardAuditLog(db, 'localhost', async (_config, messages) => { forwarded.push(...messages.map(message => JSON.parse(message.slice(message.indexOf('{'))))); });
+  const mine = forwarded.filter(entry => entry.action === 'siem.test');
+  assert.deepEqual(mine.map(entry => entry.id).sort(), [...auditIds].sort());
+  assert.deepEqual(mine.map(entry => entry.time), mine.map(entry => entry.time).sort());
+  assert.equal(await forwardAuditLog(db, 'localhost', async () => { throw new Error('nichts mehr zu senden'); }), 0);
+  await db.updateTable('app_settings').set({ audit_forward_json: null, audit_forward_cursor: null }).where('id', '=', 1).execute();
 
   // 17. Neuinstallation ergibt exakt dasselbe Schema wie die aktualisierte Installation
   // (bis auf die bewusst behaltene, nicht mehr genutzte Spalte).

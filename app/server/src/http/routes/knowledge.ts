@@ -10,6 +10,7 @@ Contributors: see CONTRIBUTORS.md and CHANGES.md.
 // genau wie Ticket-Titel/-Beschreibung (siehe tickets.ts).
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
+import { optionalIdField } from '../../domain/inputFields.js';
 import { randomUUID } from 'node:crypto';
 import { parsePermissions } from '../../domain/adminPermissions.js';
 import { requireSession, requireAdmin } from './session.js';
@@ -44,7 +45,7 @@ export const KB_MAX_CATEGORIES = 20;
 const articleFields = z.object({
   title: z.string().trim().min(1).max(500),
   content: z.string().trim().min(1).max(200000),
-  source_ticket_id: z.string().nullable().optional(),
+  source_ticket_id: optionalIdField.nullable().optional(),
   // Mehrere Kategorien je Artikel; "category" (eine) bleibt fuer aeltere Aufrufer erlaubt.
   categories: z.array(z.string().trim().min(1).max(128)).max(KB_MAX_CATEGORIES).optional(),
   category: z.string().trim().min(1).max(128).nullable().optional()
@@ -457,7 +458,7 @@ export function registerKnowledgeRoutes(app: FastifyInstance, deps: KnowledgeRou
         filename: fieldCipher.encryptField(validated.safeFilename, filenameDek, ctx(deps, 'kb_article_attachments', attachmentId, 'filename')),
         mime_type: validated.mimeType,
         size_bytes: validated.sizeBytes,
-        data_b64: fieldCipher.encryptField(parsed.data.data_b64, dataDek, ctx(deps, 'kb_article_attachments', attachmentId, 'data'))
+        data_b64: fieldCipher.encryptField(validated.buffer.toString('base64'), dataDek, ctx(deps, 'kb_article_attachments', attachmentId, 'data'))
       }).execute();
       return reply.code(201).send({ id: attachmentId, filename: validated.safeFilename, mime_type: validated.mimeType, size_bytes: validated.sizeBytes });
     } catch (e: any) {

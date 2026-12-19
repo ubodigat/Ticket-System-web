@@ -52,11 +52,11 @@ printf '[client]\nuser=root\npassword="%s"\n' "$escaped" > "$cnf"
   done
   mariadb --defaults-extra-file="$cnf"
 '
-# Verify the exact password over TLS before persisting it or restarting the app.
+# Verify the exact password the way the app uses it (Unix socket) before persisting it or restarting the app.
 printf '[client]\nuser=%s\npassword="%s"\n' "$user" "$password" | compose exec -T mariadb sh -c '
   set -eu; umask 077; cnf=$(mktemp); trap '\''rm -f "$cnf"'\'' EXIT HUP INT TERM
   cat > "$cnf"
-  mariadb --defaults-extra-file="$cnf" --protocol=tcp --host=mariadb --ssl-ca=/etc/mysql/tls/ca.pem --ssl-verify-server-cert -e "SELECT 1" >/dev/null
+  mariadb --defaults-extra-file="$cnf" --protocol=socket -e "SELECT 1" >/dev/null
 '
 # Atomic rewrite; preserve every unrelated setting and every equals sign.
 next=$(mktemp "${env_file}.XXXXXX")

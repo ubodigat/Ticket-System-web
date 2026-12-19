@@ -253,7 +253,13 @@ Object.assign(Store, {
                 on_behalf_of_user_id: t.onBehalfOfUserId || undefined
             })
         }).catch(() => null);
-        if (!res || !res.ok) return null;
+        if (!res || !res.ok) {
+            const problem = await res?.json().catch(() => null);
+            Store.lastError = ['custom_field_required', 'custom_field_invalid'].includes(problem?.error) && typeof problem.field === 'string'
+                ? Lang.format(problem.error === 'custom_field_required' ? 'customFieldRequiredNamed' : 'customFieldInvalidNamed', { field: problem.field })
+                : Lang.t(res?.status === 429 ? 'tooManyRequestsWait' : 'ticketCreateFailed');
+            return null;
+        }
         return Store.mapApiTicketToLegacy((await res.json()).ticket);
     },
     // Gleiches Diff-Prinzip wie Store.saveUsers: nur echte Änderungen an den flachen Feldern

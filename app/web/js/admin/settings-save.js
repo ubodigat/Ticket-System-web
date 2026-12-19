@@ -13,6 +13,7 @@ import { Store } from '../store.js';
 import { UI } from '../ui.js';
 import { UserDash } from '../user-dash.js';
 import { SlaSettings } from '../sla-settings.js';
+import { Settings } from '../settings.js';
 import { AdminBoard } from './core.js';
 
 export async function saveSystemSettings(modal, { isSuper, can }) {
@@ -67,6 +68,7 @@ export async function saveSystemSettings(modal, { isSuper, can }) {
         config: {
             autoArchiveClosedAfterDays: Math.max(0, parseInt(q('#sys-auto-archive').value, 10) || 0),
             uploadConfig: { maxFileMb: uploadLimitMb },
+            appearanceConfig: { defaultTheme: q('#sys-default-theme').value === 'light' ? 'light' : 'dark' },
             avatarConfig: { enabled: q('#sys-avatars').value !== 'off' },
             waitingReminderDays: Math.max(1, parseInt(q('#sys-wait-remind').value, 10) || 2),
             waitingAfterAction: q('#sys-wait-action').value,
@@ -194,7 +196,11 @@ export async function saveSystemSettings(modal, { isSuper, can }) {
         }
         return UI.toast(message);
     }
-    if (can('settingsGeneral')) Store.applyAvatarSetting(q('#sys-avatars').value !== 'off');
+    if (can('settingsGeneral')) {
+        Store.applyAvatarSetting(q('#sys-avatars').value !== 'off');
+        // Ohne eigene Auswahl gilt der neue Standard auch hier sofort.
+        Settings.apply(await Store.getSettings());
+    }
     if (isSuper) Store.applyModules({ sla: q('#sys-module-sla').checked, approvals: q('#sys-module-approvals').checked });
     if (q('.kanban-board')) await AdminBoard.render();
     if (q('#user-tickets')) await UserDash.renderList();

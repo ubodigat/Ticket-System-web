@@ -12,6 +12,7 @@ import { Lang } from '../lang.js';
 import { ServerSettings } from '../server-settings.js';
 import { SlaSettings } from '../sla-settings.js';
 import { RetentionSettings } from '../retention-settings.js';
+import { AuditForwardSettings } from '../audit-forward-settings.js';
 import { TICKET_NUMBER_TOKENS } from '../ticket-helpers.js';
 import { AdminBoard } from './core.js';
 import { FieldHelp } from './field-help.js';
@@ -71,6 +72,9 @@ export const settingsMarkup = () => `
                         </button>
                         <button class="tab-btn" data-tab="sys-domain">
                             <i data-lucide="globe"></i><span>${Lang.t('domainTab')}</span>
+                        </button>
+                        <button class="tab-btn" data-tab="sys-backup">
+                            <i data-lucide="database-backup"></i><span>${Lang.t('backupSectionTitle')}</span>
                         </button>
                         <button class="tab-btn" data-tab="sys-update">
                             <i data-lucide="info"></i><span>${Lang.t('infoAndUpdates')}</span>
@@ -184,23 +188,17 @@ export const settingsMarkup = () => `
                             <div id="sys-notif-matrix" class="notif-matrix"></div>
                         </div>
 
-                        <div id="sys-retention" class="tab-content">${RetentionSettings.markup()}</div>
+                        <div id="sys-retention" class="tab-content">${RetentionSettings.markup()}${AuditForwardSettings.markup()}</div>
 
                         <!-- Adresse & HTTPS, Virenscanner -->
                         <div id="sys-domain" class="tab-content">${ServerSettings.markup()}</div>
 
-                        <div id="sys-update" class="tab-content">
-                            <div class="settings-section-title">${Lang.t('sysInfoTitle')}</div>
-                            <div id="sys-info"><div class="empty-state compact">${Lang.t('notCheckedYet')}</div></div>
-                            <div class="settings-section-title">${Lang.t('update')}</div>
-                            <div class="update-status" id="sys-update-status">
-                                <div class="empty-state compact">${Lang.t('notCheckedYet')}</div>
-                            </div>
-                            <div class="upd-actions">
-                                <button class="btn-secondary btn-sm" id="sys-update-check" type="button">${Icon('refresh-cw', 15)}${Lang.t('check')}</button>
-                                <button class="btn-primary" id="sys-update-run" type="button" hidden>${Icon('download-cloud', 16)}${Lang.t('updRunNow')}</button>
-                            </div>
-                            <div class="settings-section-title">${Lang.t('backupSectionTitle')}</div>
+                        <!-- Datensicherung -->
+                        <div id="sys-backup" class="tab-content">
+                            <div class="settings-section-title">${Lang.t('backupAutoTitle')}</div>
+                            <p class="hint">${Lang.t('btIntro')}</p>
+                            <div id="sys-backup-status" role="status"></div>
+                            <div class="settings-section-title">${Lang.t('backupManualTitle')}</div>
                             <div class="callout">${Lang.t('backupSectionCallout')}</div>
                             <div class="backup-grid">
                                 <div class="backup-card">
@@ -213,6 +211,19 @@ export const settingsMarkup = () => `
                                     <div><strong>${Lang.t('backupRestoreTitle')}</strong><p class="hint">${Lang.t('backupRestoreCardHint')}</p></div>
                                     <button class="btn-secondary btn-sm" id="sys-backup-restore" type="button">${Icon('upload', 15)}${Lang.t('backupRestoreButton')}</button>
                                 </div>
+                            </div>
+                        </div>
+
+                        <div id="sys-update" class="tab-content">
+                            <div class="settings-section-title">${Lang.t('sysInfoTitle')}</div>
+                            <div id="sys-info"><div class="empty-state compact">${Lang.t('notCheckedYet')}</div></div>
+                            <div class="settings-section-title">${Lang.t('update')}</div>
+                            <div class="update-status" id="sys-update-status">
+                                <div class="empty-state compact">${Lang.t('notCheckedYet')}</div>
+                            </div>
+                            <div class="upd-actions">
+                                <button class="btn-secondary btn-sm" id="sys-update-check" type="button">${Icon('refresh-cw', 15)}${Lang.t('check')}</button>
+                                <button class="btn-primary" id="sys-update-run" type="button" hidden>${Icon('download-cloud', 16)}${Lang.t('updRunNow')}</button>
                             </div>
                             <div id="sys-update-guide">${AdminBoard.updateGuideMarkup()}</div>
                         </div>
@@ -301,6 +312,14 @@ export const settingsMarkup = () => `
                                 <label for="sys-upload-limit">${Lang.t('uploadLimitLabel')}</label>
                                 <input id="sys-upload-limit" type="number" min="500" max="2000" step="1" placeholder="1024">
                                 <div class="hint">${Lang.t('uploadLimitHint')}</div>
+                            </div>
+                            <div class="field">
+                                <label for="sys-default-theme">${Lang.t('defaultThemeLabel')}</label>
+                                <select id="sys-default-theme">
+                                    <option value="dark">${Lang.t('dark')}</option>
+                                    <option value="light">${Lang.t('light')}</option>
+                                </select>
+                                <div class="hint">${Lang.t('defaultThemeHint')}</div>
                             </div>
                             <div class="field">
                                 <label for="sys-avatars">${Lang.t('avatarModeLabel')}</label>
@@ -404,9 +423,10 @@ export const settingsMarkup = () => `
                             </div>
                             <div class="field field-wide"><label>${Lang.t('address')}</label><textarea id="sys-company-address" rows="3" placeholder="Straße, PLZ Ort"></textarea></div>
                             <div class="form-grid">
-                                <div class="field"><label>${Lang.t('imprintUrl')}</label><input id="sys-company-imprint" type="url" placeholder="https://example.com/impressum"></div>
-                                <div class="field"><label>${Lang.t('privacyUrl')}</label><input id="sys-company-privacy" type="url" placeholder="https://example.com/datenschutz"></div>
+                                <div class="field"><label>${Lang.t('imprintUrl')}</label><input id="sys-company-imprint" type="url" maxlength="500" placeholder="https://example.com/impressum"></div>
+                                <div class="field"><label>${Lang.t('privacyUrl')}</label><input id="sys-company-privacy" type="url" maxlength="500" placeholder="https://example.com/datenschutz"></div>
                             </div>
+                            <div class="hint">${Lang.t('legalUrlHint')}</div>
                             <div class="hint">${Lang.t('emailSignatureManagedElsewhere')}</div>
                             <div class="settings-section-title">${Lang.t('ticketNumbersForNewTickets')}</div>
                             <div class="callout">${Lang.format('ticketNumberFormatCallout', {})}</div>

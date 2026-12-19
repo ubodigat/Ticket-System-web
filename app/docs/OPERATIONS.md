@@ -17,8 +17,8 @@ Bei der Ersteinrichtung wird gewählt, ob Updates aktiviert sind:
 cd /opt/ticket-system
 bash app/scripts/online-updates.sh enable --always   # Updates dauerhaft aktivieren
 bash app/scripts/online-updates.sh enable            # nur das nächste Update freigeben; zeigt Version, Änderungen, Prüfsummen
-bash app/scripts/online-updates.sh status            # Dienst, Einstellung, Freigabe, Signaturprüfung
-bash app/scripts/online-updates.sh disable           # Updates abschalten; Dienst, Konfiguration und Schlüssel entfernen
+bash app/scripts/online-updates.sh status            # Dienst, Einstellung, Freigabe
+bash app/scripts/online-updates.sh disable           # Updates abschalten; Dienst und Konfiguration entfernen
 ```
 
 Danach Systemeinstellungen › Info & Updates › **Jetzt aktualisieren**. Eine einzelne Freigabe verbraucht der
@@ -26,8 +26,7 @@ Updater beim Start und ist danach wieder gesperrt. In der Oberfläche lassen sic
 ausschalten, aber nicht wieder einschalten; das geht nur auf dem Server. Ablauf eines Updates:
 
 1. **Prüfung**: Commit auf `origin/main` als Fast-Forward, alle Dateien per SHA-256
-   gegen `install/install-manifest.sha256` (bei hinterlegtem GPG-Schlüssel auch die Signatur), keine lokalen
-   Änderungen, freier Speicher.
+   gegen `install/install-manifest.sha256`, keine lokalen Änderungen, freier Speicher.
 2. **Sicherung**: verschlüsselte Datensicherung der Datenbank.
 3. **Herunterladen**: Code auf den geprüften Stand bringen.
 4. **Installation**: neues App-Image bauen (die App bleibt bis dahin erreichbar).
@@ -40,29 +39,44 @@ zurück; die Daten bleiben erhalten. „Erneut ausrollen“ wiederholt den aktue
 Abbruch, „Zurücksetzen“ kehrt zur Version vor dem letzten Update zurück. Sind Updates deaktiviert,
 braucht beides ebenfalls eine Freigabe (`enable` ohne neue Version gibt dafür frei).
 
+Die Prüfsummen zeigen, dass nichts beschädigt oder am Manifest vorbei geändert wurde. Sie belegen nicht, wer eine Version
+veröffentlicht hat: Das stützt sich auf HTTPS und den Schutz des GitHub-Kontos.
+
+### Systempakete
+
+Unabhängig von neuen Versionen holt der Server jede Nacht zwischen 4:00 und 4:45 Uhr Sicherheitsupdates für die Programme in
+den beiden Containern, zum Beispiel LibreOffice, ClamAV, OpenSSL und MariaDB (systemd-Timer `ticket-system-refresh.timer`).
+Der Code des Ticketsystems ändert sich dabei nie.
+
+1. Prüfen, ob es Updates gibt. Wenn nicht, passiert nichts: kein Neubau, kein Neustart.
+2. Images neu bauen; das Ticketsystem läuft weiter.
+3. Verschlüsselte Datensicherung.
+4. Betroffene Container neu starten (meist unter einer Minute nicht erreichbar).
+
+Scheitert ein Schritt, laufen die bisherigen Images weiter. Ergebnis und nötiger Befehl stehen unter
+**Systemeinstellungen › Info & Updates**. Von Hand:
+
+```bash
+bash app/scripts/refresh-packages.sh                 # jetzt prüfen und bei Bedarf aktualisieren
+bash app/scripts/refresh-packages.sh --force         # beide Images in jedem Fall neu bauen
+journalctl -u ticket-system-refresh.service -n 100   # Ausgabe des letzten Laufs
+systemctl list-timers ticket-system-refresh.timer    # nächster Lauf
+```
+
+- Nötig sind 4 GB freier Speicher und Zugang zu den Paketquellen von Debian, Ubuntu und MariaDB, beim Neubau auch zu
+  Docker Hub, npm und Go.
+- Eigene Änderungen am Code verhindern den Lauf: Neu gebaut wird nur genau der Stand, der schon läuft.
+- **Abschalten:** `PACKAGE_REFRESH=false` in `app/config/.env` eintragen und `bash install/install.sh` ausführen. Dann kommen
+  Sicherheitsupdates der Systempakete nur noch mit einer neuen Version oder einem erneuten Lauf des Installers.
+- Das Betriebssystem des Servers selbst gehört nicht dazu. Dafür `unattended-upgrades` einrichten.
+
 ### Manuell
 
 ```bash
 bash app/scripts/backup.sh
-bash app/scripts/verify-and-pull.sh     # zeigt Änderungen, prüft Prüfsummen, übernimmt nach Bestätigung
+bash app/scripts/verify-and-pull.sh     # zeigt Änderungen, prüft die Prüfsummen, übernimmt nach Bestätigung
 bash install/install.sh
 ```
-
-## Signiertes Release installieren
-
-Der Installationsbefehl im README prüft gegen Hashes aus dem README – das schützt vor
-Übertragungsfehlern, nicht vor einem kompromittierten Repository. Für den Produktivbetrieb daher ein
-signiertes Release verwenden. `TAG` ist die aktuelle Version von der Releases-Seite, `FPR` der
-Fingerabdruck des Signaturschlüssels von einer **zweiten, unabhängigen Stelle** (Website des
-Herausgebers):
-
-```bash
-TAG=vJJJJ.MM.N FPR=<40-stelliger-Fingerabdruck> bash -c 'set -euo pipefail; apt-get update -qq && apt-get install -y -qq curl gnupg ca-certificates >/dev/null; d=$(mktemp -d); trap "rm -rf \"$d\"" EXIT; export GNUPGHOME="$d/gpg"; mkdir -m 700 "$GNUPGHOME"; gpg --batch --keyserver hkps://keys.openpgp.org --recv-keys "$FPR"; u=https://github.com/ubodigat/Ticket-System-web/releases/download/$TAG; curl -fsSL "$u/install.sh" -o "$d/install.sh"; curl -fsSL "$u/install.sh.asc" -o "$d/install.sh.asc"; curl -fsSL "$u/install-manifest.sha256.txt" -o "$d/manifest-hash"; gpg --batch --status-fd 1 --verify "$d/install.sh.asc" "$d/install.sh" | grep -q "VALIDSIG $FPR"; INSTALL_REF=$TAG INSTALL_SIGNER_FINGERPRINT=$FPR INSTALL_MANIFEST_SHA256=$(cat "$d/manifest-hash") bash "$d/install.sh"'
-```
-
-Geprüft wird in dieser Reihenfolge: Schlüssel über den vollständigen Fingerabdruck, Signatur von
-`install.sh` vor der Ausführung, danach im Installer die Signatur des Release-Tags und das
-Installationsmanifest. Danach geht es wie gewohnt im Setup im Browser weiter.
 
 ## Installer-Optionen
 
@@ -74,7 +88,7 @@ man danach in der Oberfläche ein.
 | `--https-port=N` | anderer HTTPS-Port (Standard 443). Let’s Encrypt braucht 443 |
 | `--reset-address` | Adresse, Zertifikat und Proxy auf den Auslieferungszustand setzen (Notfall) |
 | `--enable-updates` / `--disable-updates` | Online-Updates dauerhaft aktivieren bzw. abschalten und den Dienst entfernen |
-| `--backup-public-key=DATEI` | eigener öffentlicher Sicherungsschlüssel statt eines neu erzeugten |
+| `--backup-public-key=DATEI` | eigene öffentliche Sicherungsschlüssel statt neu erzeugter ([Eigene Schlüssel](#eigene-sicherungsschlüssel)) |
 
 ```bash
 cd /opt/ticket-system
@@ -93,19 +107,116 @@ Eingestellt wird alles unter **Systemeinstellungen › Adresse & HTTPS** (nur Su
 | Feld | Bedeutung |
 |---|---|
 | Adresse | Name oder IPv4-Adresse, unter der alle das Ticketsystem öffnen. Leer = IP-Adresse des Servers |
-| Zertifikat | selbst signiert, Let’s Encrypt (mit E-Mail-Adresse) oder eigenes Zertifikat als PEM |
+| Zertifikat | selbst signiert, Let’s Encrypt (Prüfung per DNS oder über Port 443, mit E-Mail-Adresse) oder eigenes Zertifikat als PEM |
 | Proxy | IP-Adresse eines vorgeschalteten Reverse Proxys oder Tunnels |
 
 - **Immer erreichbar:** Über die IP-Adresse des Servers antwortet das Ticketsystem zusätzlich mit dem selbst
   signierten Zertifikat. Andere Namen weist es ab (Antwort 421).
+- **Nur TLS 1.3:** Alle aktuellen Browser können das. Geräte und Programme ohne TLS 1.3 (z. B. Windows 10 mit alten
+  Programmen, Java 8 ohne Updates) erreichen das Ticketsystem nicht.
+- **Nur quantensichere Verbindungen** (voreingestellt aus): lehnt Geräte ohne X25519MLKEM768 ab. Nötig sind Chrome oder Edge
+  ab 131, Firefox ab 132, Safari ab 26, bei einem Proxy davor auch dieser. Sperrt man sich aus:
+  `bash install/install.sh --reset-address`. Hintergrund:
+  [Kryptografie](CRYPTOGRAPHY.md#nur-quantensichere-verbindungen).
 - **Nur HTTPS:** Port 80 wird nicht geöffnet. Let’s Encrypt prüft über Port 443 (TLS-ALPN-01). Der Name
   muss im öffentlichen DNS auf den Anschluss zeigen; Status und Fehlermeldung stehen in der Oberfläche.
+- **Let’s Encrypt nur intern:** siehe [Gültiges Zertifikat ohne Zugriff aus dem Internet](#gültiges-zertifikat-ohne-zugriff-aus-dem-internet).
 - **Eigenes Zertifikat:** Zertifikat mit Zwischenzertifikaten und unverschlüsselter Schlüssel. Geprüft
-  werden Format, Ablauf, Name und ob der Schlüssel passt. Vor dem Ablauf ein neues hochladen.
+  werden Format, Ablauf, Name und ob der Schlüssel passt. Danach ruft das Ticketsystem die Adresse selbst ab: Kommt
+  das Zertifikat nicht an, gelten wieder die bisherigen Einstellungen. „Auslieferung“ zeigt den aktuellen Stand. Vor
+  dem Ablauf ein neues hochladen; drei Wochen vorher erscheint dort ein Hinweis.
 - **Stammzertifikat** für die Arbeitsplätze: `https://<Adresse>/ticket-system-ca.crt`. Der Fingerabdruck
-  steht in der Oberfläche und in der Ausgabe des Installers.
-- **Nach einem Wechsel der Adresse** Passkeys neu registrieren und in Microsoft Entra die Redirect-URI
-  anpassen.
+  steht in der Oberfläche und in der Ausgabe des Installers. Es ist auf die Adressen dieses Ticketsystems
+  beschränkt (Name Constraints) und sein Schlüssel wird nach dem Ausstellen verworfen: Selbst wer den Server
+  übernimmt, kann damit keine Zertifikate für andere Webseiten erzeugen. Das Serverzertifikat erneuert sich
+  von selbst.
+- **Neue Adresse = neues Stammzertifikat:** Kommt ein Name oder eine IP-Adresse dazu, die das bisherige nicht
+  abdeckt, entsteht ein neues. Die Oberfläche sagt das nach dem Speichern an; das neue verteilen und das alte
+  von den Arbeitsplätzen entfernen.
+- **Passkeys** funktionieren nur unter der eingestellten Adresse, nicht über die IP-Adresse des Servers.
+- **Nach einem Wechsel der Adresse** Passkeys neu registrieren (auch bei der Anmeldung mit Authenticator-Code
+  möglich).
+
+### Gültiges Zertifikat ohne Zugriff aus dem Internet
+
+Let’s Encrypt kann die Domain über einen DNS-Eintrag prüfen (DNS-01). Der Server muss dann nicht aus dem
+Internet erreichbar sein, und auf den Geräten ist nichts einzurichten. Nötig ist eine öffentliche Domain.
+Die Knöpfe zu beiden Anleitungen stehen unter **Systemeinstellungen › Adresse & HTTPS** immer da.
+
+**Automatisch, wenn Cloudflare das DNS der Domain verwaltet:**
+
+1. Bei Cloudflare ein API-Token mit „Zone – Zone – Lesen“ und „Zone – DNS – Bearbeiten“ anlegen, beschränkt auf
+   die eigene Domain und ohne Ablaufdatum. Der Knopf „Anleitung: Cloudflare-Token“ zeigt die Schritte.
+2. Unter **Systemeinstellungen › Adresse & HTTPS** die Adresse eintragen, „Automatisch von Let’s Encrypt, nur
+   intern erreichbar“ wählen, Token und E-Mail-Adresse eintragen und übernehmen.
+3. Im internen DNS einen A-Eintrag für den Namen auf den Server anlegen. Alle Geräte müssen diesen DNS-Server
+   benutzen, auch über IPv6 (DHCPv6, Router Advertisement) und im Browser (DNS über HTTPS).
+
+Der Server braucht ausgehend HTTPS zu `api.cloudflare.com` und Let’s Encrypt sowie DNS (Port 53, UDP und TCP) zu
+`1.1.1.1` und `1.0.0.1`. Den Eintrag `_acme-challenge` legt das Ticketsystem selbst an und löscht ihn wieder. Das
+Zertifikat erneuert sich von selbst, der HTTPS-Port ist frei wählbar.
+
+Das Token liegt mit der KEK verschlüsselt im Datenverzeichnis des Containers und ist nicht Teil der Datensicherung:
+Nach einer Wiederherstellung auf einem neuen Server neu eintragen. Bei Verdacht auf Missbrauch bei Cloudflare
+widerrufen und ein neues eintragen.
+
+**Bei jedem anderen DNS-Anbieter** das Zertifikat mit certbot holen, am besten direkt auf dem Server des Ticketsystems.
+Der Knopf „Anleitung: certbot“ zeigt alle Befehle; sie enthalten die Domain, die man dort eintippt. Danach als root:
+
+```bash
+bash /opt/ticket-system/app/scripts/import-certificate.sh helpdesk.example.com
+```
+
+- Der Befehl liest `/etc/letsencrypt/live/<Name>`, prüft das Zertifikat und stellt Adresse und Zertifikat ein, sofort und
+  ohne Neustart. SSH und ein Download sind nicht nötig. Liegen `fullchain.pem` und `privkey.pem` woanders, den Ordner
+  als zweite Angabe anhängen.
+- Lief certbot auf einem anderen Rechner, beide Dateien in der Oberfläche hochladen.
+
+**Erneuern von Hand:** Mit `--manual` erneuert certbot nicht von selbst, weil jedes Mal ein neuer TXT-Eintrag nötig ist.
+Dieser Befehl fordert neu an und übernimmt das Zertifikat danach gleich ins Ticketsystem:
+
+```bash
+certbot certonly --manual --preferred-challenges dns --cert-name helpdesk.example.com -d helpdesk.example.com --force-renewal && bash /opt/ticket-system/app/scripts/import-certificate.sh helpdesk.example.com
+```
+
+- Den TXT-Eintrag durch den neu angezeigten Wert ersetzen und erst Enter drücken, wenn er öffentlich sichtbar ist.
+- Ohne `--force-renewal` fragt certbot bei mehr als 30 Tagen Restlaufzeit nach und behält mit Enter das alte Zertifikat.
+- Let’s Encrypt stellt derzeit für 90 Tage aus, ab dem 10.02.2027 für 64 und ab dem 16.02.2028 für 45 Tage. Ab drei
+  Wochen vor dem Ablauf warnt die Seite Adresse & HTTPS.
+- Der Zeitplan von certbot (`certbot.timer`) kann ein solches Zertifikat nicht erneuern und meldet kurz vor dem Ablauf
+  Fehler. Sie ändern nichts am Zertifikat.
+
+**Erneuern von selbst** geht ohne Cloudflare nur mit einem certbot-Plugin für den eigenen DNS-Anbieter. Debian 13 liefert
+Plugins für deSEC, Infomaniak, Google Cloud DNS, Route 53 und eigene DNS-Server nach RFC 2136
+(`apt-cache search certbot-dns`). Vollständiges Beispiel für eine Domain, deren DNS bei deSEC liegt:
+
+1. Das Zertifikat einmal wie oben übernehmen.
+2. Plugin installieren und eine nur für root lesbare Datei für das Token anlegen:
+
+   ```bash
+   apt-get install -y python3-certbot-dns-desec
+   install -d -m 700 /etc/letsencrypt/secrets
+   install -m 600 /dev/null /etc/letsencrypt/secrets/desec.ini
+   nano /etc/letsencrypt/secrets/desec.ini
+   ```
+
+   Inhalt der Datei ist eine Zeile mit dem Token aus dem deSEC-Konto: `dns_desec_token = DEIN-TOKEN`
+3. Mit dem Plugin anfordern. Ab jetzt erneuert `certbot.timer` das Zertifikat und übergibt es dem Ticketsystem:
+
+   ```bash
+   certbot certonly --authenticator dns-desec --dns-desec-credentials /etc/letsencrypt/secrets/desec.ini --cert-name helpdesk.example.com -d helpdesk.example.com --force-renewal --deploy-hook "bash /opt/ticket-system/app/scripts/import-certificate.sh"
+   ```
+
+4. Die Erneuerung einmal proben; am Zertifikat ändert das nichts:
+
+   ```bash
+   certbot renew --cert-name helpdesk.example.com --dry-run
+   ```
+
+`--deploy-hook` ist kein eigener Befehl, sondern eine Angabe für certbot. Der Hook tauscht nur das gerade benutzte
+Zertifikat aus; eine andere Auswahl in der Oberfläche bleibt bestehen. Laufen die Container in diesem Moment nicht, den
+Befehl `import-certificate.sh` mit dem Namen von Hand nachholen. Bei anderen Plugins heißen Paket, Zugangsdatei und die
+beiden Angaben für das Plugin anders; sie stehen in der Anleitung des jeweiligen Plugins.
 
 ### Reverse Proxy und Tunnel
 
@@ -117,6 +228,7 @@ prüft dessen Zertifikat gegen das Stammzertifikat. Beispiel für nginx mit dem 
 ```nginx
 location / {
     proxy_pass https://192.0.2.20:443;
+    proxy_ssl_protocols TLSv1.3;
     proxy_ssl_server_name on;
     proxy_ssl_name support.example.com;
     proxy_ssl_verify on;
@@ -151,13 +263,21 @@ location / {
    docker compose -f app/docker/docker-compose.yml --env-file app/config/.env logs --tail=100 app
    ```
 3. Firewall von Server, Virtualisierung und Router prüfen: nur der HTTPS-Port ist nötig.
-4. Adresse, Zertifikat und Proxy zurücksetzen: `bash install/install.sh --reset-address`.
+4. Falsches Zertifikat: nachsehen, was der Server für den Namen ausliefert. Ohne `-servername` erscheint immer das
+   selbst signierte Zertifikat der IP-Adresse.
+
+   ```bash
+   openssl s_client -connect <IP-des-Servers>:443 -servername helpdesk.example.com </dev/null 2>/dev/null | openssl x509 -noout -subject -issuer -dates
+   ```
+5. Falsches Ziel: `nslookup helpdesk.example.com` am Arbeitsplatz muss die Adresse des Servers nennen.
+6. Adresse, Zertifikat und Proxy zurücksetzen: `bash install/install.sh --reset-address`.
 
 Ein Ping sagt nichts über HTTPS aus. `/health` ist von außen absichtlich gesperrt.
 
 ## Virenscanner
 
-Unter **Systemeinstellungen › Adresse & HTTPS** ein- und ausschalten. Voraussetzung sind 2 GB freier
+Im Setup vorausgewählt, sofern der Server genug Arbeitsspeicher hat. Später unter
+**Systemeinstellungen › Adresse & HTTPS** ein- und ausschalten. Voraussetzung sind 2 GB freier
 Arbeitsspeicher und Internet für die Signaturen. Einrichtung und Aktualisierung laufen im Hintergrund, das
 Ticketsystem bleibt erreichbar. Ab der ersten erfolgreichen Einrichtung werden Dateien nur noch geprüft
 angenommen; fällt der Scanner aus, werden Uploads abgelehnt, bis er wieder läuft oder ausgeschaltet wird.
@@ -173,12 +293,12 @@ Die App startet nur, wenn die Datenbank zum Schema des Codes passt.
 
 ## Sicherung in der Oberfläche
 
-Unter **Systemeinstellungen › Info & Updates** erstellen und spielen Superadmins mit Passwort und
+Unter **Systemeinstellungen › Datensicherung** erstellen und spielen Superadmins mit Passwort und
 2FA-Code eine Sicherung der Datenbank ein (Tickets, Personen, Einstellungen, Anhänge; höchstens
 512 MB).
 
-- **Verschlüsselt:** AES-256-GCM, der Schlüssel entsteht per scrypt aus der Sicherungs-Passphrase
-  (mindestens 16 Zeichen, nicht trivial; die Oberfläche kann eine sichere erzeugen). Lesbar ohne
+- **Verschlüsselt:** AES-256-GCM, der Schlüssel entsteht per scrypt aus der Sicherungs-Passphrase. Sie wird
+  vom Server zufällig erzeugt und **nur einmal angezeigt**; ohne sie ist die Datei wertlos. Lesbar ohne
   Passphrase sind nur Formatversion, Installationskennung, Version, Schema-Stand und Zeitpunkt –
   auch diese sind gegen Veränderung geschützt. Zum Einspielen wird zusätzlich der SHA-256-Hash
   verlangt, der beim Erstellen angezeigt wurde.
@@ -198,21 +318,99 @@ Unter **Systemeinstellungen › Info & Updates** erstellen und spielen Superadmi
 - Sicherungen, die vor dem 30.11.2026 erstellt wurden (Format 1), lassen sich weiterhin
   einspielen, aber nur in derselben Installation.
 
+- **Speicherplatz:** Erstellen und Einspielen arbeiten mit verschlüsselten Dateien im Volume `app-data`, nicht
+  im Arbeitsspeicher. Sie werden danach und bei jedem Start gelöscht. Reicht der Platz nicht, bricht der
+  Vorgang ab, ohne etwas zu ändern.
+
 ## Sicherung
 
 | Teil | Inhalt | Wo |
 | --- | --- | --- |
-| Datensicherung | Datenbank-Dump, asymmetrisch verschlüsselt | `app/backups/` + externe Kopie |
-| Wiederherstellungs-Kit | KEK, `.env`, TLS, Schlüssel der Dateiverschlüsselung, privater Sicherungsschlüssel | **nicht auf dem Server** |
+| Datensicherung | Datenbank-Dump, asymmetrisch und quantensicher verschlüsselt, quantensicher signiert | `app/backups/` + externe Kopie |
+| Wiederherstellungs-Kit | KEK, `.env`, TLS, Schlüssel der Dateiverschlüsselung, private Sicherungsschlüssel, Schlüssel zum Prüfen der Signatur | **nicht auf dem Server** |
 
 - Einmalig: `bash app/scripts/backup.sh --init-keys` (macht der Installer bei der Ersteinrichtung und
   zeigt Kit-Pfad und Passphrase einmal an).
 - Täglich automatisch (systemd-Timer `ticket-system-backup.timer`) und vor jedem Update.
 - Nach einer KEK-Rotation: `bash app/scripts/backup.sh --recovery-kit`.
+- Neue Sicherungsschlüssel: `bash app/scripts/backup.sh --renew-keys` fragt nach einer neuen Passphrase und schreibt ein
+  neues Kit. **Das bisherige Kit aufbewahren**, solange es ältere Sicherungen gibt: Nur damit lassen sie sich lesen.
+- Fehlt noch der quantensichere Schlüssel oder der Signaturschlüssel, ergänzt ihn `bash install/install.sh` und zeigt das
+  neue Kit und seine Passphrase einmal an. **Dieses Kit herunterladen:** Nur mit dem passenden Kit lässt sich die Signatur
+  neuer Sicherungen prüfen.
+
+#### Eigene Sicherungsschlüssel
+
+Wer die privaten Schlüssel nie auf dem Server haben möchte, erzeugt beide auf einem eigenen Rechner mit OpenSSL ab 3.5 und
+GnuPG und überträgt nur die Datei mit den öffentlichen:
+
+```bash
+openssl genpkey -algorithm ML-KEM-1024 -out backup-private-pq.pem
+gpg --armor --export <SCHLÜSSEL-ID> > backup-public.asc
+openssl pkey -in backup-private-pq.pem -pubout >> backup-public.asc
+bash install/install.sh --backup-public-key=backup-public.asc   # auf dem Server
+```
+
+Das Wiederherstellungs-Kit enthält dann keine privaten Schlüssel. Für eine Wiederherstellung gehören sie als
+`backup-private.asc` und `backup-private-pq.pem` in das Kit. Ohne den ML-KEM-Teil warnt der Installer, und Sicherungen
+sind nur klassisch verschlüsselt. Signiert wird trotzdem auf dem Server; einen fehlenden Signaturschlüssel ergänzt
+`bash app/scripts/backup.sh --signing-key`.
 
 ### Externe Kopie
 
-In `app/config/.env` eintragen:
+Eine Sicherung nur auf dem Server schützt weder vor einem Ausfall noch vor einem Angriff. Deshalb warnt die
+Oberfläche, bis eine externe Kopie eingerichtet ist: **Systemeinstellungen › Datensicherung › Externe Kopie
+einrichten** (nur Superadmins). Die Anleitungen dazu öffnen sich im Dialog.
+
+#### NAS oder Windows-Freigabe
+
+Das Ticketsystem kopiert jede neue Sicherung selbst auf die Freigabe.
+
+1. Auf dem NAS einen gemeinsamen Ordner anlegen, zum Beispiel `ticket-backup`. Den Papierkorb ausschalten, sonst
+   bleiben gelöschte Sicherungen liegen.
+2. Ein eigenes Konto mit langem, zufälligem Passwort anlegen. Es darf nur diesen Ordner lesen und beschreiben
+   und sich nicht an der Weboberfläche des NAS anmelden. SMB kennt keine Zwei-Faktor-Anmeldung: Auch bei einem Konto
+   mit 2FA genügt dort das Passwort. Deshalb nie das eigene Konto oder ein Administratorkonto verwenden.
+3. SMB 3.1.1 mit Verschlüsselung erlauben. Das Ticketsystem überträgt nur mit AES-256; das können Windows Server ab 2022 und
+   NAS-Geräte mit Samba ab 4.15. Port 445 muss vom Ticketserver zum NAS offen sein, nie aus dem Internet.
+4. Im Ticketsystem Adresse, Freigabe, Benutzer und Passwort eintragen und **Verbindung testen und speichern**.
+
+Oder auf dem Server als root (das Passwort wird abgefragt):
+
+```bash
+bash app/scripts/backup-target.sh smb //nas.example.com/ticket-backup --user=ticket-backup --keep=30
+bash app/scripts/backup-target.sh status   # Stand anzeigen
+bash app/scripts/backup-target.sh copy     # neueste Sicherung erneut kopieren
+bash app/scripts/backup-target.sh none     # abschalten
+```
+
+- Auf der Freigabe entsteht der Ordner `ticket-system-<Kennung>`. Aufgeräumt wird nur dort und nur bei eigenen
+  Sicherungen: die neuesten 30, einstellbar ab 7; `0` löscht nie.
+- Voraussetzung ist Debian 12 oder Ubuntu 22.04 oder neuer. `smbclient` wird beim Einrichten installiert.
+- Das Passwort liegt in `app/config/secrets/backup-target.env`, lesbar nur für root.
+- **Schutz vor Angriffen:** Wer den Server übernimmt, kann mit diesem Konto auch die Kopien löschen. Deshalb auf dem
+  NAS regelmäßige, möglichst unveränderliche Schnappschüsse des Ordners einrichten.
+
+#### Eigenes Backup-Programm
+
+Veeam, Synology Active Backup und ähnliche Programme holen die Sicherungen selbst ab. Dafür den Ordner
+`app/backups/` der Installation sichern und im Dialog **Eigenes Backup-Programm** wählen. Die Dateien darin sind fertig
+verschlüsselt und vollständig; den Job nach der nächtlichen Sicherung einplanen (Zeitpunkt:
+`systemctl list-timers ticket-system-backup.timer`).
+
+Das Ticketsystem kann nicht prüfen, ob das Programm läuft. Kann es nach einem erfolgreichen Lauf einen Befehl
+ausführen, erscheint damit das Datum in der Oberfläche:
+
+```bash
+bash app/scripts/backup-target.sh external-done
+```
+
+Wer den ganzen Server sichert, sichert auch die KEK und alle Schlüssel mit. Ein solches Backup deshalb immer mit
+eigener Verschlüsselung anlegen und den Zugriff darauf einschränken.
+
+#### restic oder S3
+
+In `app/config/.env` eintragen. Gilt nur, solange im Dialog nichts eingerichtet ist:
 
 ```
 # restic (z. B. rest-server mit --append-only)
@@ -222,9 +420,15 @@ BACKUP_RESTIC_PASSWORD_FILE=/root/.restic-ticket-system
 BACKUP_S3_URI=s3://firma-backups/ticket-system
 ```
 
-Solange keine externe Kopie besteht, warnt die Oberfläche. Ebenso, solange ein Wiederherstellungs-Kit
-unter `app/` liegt: Kit herunterladen, getrennt von der Passphrase aufbewahren, dann
-`shred -u app/recovery-kit-*`.
+#### Wenn die Kopie fehlschlägt
+
+Die lokale Sicherung bleibt erhalten, Updates laufen weiter, und die Oberfläche nennt den Grund. `backup.sh` endet mit
+Rückgabewert 3. Die nächste Sicherung versucht es erneut; dabei wird nur diese neue Datei kopiert.
+
+#### Wiederherstellungs-Kit
+
+Die Oberfläche warnt auch, solange ein Wiederherstellungs-Kit unter `app/` liegt: Kit herunterladen, getrennt von
+der Passphrase und nicht am Ort der externen Kopie aufbewahren, dann `shred -u app/recovery-kit-*`.
 
 ### Löschkonzept für Sicherungen
 
@@ -235,6 +439,8 @@ Verweildauer eines gelöschten Datensatzes ist deshalb die Aufbewahrungsdauer de
 | Ort | Aufbewahrung | Festgelegt durch |
 | --- | --- | --- |
 | `app/backups/` | die neuesten `BACKUP_KEEP_LOCAL` Sicherungen (Standard 14 = 14 Tage bei täglichem Timer) | `app/config/.env` |
+| NAS oder Windows-Freigabe | die neuesten 30 Kopien, einstellbar; Papierkorb und Schnappschüsse des NAS verlängern das | Dialog „Externe Kopie“ und Einstellungen des NAS |
+| Eigenes Backup-Programm | Aufbewahrung des Backup-Jobs | Einstellungen des Programms |
 | restic | `restic forget --keep-daily 14 --keep-monthly 6 --prune` | Betreiber des Repositories (der Server schreibt nur, `--append-only`) |
 | S3 | Object-Lock-Aufbewahrung plus Lifecycle-Regel (z. B. 180 Tage) | Bucket-Konfiguration |
 | Sicherung aus der Oberfläche | Datei der herunterladenden Person | eigenes Löschkonzept der Organisation |
@@ -303,7 +509,7 @@ Systemeinstellungen › Kontaktdaten & Profile (nur Superadmins):
   Eintrittsdatum, Telefon, Mobil, Arbeitszeiten, Erreichbarkeit). Rolle, Gruppen und vorgesetzte
   Person sind nie selbst änderbar. Der Server übernimmt nur freigegebene Teile.
 - **Kontaktdaten für Admins**: welche Angaben Admins im Ticket (Name › „Kontaktdaten anzeigen“) und
-  im Personenverzeichnis sehen -- Standard, abweichend je Gruppe oder je Admin-Konto (die genaueste
+  im Personenverzeichnis sehen -- Standard (anfangs E-Mail, Telefon und Abteilung), abweichend je Gruppe oder je Admin-Konto (die genaueste
   Regel gilt). Superadmins und Admins mit Benutzerverwaltung sehen immer alles.
 
 ## Ticket-Sichtbarkeit
@@ -346,6 +552,15 @@ bash app/scripts/restore.sh --with-secrets recovery-kit-*.tar.gz.gpg ticket-syst
 bash install/install.sh
 ```
 
+Liegt die Sicherung auf einem NAS oder im Backup-Programm, die Datei `ticket-system-data-*.sql.gz.gpg` zuerst auf den
+Server kopieren, zum Beispiel nach `app/backups/`. Zusätzlich braucht man immer das Wiederherstellungs-Kit und
+dessen Passphrase. Ohne gebautes Image des Ticketsystems ist dafür OpenSSL ab 3.5 nötig.
+
+Vor allem anderen prüft `restore.sh` die Signatur der Sicherung und zeigt, wann sie entstanden ist. Den Zeitpunkt kurz
+gegenprüfen: Auch eine echte, aber alte Sicherung könnte jemand untergeschoben haben. Ist die Datei verändert, bricht das
+Skript ab. Eine Sicherung aus der Zeit vor den Signaturen nimmt es nur mit `--allow-unsigned` als erster Option an; das nur
+verwenden, wenn die Herkunft der Datei sicher ist.
+
 Eine ältere Sicherung lässt sich nach einem Update einspielen; der anschließende Installer-Lauf bringt
 das Schema auf den aktuellen Stand, ohne Daten zu verlieren. Restore-Test mindestens vierteljährlich
 durchführen und dokumentieren.
@@ -361,32 +576,49 @@ bash app/scripts/backup.sh --recovery-kit
 
 Details: [Kryptografie](CRYPTOGRAPHY.md).
 
-## Release erstellen (Maintainer)
+## Neue Version veröffentlichen (Maintainer)
 
-Vertrauensanker der Installation ist ein Signaturschlüssel, dessen Fingerabdruck an einer vom
-Repository unabhängigen Stelle veröffentlicht ist (z. B. eigene Website).
+1. `APP_RELEASE` in `app/server/src/version.ts` und den Änderungsverlauf anpassen.
+2. `node app/scripts/create-install-manifest.mjs` ausführen. Das erneuert das Manifest und den Installationsbefehl im README.
+3. Alles gemeinsam nach `main` bringen und die CI abwarten.
 
-1. Einmalig: Signaturschlüssel erzeugen (`gpg --quick-gen-key "Name <mail>" ed25519 sign 2y`), dann
-   `bash app/scripts/create-release.sh init <SCHLÜSSEL-ID>` -- schreibt `install/release-signing-key.asc`
-   (genau ein Schlüssel) und zeigt den Fingerabdruck. Datei committen, Fingerabdruck auf der eigenen
-   Website veröffentlichen, Schlüssel auf keys.openpgp.org hochladen, `git config user.signingkey <FPR>`.
-2. Je Release: `node app/scripts/create-install-manifest.mjs`, Commit, dann
-   `bash app/scripts/create-release.sh tag vJJJJ.MM.N`. Das Skript prüft sauberen Stand, Manifest und
-   Schlüssel, legt den signierten Tag an und erzeugt unter `release-assets/<version>/` die Assets
-   `install.sh`, `install.sh.asc` und `install-manifest.sha256.txt`. Gepusht wird nichts.
-3. `git push origin main vJJJJ.MM.N`, GitHub-Release anlegen, die drei Dateien anhängen.
+Server sehen den neuen Stand von `main` danach als Update. **Wer nach `main` schreiben darf, bestimmt also, was die Server
+angeboten bekommen.** Deshalb das GitHub-Konto mit Zwei-Faktor-Anmeldung absichern und für `main` die Jobs der CI und CodeQL
+als Pflichtprüfungen einstellen.
 
-Installation eines Releases: `INSTALL_REF=vJJJJ.MM.N INSTALL_SIGNER_FINGERPRINT=<FPR> bash install/install.sh`.
-Der Installer akzeptiert nur einen Tag, dessen Signatur vom veröffentlichten Hauptschlüssel stammt
-(VALIDSIG), und nur eine Schlüsseldatei mit genau diesem einen Schlüssel. Derselbe Schlüssel wird
-automatisch für Online-Updates hinterlegt. Ab dann muss jede freigegebene Version mit diesem Schlüssel
-signiert sein.
+## Automatische Updates der Abhängigkeiten (Maintainer)
+
+Dependabot schlägt neue Versionen als Pull Request vor. Auf Wunsch übernimmt GitHub die kleinen davon selbst nach `main`.
+Server erkennen jeden neuen Stand von `main` als Update.
+
+| Vorschlag | Was passiert |
+| --- | --- |
+| npm, kleine Versionssprünge (minor, patch) | automatisch, sobald die komplette CI erfolgreich war |
+| Images, gleiche Version mit neuen Korrekturen (nur neuer Digest) | automatisch, sobald die komplette CI erfolgreich war |
+| npm, große Versionssprünge; neue Pakete mit Installationsskript | bleibt offen |
+| Neue Version von Node, MariaDB oder Caddy | bleibt offen |
+| GitHub Actions | bleibt offen; Workflows ändert nur ein Mensch |
+
+Warum ein Vorschlag offen bleibt, steht in der Zusammenfassung des Workflows „Dependabot-Updates uebernehmen“. npm-Updates
+kommen erst 7 Tage nach ihrem Erscheinen, außer sie schließen eine bekannte Sicherheitslücke.
+
+Einmalig einrichten, im Repository auf GitHub:
+
+1. **Settings › Secrets and variables › Actions › Variables:** `DEPENDABOT_AUTOMERGE` mit dem Wert `true` anlegen. Ohne
+   diese Variable bleibt alles von Hand; mit einem anderen Wert schaltet man es wieder ab.
+2. **Settings › Advanced Security:** Dependabot alerts und Dependabot security updates einschalten.
+3. Branch-Schutz für `main`: Verlangt er eine Freigabe durch eine Person, kann die Automatik nichts übernehmen. Die Jobs der
+   CI als Pflichtprüfung sind dagegen sinnvoll.
+
+**Auf den Servern installiert sich dadurch nichts von selbst.** Dort startet ein Superadmin jedes
+Update; ist die dauerhafte Erlaubnis aus, gibt root es vorher frei ([Update](#update)). Die App darf ihre eigenen Pakete
+nicht austauschen, sonst könnte jede Lücke in der App dauerhaft fremden Code einschleusen.
 
 ## Container-Härtung
 
 Es gibt zwei Container, beide mit `no-new-privileges`, Speichergrenze und nur den nötigsten
-Linux-Rechten. Nach außen ist nur der HTTPS-Port von `app` offen; `mariadb` hat keine Verbindung ins
-Internet.
+Linux-Rechten. Nach außen ist nur der HTTPS-Port von `app` offen. `mariadb` hat gar keine Netzverbindung
+(`network_mode: none`); die App erreicht sie über einen Unix-Socket im Volume `db-socket`.
 
 Im Container `app` startet ein kleines Startprogramm jeden Dienst unter einem eigenen Benutzer ohne
 Sonderrechte. Sie sprechen nur über Sockets miteinander, auf die genau ein anderer Dienst Zugriff hat:
@@ -398,10 +630,15 @@ Sonderrechte. Sie sprechen nur über Sockets miteinander, auf die genau ein ande
 | Office-Vorschau (LibreOffice) | 10003 | keine |
 | Virenscanner (ClamAV) | 10004 | keine |
 
+Die Office-Vorschau verarbeitet fremde Dateien und ist deshalb zusätzlich abgeschottet
+(`supervisor/sandbox.ts`): Ein Seccomp-Filter sperrt das Netzwerk, Landlock erlaubt Lesen nur bei
+Programm- und Systemdateien und Schreiben nur im eigenen Arbeitsverzeichnis, und jede Umwandlung hat Grenzen für
+Rechenzeit, Speicher und Dateigröße. Bei Speichermangel wird sie zuerst beendet, nicht die Anwendung.
+
 Das Dateisystem ist schreibgeschützt. Einstellungen, Zertifikate und Virensignaturen liegen im Volume
 `app-data`, die Datenbank in `mariadb-data`.
 
-Das App-Image enthält nur Laufzeit-Abhängigkeiten (`npm ci --omit=dev`). Der Build-Kontext ist per
+Das App-Image enthält nur Laufzeit-Abhängigkeiten (`npm ci --omit=dev --ignore-scripts`). Der Build-Kontext ist per
 `app/.dockerignore` auf eine Positivliste beschränkt; Schlüssel, Sicherungen, Kits und `.env`-Dateien
 erreichen den Docker-Daemon nie.
 
@@ -409,9 +646,62 @@ erreichen den Docker-Daemon nie.
 
 Grenzen: `app` 4 GB, `mariadb` 2 GB. Ohne Virenscanner genügen 4 GB RAM auf dem Server, mit
 Virenscanner 6 GB. Upload-Abschluss, Typprüfung und Virenscan arbeiten in Teilstücken von höchstens 8 MB;
-Sicherung und Wiederherstellung in der Oberfläche halten höchstens die verschlüsselte Datei (bis 512 MB).
+Sicherung, Wiederherstellung und persönlicher Datenexport arbeiten ebenfalls stückweise.
+
+## Protokoll an ein SIEM übertragen
+
+Unter **Systemeinstellungen › Aufbewahrung & Löschung** überträgt ein Superadmin (Passwort und 2FA-Code) jeden neuen Eintrag
+des Systemprotokolls an ein zentrales Protokollsystem. Dort bleiben die Einträge erhalten, auch wenn dieser Server
+angegriffen wird.
+
+| Eigenschaft | Wert |
+| --- | --- |
+| Protokoll | Syslog nach RFC 5424 über TLS nach RFC 5425, Standardport 6514, Nachrichten mit vorangestellter Länge |
+| Inhalt | JSON mit `id`, `time`, `action`, `actor`, `actorId`, `targetType`, `targetId`, `detail`; Anwendung `ticket-system`, Facility 13, Severity 5 |
+| Zertifikat | Pflicht und immer geprüft. Stammt es von einer eigenen Zertifizierungsstelle, deren Stammzertifikat eintragen |
+| Takt | alle 30 Sekunden, ab dem Einschalten; ältere Einträge werden nicht nachgereicht |
+
+- Vor dem Speichern geht eine Testnachricht an den Server. Kommt sie nicht durch, wird nichts gespeichert.
+- Ob der Port geschlossen ist oder das Zertifikat nicht passt, unterscheidet die Oberfläche absichtlich nicht: Sonst ließen
+  sich darüber andere Server im Netz ausforschen. Die Ursache zeigt `docker logs --since 10m ticket-system-app-1 2>&1 | grep SIEM`
+  (Containername: `docker ps`).
+- Ausgehandelt wird TLS 1.3, sofern der Protokollserver es kann, sonst TLS 1.2. Ältere Versionen werden abgelehnt.
+- Fällt der Protokollserver aus, holt das Ticketsystem die Einträge nach, solange sie hier noch nicht gelöscht sind. Einzelne
+  können dabei doppelt ankommen; `id` ist eindeutig. Beginn und Ende eines Ausfalls stehen im Systemprotokoll
+  (`audit.forward_failed`, `audit.forward_restored`).
+- Wird die Übertragung abgeschaltet oder das Ziel geändert, erfährt das bisherige Ziel davon (`audit.forward_changed`). Im
+  SIEM darauf einen Alarm legen, ebenso auf das Ausbleiben von Nachrichten.
+- Vom Ticketverlauf wird nichts übertragen. Die Einträge enthalten Benutzernamen und IP-Adressen: Empfänger und
+  Aufbewahrung ins Verzeichnis der Verarbeitungstätigkeiten aufnehmen.
 
 ## Rate-Limits
 
-Enge Limits (Anmeldung, MFA, Setup, Passwort, Update, Sicherung) zählen in der Datenbank und gelten
-über Neustarts hinweg. Das grobe globale Limit gegen Überlastung liegt im Speicher.
+Wer angemeldet ist, wird als Person gezählt, sonst zählt das Quellnetz (bei IPv6 das ganze /64-Netz). Ist ein Limit erreicht,
+antwortet der Server mit 429 und nennt in `Retry-After` die Wartezeit.
+
+| Was | Grenze | Zähler |
+| --- | --- | --- |
+| Anmeldung | 10 je Minute, dazu Sperre nach Fehlversuchen | Datenbank |
+| Zweiter Faktor | 15 je 5 Minuten | Datenbank |
+| Einrichtung, Kontoanfrage | 5 je Minute | Datenbank |
+| Passwort ändern | 5 je 15 Minuten | Datenbank |
+| Update, Sicherung, Wiederherstellung | 5 je 10 Minuten bis 5 je Stunde | Datenbank |
+| Verbindungstest für E-Mail und LDAP | 10 je 10 Minuten | Datenbank |
+| Benutzer als CSV | Export 10, Import 5 je 10 Minuten, höchstens 1000 Zeilen | Datenbank |
+| Ticket anlegen | 30 je Minute | Datenbank |
+| Alle übrigen Änderungen zusammen | 300 je Minute | Arbeitsspeicher |
+| Unbekannte Adressen | 120 je Minute | Arbeitsspeicher |
+| Alles andere | 1000 je Minute | Arbeitsspeicher |
+
+Zähler in der Datenbank gelten über Neustarts hinweg. Alle Werte stehen in `app/server/src/http/rateLimits.ts` und an der
+jeweiligen Route; einstellbar sind sie nicht.
+
+## Umgebungsvariablen
+
+Der Installer erzeugt alle Werte in `app/config/.env`, von Hand ist dort nichts auszufüllen. Beim Start prüft die App jeden
+Wert. Fehlt einer, ist er ungültig oder in Produktion erratbar (`COOKIE_SECRET`, `SETUP_TOKEN`), startet sie nicht und nennt
+im Protokoll den Namen der Variable, nie ihren Wert:
+
+```bash
+docker compose -f app/docker/docker-compose.yml --env-file app/config/.env logs --tail=50 app
+```

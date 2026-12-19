@@ -11,6 +11,7 @@ Contributors: see CONTRIBUTORS.md and CHANGES.md.
 import type { FastifyInstance } from 'fastify';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
+import { passwordField } from '../../domain/inputFields.js';
 import * as argon2 from 'argon2';
 import { Secret, TOTP } from 'otpauth';
 import QRCode from 'qrcode';
@@ -45,7 +46,7 @@ function totpCtx(deps: MfaRouteDeps, userId: string) {
 // (z.B. an einem unbeaufsichtigten Rechner), konnte das Passwort dort beliebig oft pro Minute
 // raten. Gleiche Bausteine wie beim Login (R-11): eigenes Rate-Limit pro Session/IP UND eine
 // Pro-Quellnetz-Sperre über denselben Mechanismus wie recordFailedLogin.
-const stepUpRateLimit = { config: { rateLimit: { max: 5, timeWindow: '15 minutes', keyGenerator: (req: any) => req.ticketSession?.uid ?? req.ip } } };
+const stepUpRateLimit = { config: { rateLimit: { max: 5, timeWindow: '15 minutes' } } };
 
 export async function verifyStepUpPassword(app: FastifyInstance, userId: string, ip: string, passwordHash: string, password: string): Promise<'ok' | 'locked' | 'wrong'> {
   if (await isSourceLocked(app.db, userId, ip)) return 'locked';
@@ -75,7 +76,7 @@ export function registerMfaRoutes(app: FastifyInstance, deps: MfaRouteDeps): voi
         .where('id', '=', session.uid).executeTakeFirstOrThrow();
 
       if (user.totp_enabled) {
-        const parsed = z.object({ password: z.string().min(1) }).safeParse(req.body);
+        const parsed = z.object({ password: passwordField }).safeParse(req.body);
         if (!parsed.success) return reply.code(401).send({ error: 'password_required' });
         const result = await verifyStepUpPassword(app, session.uid, req.ip, user.password_hash, parsed.data.password);
         if (result !== 'ok') return reply.code(401).send({ error: result === 'locked' ? 'too_many_attempts' : 'password_required' });

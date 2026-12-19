@@ -3,8 +3,8 @@
 # (Systemeinstellungen > Info & Updates > "Jetzt aktualisieren"). Die erste Wahl trifft die
 # Ersteinrichtung im Browser; hier aendert root sie spaeter.
 #
-#   bash /opt/ticket-system/app/scripts/online-updates.sh enable --always [--key=<schluessel.asc>]
-#   bash /opt/ticket-system/app/scripts/online-updates.sh enable [--commit=<40 Hex-Zeichen>] [--key=<schluessel.asc> [--fingerprint=<40 Hex-Zeichen>]]
+#   bash /opt/ticket-system/app/scripts/online-updates.sh enable --always
+#   bash /opt/ticket-system/app/scripts/online-updates.sh enable [--commit=<40 Hex-Zeichen>]
 #   bash /opt/ticket-system/app/scripts/online-updates.sh disable
 #   bash /opt/ticket-system/app/scripts/online-updates.sh status
 #
@@ -12,8 +12,7 @@
 # Benutzer angemeldet ist, stellt sudo voran. Mit absolutem Pfad funktioniert der Befehl aus jedem Verzeichnis.
 #
 # enable --always  erlaubt Updates dauerhaft: Superadmins spielen neue Versionen ohne weiteren Befehl auf
-#         dem Server ein. Geprueft wird jedes Mal (nur origin/main, nur vorwaerts, alle Pruefsummen, bei
-#         hinterlegtem Schluessel auch die Signatur).
+#         dem Server ein. Geprueft wird jedes Mal (nur origin/main, nur vorwaerts, alle Pruefsummen).
 # enable  gibt genau EIN Update frei und beendet eine dauerhafte Erlaubnis. Richtet beim ersten Mal den
 #         Update-Dienst (systemd) ein, holt den neuen Stand von GitHub,
 #         prueft alle Dateien gegen install-manifest.sha256 (SHA-256) und zeigt Version, Aenderungen
@@ -21,9 +20,7 @@
 #         Update, hoechstens 24 Stunden. Der Updater verbraucht die Freigabe beim Start -- danach ist
 #         er wieder gesperrt, auch wenn das Update scheitert.
 #         Ohne Terminal (Automatisierung) den Commit mit --commit=<hash> bestaetigen.
-#         Optional --key: GPG-Schluessel des Herausgebers hinterlegen. Dann muss jede Version
-#         zusaetzlich mit diesem Schluessel signiert sein (Commit oder Release-Tag).
-# disable zieht eine Freigabe zurueck und entfernt Update-Dienst, Konfiguration und Schluessel.
+# disable zieht eine Freigabe zurueck und entfernt Update-Dienst und Konfiguration.
 #         Daten und laufende Anwendung bleiben unberuehrt.
 set -euo pipefail
 umask 022
@@ -37,7 +34,6 @@ SELF="bash $REPO_DIR/app/scripts/online-updates.sh"
 ROOT_PREFIX="${ONLINE_UPDATES_ROOT:-}"
 BRIDGE_DIR="$ROOT_PREFIX/var/lib/ticket-system-update"
 CONF_DIR="$ROOT_PREFIX/etc/ticket-system-updater"
-KEY_DIR="$CONF_DIR/keys"
 ARM_FILE="$CONF_DIR/armed"
 POLICY_FILE="$CONF_DIR/policy"
 CONF_FILE="$ROOT_PREFIX/etc/ticket-system-updater.conf"
@@ -77,50 +73,9 @@ set_env_var() {
   rm -f "$tmp"
 }
 
-# Fingerabdruck des einzigen Hauptschluessels einer Datei; leer bei 0 oder mehreren Schluesseln.
-key_fingerprint() {
-  local key="$1" home pubs fpr
-  home="$(mktemp -d)"; chmod 0700 "$home"
-  if ! GNUPGHOME="$home" gpg --batch --quiet --import "$key" 2>/dev/null; then rm -rf "$home"; return 0; fi
-  pubs="$(GNUPGHOME="$home" gpg --batch --with-colons --list-keys 2>/dev/null | awk -F: '$1=="pub" {n++} END {print n+0}')"
-  fpr="$(GNUPGHOME="$home" gpg --batch --with-colons --fingerprint 2>/dev/null | awk -F: '/^fpr:/ {print $10; exit}')"
-  rm -rf "$home"
-  [[ "$pubs" == 1 ]] && printf '%s' "${fpr^^}"
-  return 0
-}
-
-stored_fingerprints() {
-  [[ -d "$KEY_DIR" ]] || return 0
-  GNUPGHOME="$KEY_DIR" gpg --batch --with-colons --fingerprint 2>/dev/null | awk -F: '/^fpr:/ {print $10}' | paste -sd, - || true
-}
-
 systemd_call() {
   [[ -n "${ONLINE_UPDATES_NO_SYSTEMD:-}" ]] && return 0
   systemctl "$@"
-}
-
-# Optional: GPG-Schluessel des Herausgebers hinterlegen (Fingerabdruck per Option oder Rueckfrage).
-store_key() { # datei erwarteter_fingerabdruck
-  local key="$1" expected="$2" fpr answer
-  command -v gpg >/dev/null 2>&1 || die "gpg fehlt (z. B. apt install gnupg)."
-  [[ -f "$key" && ! -L "$key" ]] || die "Schluesseldatei $key fehlt oder ist ein Symlink."
-  fpr="$(key_fingerprint "$key")"
-  [[ -n "$fpr" ]] || die "$key muss genau einen oeffentlichen Schluessel enthalten."
-  if [[ -n "$expected" ]]; then
-    [[ "$expected" =~ ^[A-Fa-f0-9]{40}$ ]] || die "--fingerprint erwartet 40 Hex-Zeichen."
-    [[ "${expected^^}" == "$fpr" ]] || die "Fingerabdruck passt NICHT: Schluessel $fpr, erwartet ${expected^^}. Abbruch."
-  elif [[ -t 0 ]]; then
-    printf '\nSignaturschluessel: %s\nFingerabdruck:      %s\n' "$key" "$fpr"
-    printf 'Stimmt der Fingerabdruck mit dem vom Herausgeber veroeffentlichten ueberein? Zum Bestaetigen "ja" eingeben: '
-    read -r answer
-    [[ "$answer" == "ja" || "$answer" == "yes" ]] || die "Nicht bestaetigt -- nichts geaendert."
-  else
-    die "Ohne Terminal bitte --fingerprint=<40 Hex-Zeichen> angeben (Fingerabdruck aus unabhaengiger Quelle)."
-  fi
-  info "Signaturschluessel $fpr hinterlegen -- ab jetzt muss jede Version damit signiert sein"
-  rm -rf "$KEY_DIR"
-  install -d -m 0700 "$CONF_DIR" "$KEY_DIR"
-  GNUPGHOME="$KEY_DIR" gpg --batch --quiet --import "$key"
 }
 
 write_policy() { # always | approve
@@ -144,8 +99,8 @@ install_service() {
   install -d -m 0700 "$CONF_DIR"
   install -d -m 0755 "$(dirname "$BIN_FILE")" "$UNIT_DIR"
   install -m 0755 "$UPDATER" "$BIN_FILE"
-  printf 'REPO_DIR=%q\nBRIDGE_DIR=%q\nUPDATE_BRANCH=%s\nKEY_DIR=%q\nARM_FILE=%q\nPOLICY_FILE=%q\n' \
-    "$REPO_DIR" "${BRIDGE_DIR#"$ROOT_PREFIX"}" "$BRANCH" "${KEY_DIR#"$ROOT_PREFIX"}" "${ARM_FILE#"$ROOT_PREFIX"}" "${POLICY_FILE#"$ROOT_PREFIX"}" > "$CONF_FILE"
+  printf 'REPO_DIR=%q\nBRIDGE_DIR=%q\nUPDATE_BRANCH=%s\nARM_FILE=%q\nPOLICY_FILE=%q\n' \
+    "$REPO_DIR" "${BRIDGE_DIR#"$ROOT_PREFIX"}" "$BRANCH" "${ARM_FILE#"$ROOT_PREFIX"}" "${POLICY_FILE#"$ROOT_PREFIX"}" > "$CONF_FILE"
   chmod 0600 "$CONF_FILE"
   install -m 0644 "$REPO_DIR/app/scripts/updater/ticket-system-updater.service" "$UNIT_DIR/ticket-system-updater.service"
   install -m 0644 "$REPO_DIR/app/scripts/updater/ticket-system-updater.path" "$UNIT_DIR/ticket-system-updater.path"
@@ -160,11 +115,11 @@ install_service() {
   set_env_var HOST_INSTALL_DIR "$REPO_DIR"
 }
 
-# Pruefsummen (und ggf. Signatur) mit genau der Logik des Updaters pruefen.
+# Pruefsummen mit genau der Logik des Updaters.
 verify_commit() { # commit
   local conf rc=0
   conf="$(mktemp)"
-  printf 'REPO_DIR=%q\nBRIDGE_DIR=%q\nKEY_DIR=%q\nARM_FILE=%q\n' "$REPO_DIR" "$BRIDGE_DIR" "$KEY_DIR" "$ARM_FILE" > "$conf"
+  printf 'REPO_DIR=%q\nBRIDGE_DIR=%q\nARM_FILE=%q\n' "$REPO_DIR" "$BRIDGE_DIR" "$ARM_FILE" > "$conf"
   TICKET_SYSTEM_UPDATER_CONF="$conf" bash "$UPDATER" verify "$1" || rc=$?
   rm -f "$conf"
   return "$rc"
@@ -182,26 +137,21 @@ write_arm() { # commit
 }
 
 enable_updates() {
-  local key="" expected_fpr="" confirm="" always=false arg current target changes answer
+  local confirm="" always=false arg current target changes answer
   for arg in "$@"; do
     case "$arg" in
       --always) always=true ;;
       --commit=*) confirm="${arg#--commit=}" ;;
-      --key=*) key="${arg#--key=}" ;;
-      --fingerprint=*) expected_fpr="${arg#--fingerprint=}" ;;
       *) die "Unbekannte Option: $arg" ;;
     esac
   done
   [[ -z "$confirm" || "$confirm" =~ ^[0-9a-f]{40}$ ]] || die "--commit erwartet den vollstaendigen Commit-Hash (40 Hex-Zeichen, Kleinbuchstaben)."
-  [[ -z "$expected_fpr" || -n "$key" ]] || die "--fingerprint nur zusammen mit --key=<schluessel.asc>."
   [[ "$always" == false || -z "$confirm" ]] || die "--always und --commit schliessen sich aus."
   require_root enable
   [[ -n "${ONLINE_UPDATES_NO_SYSTEMD:-}" ]] || command -v systemctl >/dev/null 2>&1 || die "Online-Updates brauchen systemd auf dem Host."
   command -v git >/dev/null 2>&1 || die "git fehlt."
   [[ -f "$ENV_FILE" ]] || die "$ENV_FILE fehlt -- zuerst installieren (bash install/install.sh)."
   [[ -z "$(git_repo status --porcelain)" ]] || die "Im Installationsverzeichnis gibt es lokale Aenderungen am Code (git status). Bitte zuerst bereinigen."
-
-  if [[ -n "$key" ]]; then store_key "$key" "$expected_fpr"; fi
 
   if [[ "$always" == true ]]; then
     info "Update-Dienst einrichten"
@@ -219,9 +169,9 @@ EOF
   fi
 
   info "Neuen Stand von GitHub holen"
-  git_repo fetch --quiet --tags origin "$BRANCH" || die "GitHub nicht erreichbar -- bitte Netzwerk pruefen und erneut versuchen."
+  git_repo fetch --quiet origin "$BRANCH" || die "GitHub nicht erreichbar -- bitte Netzwerk pruefen und erneut versuchen."
   current="$(git_repo rev-parse HEAD)"
-  target="$(git_repo rev-parse "origin/$BRANCH")"
+  target="$(git_repo rev-parse -q --verify "origin/$BRANCH" || true)"
   [[ "$target" =~ ^[0-9a-f]{40}$ ]] || die "origin/$BRANCH nicht gefunden."
   git_repo merge-base --is-ancestor "$current" "$target" || die "Der installierte Stand ist kein Vorgaenger von origin/$BRANCH -- bitte manuell pruefen."
 
@@ -242,7 +192,7 @@ EOF
   printf '\n'
 
   if [[ -n "$confirm" ]]; then
-    [[ "$confirm" == "$target" ]] || die "--commit passt NICHT zum aktuellen Stand auf GitHub ($target). Nichts freigegeben."
+    [[ "$confirm" == "$target" ]] || die "--commit passt NICHT zur neuen Version ($target). Nichts freigegeben."
   elif [[ -t 0 ]]; then
     if [[ "$target" == "$current" ]]; then
       printf 'Freigabe fuer "Erneut ausrollen" oder "Zuruecksetzen" erteilen? Zum Bestaetigen "ja" eingeben: '
@@ -283,7 +233,6 @@ disable_updates() {
     systemd_call daemon-reload >/dev/null 2>&1 || true
   fi
   rm -f "$BIN_FILE" "$CONF_FILE" "$BRIDGE_DIR/state/agent.env"
-  rm -rf "$KEY_DIR"
   if [[ -d "$BRIDGE_DIR/requests" ]]; then find "$BRIDGE_DIR/requests" -mindepth 1 -delete 2>/dev/null || true; fi
   if [[ -f "$ENV_FILE" ]]; then sed -i '/^UPDATE_ALLOW_MAIN_DEPLOY=/d' "$ENV_FILE"; set_env_var ONLINE_UPDATES false; fi
   cat <<EOF
@@ -294,7 +243,7 @@ EOF
 }
 
 show_status() {
-  local commit="" expires="" policy="" fpr
+  local commit="" expires="" policy=""
   if [[ -f "$BRIDGE_DIR/state/agent.env" ]] && grep -qx 'enabled=1' "$BRIDGE_DIR/state/agent.env"; then
     echo "Update-Dienst: eingerichtet"
   else
@@ -315,8 +264,6 @@ show_status() {
   else
     echo "Freigabe: keine -- Updates sind gesperrt (freigeben: $SELF enable)"
   fi
-  fpr="$(stored_fingerprints)"
-  echo "Signaturpruefung: ${fpr:-aus (kein Schluessel hinterlegt; Pruefsummen werden immer geprueft)}"
 }
 
 case "${1:-}" in

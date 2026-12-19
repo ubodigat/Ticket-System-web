@@ -7,7 +7,7 @@ The Initial Developer of the Original Code is U:Bodigat. All portions of the cod
 Contributors: see CONTRIBUTORS.md and CHANGES.md.
 */
 // Datensicherung und Wiederherstellung
-import { Icon, Utils } from '../utils.js';
+import { Icon, Utils, q } from '../utils.js';
 import { Lang } from '../lang.js';
 import { Store } from '../store.js';
 import { UI } from '../ui.js';
@@ -17,43 +17,72 @@ Object.assign(AdminBoard, {
     // Stand der Datensicherung (app/scripts/backup.sh) mit Warnung, solange keine externe Kopie besteht.
     renderBackupState: (status) => {
         const backup = status.backup;
+        // Solange ein Wiederherstellungs-Kit auf dem Server liegt, deutlich warnen (Security-Audit 11/2026).
+        const kit = Number(status.recoveryKits) > 0
+            ? `<div class="callout callout-danger upd-backup">${Icon('key-round', 16)}<div><strong>${Lang.t('recoveryKitOnServerTitle')}</strong><p>${Lang.t('recoveryKitOnServerText')}</p><code>${Utils.esc(`shred -u ${AdminBoard.hostDir}/app/recovery-kit-*`)}</code></div></div>` : '';
         if (!status.backupReady) {
-            return `<div class="callout callout-warning upd-backup">${Icon('shield-alert', 16)}<div><strong>${Lang.t('updBackupMissingTitle')}</strong><p>${Lang.t('updBackupMissingText')}</p><code>${Utils.esc(AdminBoard.serverCommand('app/scripts/backup.sh', '--init-keys'))}</code></div></div>`;
+            return `${kit}<div class="callout callout-warning upd-backup">${Icon('shield-alert', 16)}<div><strong>${Lang.t('updBackupMissingTitle')}</strong><p>${Lang.t('updBackupMissingText')}</p><code>${Utils.esc(AdminBoard.serverCommand('app/scripts/backup.sh', '--init-keys'))}</code></div></div>`;
         }
         const last = backup?.lastBackupAt ? Utils.fmtDate(backup.lastBackupAt) : Lang.t('updBackupNever');
         const offsite = backup?.offsite && backup.offsite !== 'none';
-        const offsiteText = offsite
-            ? Lang.format('updBackupOffsite', { target: backup.offsite === 's3' ? 'S3' : 'restic', date: backup.lastOffsiteAt ? Utils.fmtDate(backup.lastOffsiteAt) : Lang.t('updBackupNever') })
+        const offsiteText = backup?.offsite === 'external'
+            ? [Lang.t('updBackupExternal'), backup.lastOffsiteAt ? Lang.format('updBackupExternalDone', { date: Utils.fmtDate(backup.lastOffsiteAt) }) : ''].join(' ').trim()
+            : offsite
+            ? Lang.format('updBackupOffsite', { target: { smb: Lang.t('updBackupTargetSmb'), s3: 'S3' }[backup.offsite] || 'restic', date: backup.lastOffsiteAt ? Utils.fmtDate(backup.lastOffsiteAt) : Lang.t('updBackupNever') })
             : Lang.t('updBackupNoOffsite');
         const warn = !offsite || !!backup?.error;
-        return `<div class="callout ${warn ? 'callout-warning' : 'callout-info'} upd-backup">${Icon(warn ? 'shield-alert' : 'shield-check', 16)}<div>
+        const failure = backup?.error ? [Lang.t('updBackupOffsiteFailed'), backup.offsite === 'smb' ? AdminBoard.backupTargetError(backup.error) : ''].join(' ') : '';
+        const classic = backup?.postQuantum === false || backup?.signed === false
+            ? `<div class="callout callout-warning upd-backup">${Icon('shield-alert', 16)}<div><strong>${Lang.t(backup.postQuantum === false ? 'updBackupClassicTitle' : 'updBackupUnsignedTitle')}</strong><p>${Lang.t(backup.postQuantum === false ? 'updBackupClassicText' : 'updBackupUnsignedText')}</p><code>${Utils.esc(AdminBoard.serverCommand('app/scripts/backup.sh', '--renew-keys'))}</code></div></div>` : '';
+        return `${kit}${classic}<div class="callout ${warn ? 'callout-warning' : 'callout-info'} upd-backup">${Icon(warn ? 'shield-alert' : 'shield-check', 16)}<div>
             <strong>${Lang.format('updBackupLast', { date: Utils.esc(last) })}</strong>
-            <p>${Utils.esc(offsiteText)}${backup?.error ? ` ${Utils.esc(Lang.t('updBackupOffsiteFailed'))}` : ''}</p></div></div>`;
+            <p>${Utils.esc(`${offsiteText} ${failure}`.trim())}</p>
+            <button class="btn-secondary btn-sm" id="sys-backup-target" type="button">${Icon('hard-drive-upload', 15)}${Utils.esc(Lang.t(offsite ? 'btEdit' : 'btSetUp'))}</button></div></div>`;
+    },
+
+    // Kurzfassung unter Info & Updates: letzte Sicherung und ob unter Datensicherung etwas zu erledigen ist.
+    renderBackupSummary: (status) => {
+        const backup = status.backup;
+        const open = !status.backupReady || Number(status.recoveryKits) > 0 || !backup || backup.offsite === 'none' || !!backup.error || backup.postQuantum === false || backup.signed === false;
+        const last = backup?.lastBackupAt ? Utils.fmtDate(backup.lastBackupAt) : Lang.t('updBackupNever');
+        return `<div class="callout ${open ? 'callout-warning' : 'callout-info'} upd-backup">${Icon(open ? 'shield-alert' : 'shield-check', 16)}<div>
+            <strong>${Utils.esc(Lang.format('updBackupLast', { date: last }))}</strong>
+            ${open ? `<p>${Utils.esc(Lang.t('updBackupOpenPoints'))}</p>` : ''}
+            <button class="btn-secondary btn-sm" id="sys-update-backup" type="button">${Icon('database-backup', 15)}${Utils.esc(Lang.t('updBackupGoto'))}</button></div></div>`;
+    },
+
+    // Systemeinstellungen > Datensicherung: Stand der automatischen Sicherung.
+    renderBackupStatus: async () => {
+        const area = q('#sys-backup-status');
+        if (!area) return;
+        if (!area.firstElementChild) area.innerHTML = `<div class="empty-state compact">${Icon('loader-circle', 16)} ${Utils.esc(Lang.t('updBackupChecking'))}</div>`;
+        const status = await Store.getUpdateStatus();
+        if (!q('#sys-backup-status')) return;
+        AdminBoard.setHostDir(status.installDir);
+        if (typeof status.backupReady === 'boolean') {
+            area.innerHTML = AdminBoard.renderBackupState(status);
+            if (q('#sys-backup-target')) q('#sys-backup-target').onclick = AdminBoard.openBackupTarget;
+        } else {
+            const missing = status.enabled === false;
+            area.innerHTML = `<div class="callout callout-warning upd-backup">${Icon('shield-alert', 16)}<div><strong>${Utils.esc(Lang.t('updBackupUnknown'))}</strong>
+                <p>${Utils.esc(Lang.t(missing ? 'btErrorUnavailable' : 'btErrorService'))}</p>${missing ? `<code>${Utils.esc(AdminBoard.serverCommand('install/install.sh'))}</code>`
+                    : `<button class="btn-secondary btn-sm" id="sys-backup-retry" type="button">${Icon('refresh-cw', 15)}${Utils.esc(Lang.t('checkAgain'))}</button>`}</div></div>`;
+            if (q('#sys-backup-retry')) q('#sys-backup-retry').onclick = () => { area.innerHTML = ''; void AdminBoard.renderBackupStatus(); };
+        }
+        if (window.lucide) lucide.createIcons();
     },
 
     // --- 9. Datenbank-Sicherung (nur Superadmin; alle Pruefungen erzwingt der Server) ---
     backupErrorMessage: (code) => Lang.t({
         wrong_password: 'wrongPassword', invalid_totp_code: 'invalidMfaCode', totp_code_required: 'backupTotpRequired',
         step_up_required: 'backupTotpRequired', mfa_required: 'backupMfaRequired', passphrase_too_short: 'backupPassphraseTooShort',
-        passphrase_too_weak: 'backupPassphraseTooWeak',
         backup_hash_mismatch: 'backupHashMismatch', backup_installation_mismatch: 'backupInstallationMismatch',
         backup_schema_mismatch: 'backupSchemaMismatch', backup_newer_version: 'backupNewerVersion', backup_keys_unavailable: 'backupKeysUnavailable',
         backup_differences_unconfirmed: 'backupDifferencesUnconfirmed',
         backup_decrypt_failed: 'backupDecryptFailed', backup_invalid_file: 'backupInvalidFile',
-        backup_invalid_content: 'backupInvalidFile', backup_too_large: 'backupTooLarge', backup_busy: 'backupBusy',
+        backup_invalid_content: 'backupInvalidFile', backup_too_large: 'backupTooLarge', backup_storage_full: 'backupStorageFull', backup_busy: 'backupBusy',
         backup_upload_missing: 'backupUploadMissing', confirmation_required: 'backupConfirmationRequired', rate_limited: 'backupRateLimited'
     }[code] || 'backupFailed'),
-
-    // Zufaellige Passphrase (crypto.getRandomValues, ohne verwechselbare Zeichen): 6 Bloecke a 5 Zeichen,
-    // rund 175 Bit. Erfuellt immer die Mindestanforderung des Servers (backupPassphraseProblem).
-    generateBackupPassphrase: () => {
-        const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
-        const pick = () => { const value = new Uint32Array(1); const limit = Math.floor(4294967296 / alphabet.length) * alphabet.length; do { crypto.getRandomValues(value); } while (value[0] >= limit); return alphabet[value[0] % alphabet.length]; };
-        for (;;) {
-            const text = Array.from({ length: 6 }, () => Array.from({ length: 5 }, pick).join('')).join('-');
-            if (/[a-z]/.test(text) && /[A-Z]/.test(text) && /[0-9]/.test(text)) return text;
-        }
-    },
 
     openBackupCreate: () => {
         const modal = AdminBoard.openDialog({
@@ -63,51 +92,37 @@ Object.assign(AdminBoard, {
             size: 'sm',
             body: `
                 <p class="hint">${Lang.t('backupCreateIntro')}</p>
-                <div class="field"><label for="bk-pass">${Lang.t('backupPassphrase')}</label><input id="bk-pass" type="password" autocomplete="new-password" minlength="16" maxlength="1024"><p class="hint">${Lang.t('backupPassphraseHint')}</p>
-                    <button type="button" class="btn-ghost btn-sm" id="bk-generate">${Icon('key-round', 14)}${Lang.t('backupPassphraseGenerate')}</button></div>
-                <div class="field" id="bk-generated" hidden><p class="hint">${Lang.t('backupPassphraseGenerated')}</p><div class="code-copy"><pre class="update-guide-code backup-hash"><code id="bk-generated-text"></code></pre>${AdminBoard.copyButton()}</div></div>
-                <div class="field"><label for="bk-pass2">${Lang.t('backupPassphraseRepeat')}</label><input id="bk-pass2" type="password" autocomplete="new-password" maxlength="1024"></div>
                 <div class="field"><label for="bk-pw">${Lang.t('yourCurrentPassword')}</label><input id="bk-pw" type="password" autocomplete="current-password"></div>
                 <div class="field"><label for="bk-totp">${Lang.t('backupTotpLabel')}</label><input id="bk-totp" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="123456"></div>
                 <div class="button-row backup-actions"><button type="button" class="btn-primary" id="bk-go">${Icon('download', 15)}${Lang.t('backupCreateButton')}</button></div>
                 <p class="hint" id="bk-status" role="status"></p>`
         });
-        modal.addEventListener('click', AdminBoard.handleCopyClick);
-        modal.querySelector('#bk-generate').onclick = () => {
-            const passphrase = AdminBoard.generateBackupPassphrase();
-            modal.querySelector('#bk-pass').value = passphrase;
-            modal.querySelector('#bk-pass2').value = passphrase;
-            modal.querySelector('#bk-generated-text').textContent = passphrase;
-            modal.querySelector('#bk-generated').hidden = false;
-        };
         modal.querySelector('#bk-go').onclick = async () => {
-            const passphrase = modal.querySelector('#bk-pass').value;
-            if (passphrase.length < 16) return UI.toast(Lang.t('backupPassphraseTooShort'));
-            if (passphrase !== modal.querySelector('#bk-pass2').value) return UI.toast(Lang.t('backupPassphraseMismatch'));
             const password = modal.querySelector('#bk-pw').value;
             if (!password) return UI.toast(Lang.t('passwordRequired'));
             const button = modal.querySelector('#bk-go');
             button.disabled = true;
             modal.querySelector('#bk-status').textContent = Lang.t('backupCreating');
-            const result = await Store.createBackup({ passphrase, password, totp_code: modal.querySelector('#bk-totp').value.trim() || undefined });
+            const result = await Store.createBackup({ password, totp_code: modal.querySelector('#bk-totp').value.trim() || undefined });
             button.disabled = false;
             modal.querySelector('#bk-status').textContent = '';
             if (result.error) return UI.toast(AdminBoard.backupErrorMessage(result.error));
-            const url = URL.createObjectURL(result.blob);
+            // Der Browser laedt die Datei direkt auf die Platte; der Link gilt einmal und nur fuer dieses Konto.
             const link = document.createElement('a');
-            link.href = url;
+            link.href = result.url;
             link.download = result.name;
             document.body.appendChild(link);
             link.click();
             link.remove();
-            setTimeout(() => URL.revokeObjectURL(url), 30000);
             modal.remove();
-            AdminBoard.showBackupHash(result.hash, result.name);
+            AdminBoard.showBackupSecrets(result);
         };
-        modal.querySelector('#bk-pass').focus();
+        modal.querySelector('#bk-pw').focus();
     },
 
-    showBackupHash: (hash, name) => {
+    // Passphrase und Hash gibt es nur jetzt: der Server speichert die Passphrase nicht. Deshalb schliesst der
+    // Dialog erst nach der Bestaetigung, nicht durch einen Klick daneben.
+    showBackupSecrets: ({ hash, passphrase, name }) => {
         const modal = AdminBoard.openDialog({
             id: 'backup-hash-modal',
             title: Lang.t('backupCreatedTitle'),
@@ -115,11 +130,18 @@ Object.assign(AdminBoard, {
             size: 'sm',
             body: `
                 <div class="callout callout-info">${Utils.esc(Lang.format('backupCreatedIntro', { name }))}</div>
+                <label class="backup-hash-label">${Lang.t('backupPassphrase')}</label>
+                <div class="code-copy"><pre class="update-guide-code backup-hash"><code>${Utils.esc(passphrase)}</code></pre>${AdminBoard.copyButton()}</div>
                 <label class="backup-hash-label">${Lang.t('backupHashLabel')}</label>
                 <div class="code-copy"><pre class="update-guide-code backup-hash"><code>${Utils.esc(hash)}</code></pre>${AdminBoard.copyButton()}</div>
-                <p class="hint">${Lang.t('backupHashHint')}</p>`
+                <p class="hint">${Lang.t('backupHashHint')}</p>
+                <label class="check-row"><input type="checkbox" id="bk-stored"><span>${Lang.t('backupSecretsStored')}</span></label>
+                <div class="button-row backup-actions"><button type="button" class="btn-primary" id="bk-done" disabled>${Icon('check', 15)}${Lang.t('backupDone')}</button></div>`
         });
-        modal.addEventListener('click', AdminBoard.handleCopyClick);
+        modal.onclick = AdminBoard.handleCopyClick;
+        modal.querySelector('[data-dialog-close]').hidden = true;
+        modal.querySelector('#bk-stored').onchange = event => { modal.querySelector('#bk-done').disabled = !event.target.checked; };
+        modal.querySelector('#bk-done').onclick = () => modal.remove();
     },
 
     // Hinweise aus dem Kopf der hochgeladenen Sicherung (Version, Herkunft) -- vor dem Einspielen.
