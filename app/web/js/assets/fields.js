@@ -8,6 +8,7 @@ Contributors: see CONTRIBUTORS.md and CHANGES.md.
 */
 // Asset-Verwaltung: frei definierbare Felder je Kategorie -- Eingabe im Geraeteformular, Anzeige und der
 // Felddesigner der Administration. Geprueft wird zusaetzlich auf dem Server (domain/devices.ts).
+import { Utils } from '../utils.js';
 import { Icon } from '../utils.js';
 import { Lang } from '../lang.js';
 import { A, Api, esc, fmtDay, fmtMoney, label, pathOf, treeOptions, userName, userOptions } from './core.js';
@@ -30,8 +31,8 @@ export function fieldInputs(fields, values = {}, { canRestricted = false, creati
         let input;
         switch (field.type) {
             case 'textarea': input = `<textarea ${attrs} rows="3" maxlength="5000">${esc(text)}</textarea>`; break;
-            case 'number': input = `<input type="number" ${attrs} value="${esc(text)}"${field.min != null ? ` min="${field.min}"` : ''}${field.max != null ? ` max="${field.max}"` : ''} step="any">`; break;
-            case 'currency': input = `<input type="number" ${attrs} value="${esc(text)}" step="0.01" min="${field.min ?? 0}">`; break;
+            case 'number': input = `<input type="number" ${attrs} value="${esc(text)}"${field.min != null ? ` min="${Number(field.min)}"` : ''}${field.max != null ? ` max="${Number(field.max)}"` : ''} step="any">`; break;
+            case 'currency': input = `<input type="number" ${attrs} value="${esc(text)}" step="0.01" min="${Utils.esc(field.min ?? 0)}">`; break;
             case 'date': input = `<input type="date" ${attrs} value="${esc(text)}">`; break;
             case 'datetime': input = `<input type="datetime-local" ${attrs} value="${esc(text)}">`; break;
             case 'checkbox': input = `<label class="check-row compact"><input type="checkbox" ${attrs}${value === true ? ' checked' : ''}><span>${esc(field.help || field.label)}</span></label>`; break;
@@ -43,10 +44,10 @@ export function fieldInputs(fields, values = {}, { canRestricted = false, creati
             case 'device': input = `<input type="text" ${attrs} data-device-ref data-id="${esc(text)}" placeholder="${esc(Lang.t('assetDeviceRefPlaceholder'))}" autocomplete="off"><small class="hint" data-ref-label></small>`; break;
             case 'url': input = `<input type="url" ${attrs} value="${esc(text)}" maxlength="500" placeholder="https://">`; break;
             case 'email': input = `<input type="email" ${attrs} value="${esc(text)}" maxlength="254">`; break;
-            case 'auto': input = `<input type="text" id="${id(field.key)}" value="${esc(text || Lang.t('assetAutoValue'))}" disabled>`; break;
+            case 'auto': input = `<input type="text" id="${Utils.esc(id(field.key))}" value="${esc(text || Lang.t('assetAutoValue'))}" disabled>`; break;
             default: input = `<input type="text" ${attrs} value="${esc(text)}" maxlength="500"${field.pattern ? ` pattern="${esc(field.pattern)}"` : ''}>`;
         }
-        return `<div class="field${wide}"><label for="${id(field.key)}">${esc(field.label)}${field.required ? ' *' : ''}</label>${input}
+        return `<div class="field${wide}"><label for="${Utils.esc(id(field.key))}">${esc(field.label)}${field.required ? ' *' : ''}</label>${input}
             ${field.help && field.type !== 'checkbox' ? `<small class="hint">${esc(field.help)}</small>` : ''}</div>`;
     }).join('')}</div>`;
 }

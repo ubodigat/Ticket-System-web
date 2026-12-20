@@ -8,6 +8,7 @@ Contributors: see CONTRIBUTORS.md and CHANGES.md.
 */
 // Etiketten: Darstellung einer Vorlage als SVG in Millimetern (Vorschau, Druck und PDF ueber den Druckdialog des
 // Browsers), Code 128, QR-Codes vom Server, ZPL fuer Thermodrucker, A4-Bogen und Druckprofile.
+import { Utils } from '../utils.js';
 import { Icon } from '../utils.js';
 import { Lang } from '../lang.js';
 import { Store } from '../store.js';
@@ -374,7 +375,7 @@ export async function openLabelPrint({ target = 'device', ids = [] } = {}) {
         id: 'asset-print-dialog', icon: 'printer', size: 'lg', title: Lang.format('assetPrintTitle', { count: targets.length }),
         body: `<div class="asset-print">
             <div class="asset-print-options">
-                <div class="field"><label for="pr-template">${esc(Lang.t('assetTemplate'))}</label><select id="pr-template">${fitting.map(t => `<option value="${esc(t.id)}"${t.id === template.id ? ' selected' : ''}>${esc(t.name)} (${esc(label('assetLabelKind_', t.kind))}, v${t.version})</option>`).join('')}</select></div>
+                <div class="field"><label for="pr-template">${esc(Lang.t('assetTemplate'))}</label><select id="pr-template">${fitting.map(t => `<option value="${esc(t.id)}"${t.id === template.id ? ' selected' : ''}>${esc(t.name)} (${esc(label('assetLabelKind_', t.kind))}, v${Utils.esc(t.version)})</option>`).join('')}</select></div>
                 <div class="field"><label for="pr-profile">${esc(Lang.t('assetPrintProfile'))}</label><div class="asset-inline"><select id="pr-profile"><option value="">${esc(Lang.t('assetProfileDefault'))}</option>${profiles.map((p, i) => `<option value="${i}"${i === 0 ? ' selected' : ''}>${esc(p.name)}</option>`).join('')}</select>
                     <button type="button" class="btn-ghost btn-icon btn-sm" id="pr-profile-save" title="${esc(Lang.t('assetProfileSave'))}" aria-label="${esc(Lang.t('assetProfileSave'))}">${Icon('save', 14)}</button>
                     <button type="button" class="btn-ghost btn-icon btn-sm" id="pr-profile-delete" title="${esc(Lang.t('delete'))}" aria-label="${esc(Lang.t('delete'))}">${Icon('trash-2', 14)}</button></div></div>

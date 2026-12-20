@@ -71,7 +71,8 @@ export function deviceConfigFrom(config: Record<string, any> | null | undefined)
     warrantyWarningDays: Number.isInteger(stored.warrantyWarningDays) ? stored.warrantyWarningDays : 30,
     currency: typeof stored.currency === 'string' && /^[A-Z]{3}$/.test(stored.currency) ? stored.currency : 'EUR',
     defectCategory: typeof stored.defectCategory === 'string' ? stored.defectCategory : '',
-    statuses: statuses.success ? statuses.data : DEFAULT_STATUSES.map(status => ({ ...status })),
+    statuses: statuses.success ? statuses.data.map(({ label, ...status }) => label === undefined ? status : { ...status, label })
+      : DEFAULT_STATUSES.map(status => ({ ...status })),
     transitions: transitions.success ? transitions.data : {}
   };
 }

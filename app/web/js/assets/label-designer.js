@@ -53,7 +53,7 @@ export async function renderLabels(root) {
                     <div class="asset-template-preview">${t.design ? labelSvg(t.design, sampleData(), { className: 'asset-preview-svg' }) : ''}</div>
                     <div class="asset-template-meta">
                         <strong>${esc(t.name)}</strong>
-                        <span class="hint">${esc(label('assetLabelKind_', t.kind))} · ${t.design ? `${t.design.width} × ${t.design.height} mm` : ''} · v${t.version}${t.is_default ? ` · ${esc(Lang.t('assetDefault'))}` : ''}</span>
+                        <span class="hint">${esc(label('assetLabelKind_', t.kind))} · ${Utils.esc(t.design ? `${t.design.width} × ${t.design.height} mm` : '')} · v${Utils.esc(t.version)}${t.is_default ? ` · ${esc(Lang.t('assetDefault'))}` : ''}</span>
                     </div>
                     ${A.can.labels ? `<div class="asset-template-actions">
                         <a class="btn-secondary btn-sm" href="#label/${esc(t.id)}">${Icon('pencil', 14)}<span>${esc(Lang.t('edit'))}</span></a>
@@ -66,8 +66,8 @@ export async function renderLabels(root) {
             <h2 class="asset-card-title">${esc(Lang.t('assetPrintHistory'))}</h2>
             ${jobs.length ? `<div class="asset-table-wrap"><table class="asset-table"><thead><tr><th>${esc(Lang.t('assetDate'))}</th><th>${esc(Lang.t('assetTemplate'))}</th>
                 <th>${esc(Lang.t('assetOutput'))}</th><th class="col-num">${esc(Lang.t('assetQuantity'))}</th><th>${esc(Lang.t('assetPrintedBy'))}</th></tr></thead><tbody>${jobs.map(job => `
-                <tr><td>${esc(fmtDateTime(job.created_at))}</td><td>${esc(job.template_name)} <span class="hint">v${job.template_version}</span></td>
-                    <td>${esc(label('assetOutput_', job.output))} · ${esc(label('assetTarget_', job.target_type))}</td><td class="col-num">${job.item_count}</td><td>${esc(job.printed_by_username)}</td></tr>`).join('')}
+                <tr><td>${esc(fmtDateTime(job.created_at))}</td><td>${esc(job.template_name)} <span class="hint">v${Utils.esc(job.template_version)}</span></td>
+                    <td>${esc(label('assetOutput_', job.output))} · ${esc(label('assetTarget_', job.target_type))}</td><td class="col-num">${Utils.esc(job.item_count)}</td><td>${esc(job.printed_by_username)}</td></tr>`).join('')}
             </tbody></table></div>` : `<p class="hint">${esc(Lang.t('assetNoPrintJobs'))}</p>`}
         </section>`;
     root.querySelector('#lb-new')?.addEventListener('click', () => openNewTemplate());
@@ -154,7 +154,7 @@ export async function renderDesigner(root, id) {
             <div class="ld-top">
                 <input type="text" id="ld-name" class="ld-name" maxlength="128" value="${esc(st.name)}" aria-label="${esc(Lang.t('name'))}">
                 <select id="ld-kind" aria-label="${esc(Lang.t('assetLabelKind'))}">${LABEL_KINDS.map(kind => `<option value="${kind}"${kind === st.kind ? ' selected' : ''}>${esc(label('assetLabelKind_', kind))}</option>`).join('')}</select>
-                <span class="hint" id="ld-version">v${st.version}</span>
+                <span class="hint" id="ld-version">v${Utils.esc(st.version)}</span>
                 <span class="toolbar-spacer"></span>
                 <button type="button" class="btn-ghost btn-sm" id="ld-versions">${Icon('history', 14)}<span>${esc(Lang.t('assetVersions'))}</span></button>
                 <button type="button" class="btn-ghost btn-sm" id="ld-sample">${Icon('scan-eye', 14)}<span>${esc(Lang.t('assetPreviewWithDevice'))}</span></button>
@@ -207,11 +207,11 @@ export async function renderDesigner(root, id) {
         const grid = d.grid || 1;
         const content = labelSvg(d, st.data, { editing: true }).replace(/^<svg[^>]*>/, '').replace(/<\/svg>\s*$/, '');
         const handles = selectionOverlay();
-        canvas.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" class="ld-svg" width="${Math.round(d.width * px)}" height="${Math.round(d.height * px)}" viewBox="0 0 ${d.width} ${d.height}">
-            <defs><pattern id="ld-grid" width="${grid}" height="${grid}" patternUnits="userSpaceOnUse"><path d="M ${grid} 0 L 0 0 0 ${grid}" fill="none" stroke="#9aa4b5" stroke-width="${0.6 / px}" opacity="0.55"/></pattern></defs>
+        canvas.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" class="ld-svg" width="${Math.round(d.width * px)}" height="${Math.round(d.height * px)}" viewBox="0 0 ${Utils.esc(d.width)} ${Utils.esc(d.height)}">
+            <defs><pattern id="ld-grid" width="${Utils.esc(grid)}" height="${Utils.esc(grid)}" patternUnits="userSpaceOnUse"><path d="M ${Utils.esc(grid)} 0 L 0 0 0 ${Utils.esc(grid)}" fill="none" stroke="#9aa4b5" stroke-width="${0.6 / px}" opacity="0.55"/></pattern></defs>
             ${content}
-            ${st.showGrid ? `<rect x="0" y="0" width="${d.width}" height="${d.height}" fill="url(#ld-grid)" pointer-events="none"/>` : ''}
-            <rect x="0" y="0" width="${d.width}" height="${d.height}" fill="none" stroke="#6b7385" stroke-width="${1 / px}" pointer-events="none"/>
+            ${st.showGrid ? `<rect x="0" y="0" width="${Utils.esc(d.width)}" height="${Utils.esc(d.height)}" fill="url(#ld-grid)" pointer-events="none"/>` : ''}
+            <rect x="0" y="0" width="${Utils.esc(d.width)}" height="${Utils.esc(d.height)}" fill="none" stroke="#6b7385" stroke-width="${1 / px}" pointer-events="none"/>
             ${handles}</svg>`;
         $('#ld-zoom-fit').textContent = `${Math.round(st.zoom * 100)} %`;
         root.querySelector('[data-tool="grid"]').classList.toggle('is-on', st.showGrid);
@@ -226,11 +226,11 @@ export async function renderDesigner(root, id) {
         if (!items.length) return '';
         const px = MM * st.zoom;
         const stroke = 1.2 / px; const size = 8 / px;
-        let out = items.map(el => `<rect x="${el.x}" y="${el.y}" width="${Math.max(el.w, 0.01)}" height="${Math.max(el.h, 0.01)}" fill="none" stroke="#2f80ed" stroke-width="${stroke}" stroke-dasharray="${3 / px} ${2 / px}" pointer-events="none"${el.rotation ? ` transform="rotate(${el.rotation} ${el.x + el.w / 2} ${el.y + el.h / 2})"` : ''}/>`).join('');
+        let out = items.map(el => `<rect x="${el.x}" y="${el.y}" width="${Math.max(el.w, 0.01)}" height="${Math.max(el.h, 0.01)}" fill="none" stroke="#2f80ed" stroke-width="${stroke}" stroke-dasharray="${3 / px} ${2 / px}" pointer-events="none"${el.rotation ? ` transform="rotate(${Number(el.rotation)} ${Number(el.x) + el.w / 2} ${Number(el.y) + el.h / 2})"` : ''}/>`).join('');
         if (items.length === 1 && !items[0].locked) {
             const el = items[0];
             const points = { nw: [0, 0], n: [0.5, 0], ne: [1, 0], e: [1, 0.5], se: [1, 1], s: [0.5, 1], sw: [0, 1], w: [0, 0.5] };
-            const rotate = el.rotation ? ` transform="rotate(${el.rotation} ${el.x + el.w / 2} ${el.y + el.h / 2})"` : '';
+            const rotate = el.rotation ? ` transform="rotate(${Number(el.rotation)} ${Number(el.x) + el.w / 2} ${Number(el.y) + el.h / 2})"` : '';
             out += `<g${rotate}>${Object.entries(points).map(([key, [fx, fy]]) => `<rect class="ld-handle ld-h-${key}" data-handle="${key}" x="${el.x + el.w * fx - size / 2}" y="${el.y + el.h * fy - size / 2}" width="${size}" height="${size}" fill="#ffffff" stroke="#2f80ed" stroke-width="${stroke}"/>`).join('')}
                 <line x1="${el.x + el.w / 2}" y1="${el.y}" x2="${el.x + el.w / 2}" y2="${el.y - 14 / px}" stroke="#2f80ed" stroke-width="${stroke}" pointer-events="none"/>
                 <circle class="ld-handle ld-rotate" data-handle="rotate" cx="${el.x + el.w / 2}" cy="${el.y - 14 / px}" r="${size / 1.6}" fill="#2f80ed"/></g>`;
@@ -343,8 +343,8 @@ export async function renderDesigner(root, id) {
     const shapeProps = (el, rect) => `
         <label class="ld-prop"><span><input type="checkbox" data-shape="fillOn"${el.fill ? ' checked' : ''}> ${esc(Lang.t('assetFill'))}</span><input type="color" data-shape="fill" value="${esc(el.fill || '#000000')}"></label>
         <label class="ld-prop"><span><input type="checkbox" data-shape="strokeOn"${el.stroke ? ' checked' : ''}> ${esc(Lang.t('assetStroke'))}</span><input type="color" data-shape="stroke" value="${esc(el.stroke || '#000000')}"></label>
-        <label class="ld-prop"><span>${esc(Lang.t('assetStrokeWidth'))}</span><input type="number" data-shape="strokeWidth" min="0" max="10" step="0.05" value="${el.strokeWidth ?? 0.3}"></label>
-        ${rect ? `<label class="ld-prop"><span>${esc(Lang.t('assetRadius'))}</span><input type="number" data-shape="radius" min="0" max="50" step="0.1" value="${el.radius || 0}"></label>` : ''}`;
+        <label class="ld-prop"><span>${esc(Lang.t('assetStrokeWidth'))}</span><input type="number" data-shape="strokeWidth" min="0" max="10" step="0.05" value="${Utils.esc(el.strokeWidth ?? 0.3)}"></label>
+        ${rect ? `<label class="ld-prop"><span>${esc(Lang.t('assetRadius'))}</span><input type="number" data-shape="radius" min="0" max="50" step="0.1" value="${Utils.esc(el.radius || 0)}"></label>` : ''}`;
     const refreshQr = async () => { await prepareQr(st.design, [st.data]); draw(); };
 
     // Elemente hinzufuegen.
@@ -573,8 +573,8 @@ export async function renderDesigner(root, id) {
         const modal = dialog({
             id: 'asset-template-versions', icon: 'history', size: 'md', title: Lang.t('assetVersions'),
             body: `<ul class="asset-link-list">${(versions.data.versions || []).map(v => `
-                <li><span><strong>v${v.version}</strong> <span class="hint">${esc(v.created_by_username || '')} · ${esc(fmtDateTime(v.created_at))}</span></span>
-                    ${v.version === st.version ? `<span class="asset-tag">${esc(Lang.t('assetCurrent'))}</span>` : `<button type="button" class="btn-secondary btn-sm" data-restore="${v.version}">${Icon('rotate-ccw', 14)}<span>${esc(Lang.t('assetRestoreVersion'))}</span></button>`}</li>`).join('')}</ul>`
+                <li><span><strong>v${Utils.esc(v.version)}</strong> <span class="hint">${esc(v.created_by_username || '')} · ${esc(fmtDateTime(v.created_at))}</span></span>
+                    ${v.version === st.version ? `<span class="asset-tag">${esc(Lang.t('assetCurrent'))}</span>` : `<button type="button" class="btn-secondary btn-sm" data-restore="${Utils.esc(v.version)}">${Icon('rotate-ccw', 14)}<span>${esc(Lang.t('assetRestoreVersion'))}</span></button>`}</li>`).join('')}</ul>`
         });
         modal.querySelectorAll('[data-restore]').forEach(btn => btn.onclick = async () => {
             if (st.dirty && !(await confirmAction(Lang.t('assetDiscardChanges')))) return;

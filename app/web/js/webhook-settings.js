@@ -145,7 +145,7 @@ function openEditor(hook) {
                 <div class="field"><label for="wh-priority">${t('webhookMinPriority')}</label><select id="wh-priority"><option value="">${t('webhookAllPriorities')}</option>
                     ${PRIORITIES.map(priority => `<option value="${priority}"${priority === h.min_priority ? ' selected' : ''}>${Utils.esc(Lang.prio(priority))}</option>`).join('')}</select></div>
                 <div class="field" id="wh-hour-field"><label for="wh-hour">${t('webhookDailyHour')}</label><select id="wh-hour">${Array.from({ length: 24 }, (_, hour) =>
-                    `<option value="${hour}"${hour === (h.daily_hour ?? 8) ? ' selected' : ''}>${String(hour).padStart(2, '0')}:00</option>`).join('')}</select></div>
+                    `<option value="${Utils.esc(hour)}"${hour === (h.daily_hour ?? 8) ? ' selected' : ''}>${Utils.esc(String(hour).padStart(2, '0'))}:00</option>`).join('')}</select></div>
                 <div class="field"><label for="wh-language">${t('webhookLanguage')}</label><select id="wh-language"><option value="de"${h.language === 'de' ? ' selected' : ''}>Deutsch</option><option value="en"${h.language === 'en' ? ' selected' : ''}>English</option></select></div>
             </div>
             <label class="check-row"><input type="checkbox" id="wh-details"${h.include_details ? ' checked' : ''}><span class="check-text"><strong>${t('webhookDetails')}</strong><span>${t('webhookDetailsHint')}</span></span></label>

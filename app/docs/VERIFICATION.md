@@ -1,8 +1,14 @@
 # Prüfstand und Grenzen
 
-Stand: 19.12.2026. Diese Seite nennt, was automatisch geprüft wird und was jede Installation selbst prüfen
+Stand: 20.12.2026. Diese Seite nennt, was automatisch geprüft wird und was jede Installation selbst prüfen
 muss. Erfolgreiche Tests und ein leerer Schwachstellenscan garantieren weder Fehlerfreiheit noch das Fehlen
 aller Sicherheitslücken.
+
+CI-Korrektur vom 20.12.2026: Typecheck und Produktions-Build bestehen lokal. Der vollständige
+Server-Testlauf besteht in `Europe/Berlin` und UTC: jeweils 83 Dateien, 1.218 bestandene und vier
+übersprungene Tests. Verwendet wurden die vorhandenen lokalen Werkzeuge; es wurde nichts installiert.
+Echte MariaDB-/Container-Integration und Image-Scan wurden lokal nicht ausgeführt und müssen
+nach Veröffentlichung in GitHub Actions bestätigt werden.
 
 ## Automatisch in der CI bei jeder Änderung
 

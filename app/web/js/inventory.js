@@ -8,6 +8,7 @@ Contributors: see CONTRIBUTORS.md and CHANGES.md.
 */
 // Modul Geraeteverwaltung: die Seite inventar.html. Ein kleiner Hash-Router verteilt auf die Bereiche in js/assets/.
 // Grundeinstellungen (Nummernkreis, Waehrung, Sichtbarkeit fuer Benutzer) stehen in den Systemeinstellungen.
+import { Utils } from './utils.js';
 import { q, Icon } from './utils.js';
 import { Lang } from './lang.js';
 import { Store } from './store.js';
@@ -71,7 +72,7 @@ async function renderPeople(root) {
             <div class="asset-table-wrap"><table class="asset-table"><thead><tr><th>${esc(Lang.t('name'))}</th><th>${esc(Lang.t('assetUsername'))}</th><th>${esc(Lang.t('location'))}</th><th class="num">${esc(Lang.t('assetDevicesCount'))}</th></tr></thead>
             <tbody>${people.map(({ user, count }) => `<tr data-search="${esc(`${user.name || ''} ${user.username}`.toLowerCase())}">
                 <td>${count ? `<a href="#devices?user=${esc(user.id)}">${esc(userName(user.id))}</a>` : esc(userName(user.id))}</td><td class="asset-mono">${esc(user.username)}</td>
-                <td>${esc((user.locationIds || []).map(id => A.locations.find(l => l.id === id)?.name).filter(Boolean).join(', ') || '–')}</td><td class="num">${count}</td></tr>`).join('')}</tbody></table></div>
+                <td>${esc((user.locationIds || []).map(id => A.locations.find(l => l.id === id)?.name).filter(Boolean).join(', ') || '–')}</td><td class="num">${Utils.esc(count)}</td></tr>`).join('')}</tbody></table></div>
         </section>`;
     const search = root.querySelector('#pp-q');
     search.oninput = () => { const needle = search.value.trim().toLowerCase(); root.querySelectorAll('tr[data-search]').forEach(row => { row.hidden = !!needle && !row.dataset.search.includes(needle); }); };

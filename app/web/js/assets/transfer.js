@@ -9,6 +9,7 @@ Contributors: see CONTRIBUTORS.md and CHANGES.md.
 // Import und Export der Geraeteliste: CSV, Excel (.xlsx, ohne Fremdbibliothek) und PDF (Druckdialog des Browsers).
 // Beim Import werden Namen (Kategorie, Status, Standort, Person ...) im Browser auf IDs abgebildet; der Server prueft
 // jede Zeile erneut, zuerst als Probelauf.
+import { Utils } from '../utils.js';
 import { Icon } from '../utils.js';
 import { Lang } from '../lang.js';
 import { Store } from '../store.js';
@@ -98,15 +99,15 @@ const colName = index => { let name = ''; let n = index + 1; while (n > 0) { con
 
 export function xlsxBlob(headers, rows, sheetName = 'Inventar') {
     const cell = (value, ref, header = false) => {
-        if (typeof value === 'number' && Number.isFinite(value)) return `<c r="${ref}"${header ? ' s="1"' : ''}><v>${value}</v></c>`;
-        return `<c r="${ref}" t="inlineStr"${header ? ' s="1"' : ''}><is><t xml:space="preserve">${xmlEsc(value)}</t></is></c>`;
+        if (typeof value === 'number' && Number.isFinite(value)) return `<c r="${Utils.esc(ref)}"${header ? ' s="1"' : ''}><v>${Utils.esc(value)}</v></c>`;
+        return `<c r="${Utils.esc(ref)}" t="inlineStr"${header ? ' s="1"' : ''}><is><t xml:space="preserve">${xmlEsc(value)}</t></is></c>`;
     };
     const sheetRows = [headers, ...rows].map((row, r) => `<row r="${r + 1}">${row.map((value, c) => cell(value, `${colName(c)}${r + 1}`, r === 0)).join('')}</row>`).join('');
     const widths = headers.map((h, c) => Math.min(60, Math.max(8, ...[h, ...rows.slice(0, 200).map(row => row[c])].map(v => String(v ?? '').length + 2))));
     const sheet = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">`
         + `<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>`
-        + `<cols>${widths.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join('')}</cols>`
-        + `<sheetData>${sheetRows}</sheetData>${rows.length ? `<autoFilter ref="A1:${colName(headers.length - 1)}${rows.length + 1}"/>` : ''}</worksheet>`;
+        + `<cols>${widths.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${Utils.esc(w)}" customWidth="1"/>`).join('')}</cols>`
+        + `<sheetData>${sheetRows}</sheetData>${rows.length ? `<autoFilter ref="A1:${Utils.esc(colName(headers.length - 1))}${rows.length + 1}"/>` : ''}</worksheet>`;
     const files = [
         { name: '[Content_Types].xml', data: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>' },
         { name: '_rels/.rels', data: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>' },
@@ -446,7 +447,7 @@ export function openImport(onDone) {
                 <div class="asset-kpi"><span>${esc(Lang.t('assetImportUpdate'))}</span><strong>${count('update')}</strong></div>
                 <div class="asset-kpi${errors.length ? ' is-bad' : ''}"><span>${esc(Lang.t('assetImportSkip'))}</span><strong>${errors.length}</strong></div></div>
             ${errors.length ? `<div class="asset-table-wrap asset-scroll"><table class="asset-table"><thead><tr><th>${esc(Lang.t('assetImportLine'))}</th><th>${esc(Lang.t('assetImportProblem'))}</th></tr></thead>
-                <tbody>${errors.slice(0, 300).map(r => `<tr><td class="num">${r.line}</td><td>${esc(r.local ? r.error : label('assetError_', r.error))}${problemText(r) ? ` <span class="hint">(${esc(problemText(r))})</span>` : ''}</td></tr>`).join('')}</tbody></table></div>` : ''}`;
+                <tbody>${errors.slice(0, 300).map(r => `<tr><td class="num">${Utils.esc(r.line)}</td><td>${esc(r.local ? r.error : label('assetError_', r.error))}${problemText(r) ? ` <span class="hint">(${esc(problemText(r))})</span>` : ''}</td></tr>`).join('')}</tbody></table></div>` : ''}`;
     };
     check.onclick = async () => {
         if (!mapping.includes('name') && modal.querySelector('#im-mode').value === 'create') return UI.toast(Lang.t('assetImportNeedName'));

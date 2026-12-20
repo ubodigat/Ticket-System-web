@@ -315,8 +315,8 @@ export function registerDeviceRoutes(app: FastifyInstance, deps: TicketsRouteDep
         const config = await loadDeviceConfig(app.db);
         const today = todayIso();
         const until = new Date(Date.now() + config.warrantyWarningDays * 86_400_000).toISOString().slice(0, 10);
-        query = filter.warranty === 'expired' ? query.where('devices.warranty_until', '<', today)
-          : query.where('devices.warranty_until', '>=', today).where('devices.warranty_until', '<=', until);
+        query = filter.warranty === 'expired' ? query.where('devices.warranty_until', '<', new Date(today))
+          : query.where('devices.warranty_until', '>=', new Date(today)).where('devices.warranty_until', '<=', new Date(until));
       }
       if (filter.q) {
         const like = `%${escapeLike(filter.q)}%`;

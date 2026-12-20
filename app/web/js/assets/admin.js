@@ -8,6 +8,7 @@ Contributors: see CONTRIBUTORS.md and CHANGES.md.
 */
 // Administration der Asset-Verwaltung: Kategorien mit eigenen Feldern, Status und erlaubte Uebergaenge,
 // Organisationseinheiten und Standortbaum. Grundeinstellungen (Nummernkreis, Waehrung ...) bleiben in den Systemeinstellungen.
+import { Utils } from '../utils.js';
 import { Icon } from '../utils.js';
 import { Lang } from '../lang.js';
 import { Store } from '../store.js';
@@ -57,7 +58,7 @@ async function renderCategories(pane) {
             <tbody>${categories.map(c => `<tr data-id="${esc(c.id)}" data-search="${esc(`${c.name} ${c.inventory_prefix || ''}`)}"${c.archived ? ' class="is-muted"' : ''}>
                 <td>${Icon(c.icon || 'package', 15)} <button type="button" class="link-button" data-edit>${esc(c.name)}</button>${c.archived ? ` <span class="asset-tag is-muted">${esc(Lang.t('assetArchived'))}</span>` : ''}</td>
                 <td class="asset-mono">${esc(c.inventory_prefix || A.config.inventoryPrefix)}</td><td class="num">${(c.fields || []).length}</td>
-                <td class="num"><a href="#devices?category=${esc(c.id)}">${c.device_count}</a></td>
+                <td class="num"><a href="#devices?category=${esc(c.id)}">${Utils.esc(c.device_count)}</a></td>
                 <td class="asset-row-actions"><button type="button" class="btn-ghost btn-sm" data-archive>${esc(Lang.t(c.archived ? 'assetRestore' : 'assetArchive'))}</button>
                     <button type="button" class="btn-ghost btn-icon btn-sm" data-delete title="${esc(Lang.t('delete'))}" aria-label="${esc(Lang.t('delete'))}"${c.device_count ? ' disabled' : ''}>${Icon('trash-2', 14)}</button></td></tr>`).join('')}</tbody></table></div>`
             : emptyState('shapes', Lang.t('assetNoCategoriesYet'))}

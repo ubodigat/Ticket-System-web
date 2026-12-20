@@ -152,7 +152,7 @@ async function deviceCounts(db: Kysely<Database>, now: Date): Promise<NonNullabl
     ]).where('archived_at', 'is', null).executeTakeFirstOrThrow(),
     db.selectFrom('asset_maintenance_plans').innerJoin('devices', 'devices.id', 'asset_maintenance_plans.device_id')
       .select(sql<number>`COUNT(*)`.as('count')).where('asset_maintenance_plans.active', '=', true)
-      .where('asset_maintenance_plans.next_due', '<', today).where('devices.archived_at', 'is', null).executeTakeFirstOrThrow()
+      .where('asset_maintenance_plans.next_due', '<', new Date(today)).where('devices.archived_at', 'is', null).executeTakeFirstOrThrow()
   ]);
   return {
     total: Number(devices.total), inUse: Number(devices.in_use ?? 0), inStock: Number(devices.in_stock ?? 0), maintenance: Number(devices.maintenance ?? 0),

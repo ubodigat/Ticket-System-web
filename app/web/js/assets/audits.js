@@ -8,6 +8,7 @@ Contributors: see CONTRIBUTORS.md and CHANGES.md.
 */
 // Inventuren: Soll-Bestand eines Standorts (mit Unterstandorten) oder einer Kategorie anlegen, Geraete scannen,
 // Fehlendes und Unerwartetes auswerten und beim Abschluss Orte, Zustaende und Status uebernehmen.
+import { Utils } from '../utils.js';
 import { Icon } from '../utils.js';
 import { Lang } from '../lang.js';
 import { UI } from '../ui.js';
@@ -64,7 +65,7 @@ export async function renderAudits(root) {
                 <td>${esc([audit.location_id ? pathOf(A.locations, audit.location_id) : Lang.t('assetAllLocations'), audit.category_id ? categoryName(audit.category_id) : ''].filter(Boolean).join(' · '))}</td>
                 <td><span class="asset-status tone-${audit.status === 'open' ? 'info' : 'neutral'}">${esc(Lang.t(audit.status === 'open' ? 'assetAuditOpen' : 'assetAuditClosed'))}</span></td>
                 <td>${progress(audit)}<small class="hint">${esc(Lang.format('assetFoundOf', { found: audit.found, expected: audit.expected }))}</small></td>
-                <td class="num">${audit.missing}</td><td class="num">${audit.unexpected}</td>
+                <td class="num">${Utils.esc(audit.missing)}</td><td class="num">${Utils.esc(audit.unexpected)}</td>
                 <td>${esc(fmtDateTime(audit.created_at))}<br><small class="hint">${esc(audit.created_by_username)}</small></td></tr>`).join('')}</tbody></table></div>`
             : emptyState('clipboard-check', Lang.t('assetNoAudits'))}
         </section>`;

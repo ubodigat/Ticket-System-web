@@ -236,7 +236,7 @@ async function processDue(deps: WebhookDeps): Promise<number> {
   const due = await deps.db.selectFrom('webhook_deliveries').innerJoin('webhooks', 'webhooks.id', 'webhook_deliveries.webhook_id')
     .select([...HOOK_COLUMNS, 'webhook_deliveries.id as delivery_id', 'webhook_deliveries.event', 'webhook_deliveries.payload_json', 'webhook_deliveries.attempts'])
     .where('webhook_deliveries.delivered_at', 'is', null).where('webhook_deliveries.failed_at', 'is', null)
-    .where('webhook_deliveries.next_attempt_at', '<=', mysqlTimestamp()).where('webhooks.active', '=', true)
+    .where('webhook_deliveries.next_attempt_at', '<=', new Date()).where('webhooks.active', '=', true)
     .orderBy('webhook_deliveries.next_attempt_at', 'asc').limit(BATCH).execute();
   if (!due.length) return 0;
   let processed = 0;

@@ -173,7 +173,7 @@ export function treeOptions(nodes, selected, { empty = null, exclude = null, inc
     const blocked = exclude ? descendants(nodes, exclude) : [];
     return (empty !== null ? `<option value="">${esc(empty)}</option>` : '') + treeOrder(nodes)
         .filter(({ node }) => (includeArchived || !node.archived || node.id === selected) && !blocked.includes(node.id))
-        .map(({ node, depth }) => `<option value="${esc(node.id)}"${node.id === selected ? ' selected' : ''}>${'\u2003'.repeat(depth)}${esc(node.name)}${node.code ? ` (${esc(node.code)})` : ''}</option>`).join('');
+        .map(({ node, depth }) => `<option value="${esc(node.id)}"${node.id === selected ? ' selected' : ''}>${Utils.esc('\u2003'.repeat(depth))}${esc(node.name)}${node.code ? ` (${esc(node.code)})` : ''}</option>`).join('');
 }
 export function descendants(nodes, rootId) {
     const result = [rootId];
@@ -194,7 +194,7 @@ export const statusOptions = (selected, empty = null) => (empty !== null ? `<opt
 export const CONDITIONS = ['new', 'good', 'fair', 'poor', 'defective'];
 export const conditionOptions = (selected, empty) => `<option value="">${esc(empty)}</option>`
     + CONDITIONS.map(key => `<option value="${key}"${key === selected ? ' selected' : ''}>${esc(conditionLabel(key))}</option>`).join('');
-export const enumOptions = (keys, prefix, selected) => keys.map(key => `<option value="${key}"${key === selected ? ' selected' : ''}>${esc(label(prefix, key))}</option>`).join('');
+export const enumOptions = (keys, prefix, selected) => keys.map(key => `<option value="${Utils.esc(key)}"${key === selected ? ' selected' : ''}>${esc(label(prefix, key))}</option>`).join('');
 
 // --- Meldungen, Dialoge, Dateien -------------------------------------------------------------------------
 export function errorText(result) {
@@ -249,4 +249,4 @@ export const val = (root, selector) => { const value = root.querySelector(select
 export const num = (root, selector) => { const raw = root.querySelector(selector)?.value.trim().replace(',', '.') ?? ''; if (raw === '') return null; const n = Number(raw); return Number.isFinite(n) ? n : NaN; };
 export const head = (title, hint, actions = '') => `
     <div class="asset-head"><div><h1>${esc(title)}</h1>${hint ? `<p class="hint">${esc(hint)}</p>` : ''}</div>${actions ? `<div class="asset-head-actions">${actions}</div>` : ''}</div>`;
-export const button = (id, icon, text, cls = 'btn-secondary') => `<button type="button" class="${cls}" id="${id}">${Icon(icon, 15)}<span>${esc(text)}</span></button>`;
+export const button = (id, icon, text, cls = 'btn-secondary') => `<button type="button" class="${Utils.esc(cls)}" id="${Utils.esc(id)}">${Icon(icon, 15)}<span>${esc(text)}</span></button>`;

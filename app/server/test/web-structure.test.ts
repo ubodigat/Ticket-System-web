@@ -85,7 +85,7 @@ describe('web modules', () => {
     const browser = new Set(('AbortController Array Blob Boolean CSS CustomEvent DOMException DOMParser DataTransfer Date Element Error Event File FileReader FormData Headers HTMLElement Image '
       + 'Infinity Intl JSON Map Math MutationObserver NaN Node NodeFilter Notification Number Object Option Promise Range RangeError RegExp ResizeObserver Response Set String TextDecoder TextEncoder TypeError '
       + 'URL URLSearchParams Uint8Array WeakMap WeakSet alert arguments atob btoa cancelAnimationFrame clearInterval clearTimeout confirm console crypto decodeURIComponent document encodeURIComponent '
-      + 'fetch getComputedStyle HTMLButtonElement HTMLInputElement HTMLTextAreaElement IntersectionObserver Request Uint32Array getSelection globalThis history indexedDB innerHeight innerWidth isNaN localStorage location lucide navigator parseFloat parseInt performance queueMicrotask '
+      + 'fetch getComputedStyle HTMLButtonElement HTMLInputElement HTMLSelectElement HTMLOptionElement HTMLTextAreaElement IntersectionObserver Request Uint32Array getSelection globalThis history indexedDB innerHeight innerWidth isNaN localStorage location lucide navigator parseFloat parseInt performance queueMicrotask '
       + 'requestAnimationFrame sessionStorage setInterval setTimeout structuredClone undefined window').split(' '));
     const problems: string[] = [];
     for (const [file, { ast }] of modules) {

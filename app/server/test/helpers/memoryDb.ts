@@ -15,9 +15,25 @@ export function memoryDb(tables: Record<string, any[]>) {
   expression.and = (parts: any[]) => (row: any) => parts.every(part => part(row));
   function query(table: string, operation: string) {
     tables[table] ||= []; const predicates: any[] = []; let values: any; let duplicate: any;
-    const rows = () => tables[table]!.filter(row => predicates.every(predicate => predicate(row)));
+    const joins: Array<{ table: string; left: string; right: string }> = [];
+    let columns: string[] = [];
+    const qualify = (name: string, row: any) => Object.fromEntries(Object.entries(row).map(([key, value]) => [`${name}.${key}`, value]));
+    const rows = () => {
+      let candidates = tables[table]!;
+      if (joins.length) {
+        candidates = candidates.map(row => ({ ...row, ...qualify(table, row) }));
+        for (const join of joins) candidates = candidates.flatMap(row => (tables[join.table] ?? []).flatMap(other => {
+          const combined = { ...row, ...qualify(join.table, other) };
+          return combined[join.left] === combined[join.right] ? [combined] : [];
+        }));
+      }
+      return candidates.filter(row => predicates.every(predicate => predicate(row)));
+    };
     const execute = async () => {
-      if (operation === 'select') return rows();
+      if (operation === 'select') return joins.length && columns.length ? rows().map(row => Object.fromEntries(columns.map(column => {
+        const [key, alias] = column.split(/\s+as\s+/i);
+        return [alias ?? key!.split('.').pop()!, row[key!]];
+      }))) : rows();
       if (operation === 'insert') {
         const previous = duplicate && tables[table]!.find(row => table === 'user_preferences' ? row.user_id === values.user_id : row.id === values.id);
         if (previous) Object.assign(previous, duplicate);
@@ -29,7 +45,9 @@ export function memoryDb(tables: Record<string, any[]>) {
       if (operation === 'delete') tables[table] = tables[table]!.filter(row => !selected.includes(row));
       return [{ numUpdatedRows: BigInt(selected.length), numDeletedRows: BigInt(selected.length) }];
     };
-    const chain: any = { select: () => chain, selectAll: () => chain, orderBy: () => chain, forUpdate: () => chain,
+    const chain: any = { select: (selection: string | string[]) => { columns.push(...(Array.isArray(selection) ? selection : [selection])); return chain; },
+      innerJoin: (joined: string, left: string, right: string) => { joins.push({ table: joined, left, right }); return chain; },
+      selectAll: () => chain, orderBy: () => chain, forUpdate: () => chain,
       where: (...args: any[]) => { predicates.push(typeof args[0] === 'function' ? args[0](expression) : expression(...args)); return chain; },
       values: (value: any) => { values = value; return chain; }, set: (value: any) => { values = value; return chain; },
       onDuplicateKeyUpdate: (value: any) => { duplicate = value; return chain; }, execute,

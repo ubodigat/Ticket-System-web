@@ -51,19 +51,19 @@ export function registerDeviceExtraRoutes(app: FastifyInstance, deps: TicketsRou
       const yearAgo = new Date(Date.now() - 365 * 86_400_000).toISOString().slice(0, 10);
       const maintenanceCosts = await app.db.selectFrom('asset_maintenance_records')
         .select([sql<string>`DATE_FORMAT(performed_on, '%Y-%m')`.as('month'), eb => eb.fn.sum<string>('cost').as('cost'), eb => eb.fn.countAll<number>().as('count')])
-        .where('performed_on', '>=', yearAgo).groupBy(sql`DATE_FORMAT(performed_on, '%Y-%m')`).orderBy('month', 'asc').execute();
+        .where('performed_on', '>=', new Date(yearAgo)).groupBy(sql`DATE_FORMAT(performed_on, '%Y-%m')`).orderBy('month', 'asc').execute();
       const maintenanceByDevice = await app.db.selectFrom('asset_maintenance_records').innerJoin('devices', 'devices.id', 'asset_maintenance_records.device_id')
         .select(['devices.category_id as key', eb => eb.fn.sum<string>('asset_maintenance_records.cost').as('cost')])
-        .where('asset_maintenance_records.performed_on', '>=', yearAgo).groupBy('devices.category_id').execute();
+        .where('asset_maintenance_records.performed_on', '>=', new Date(yearAgo)).groupBy('devices.category_id').execute();
       return reply.send({
         total: await count(q => q),
         archived: Number((await app.db.selectFrom('devices').select(eb => eb.fn.countAll<number>().as('n')).where('archived_at', 'is not', null).executeTakeFirst())?.n ?? 0),
         unassigned: await count(q => q.where('assigned_user_id', 'is', null)),
-        warranty_expiring: await count(q => q.where('warranty_until', '>=', today).where('warranty_until', '<=', until)),
-        warranty_expired: await count(q => q.where('warranty_until', '<', today)),
+        warranty_expiring: await count(q => q.where('warranty_until', '>=', new Date(today)).where('warranty_until', '<=', new Date(until))),
+        warranty_expired: await count(q => q.where('warranty_until', '<', new Date(today))),
         maintenance_overdue: Number((await app.db.selectFrom('asset_maintenance_plans').innerJoin('devices', 'devices.id', 'asset_maintenance_plans.device_id')
           .select(eb => eb.fn.countAll<number>().as('n')).where('asset_maintenance_plans.active', '=', true).where('devices.archived_at', 'is', null)
-          .where('asset_maintenance_plans.next_due', '<', today).executeTakeFirst())?.n ?? 0),
+          .where('asset_maintenance_plans.next_due', '<', new Date(today)).executeTakeFirst())?.n ?? 0),
         open_audits: Number((await app.db.selectFrom('inventory_audits').select(eb => eb.fn.countAll<number>().as('n')).where('status', '=', 'open').executeTakeFirst())?.n ?? 0),
         by_status: await group('status'),
         by_category: await group('category_id'),

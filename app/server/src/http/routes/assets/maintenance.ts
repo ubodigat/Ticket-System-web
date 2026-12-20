@@ -75,7 +75,7 @@ export function registerMaintenanceRoutes(app: FastifyInstance, deps: TicketsRou
           'asset_maintenance_plans.responsible_user_id', 'asset_maintenance_plans.reminder_days', 'asset_maintenance_plans.checklist_json',
           'asset_maintenance_plans.active', 'asset_maintenance_plans.reminded_for', 'devices.inventory_number', 'devices.name as device_name', 'devices.location_id'])
         .where('asset_maintenance_plans.active', '=', true).where('devices.archived_at', 'is', null)
-        .where('asset_maintenance_plans.next_due', '<=', until).orderBy('asset_maintenance_plans.next_due', 'asc').limit(1000).execute();
+        .where('asset_maintenance_plans.next_due', '<=', new Date(until)).orderBy('asset_maintenance_plans.next_due', 'asc').limit(1000).execute();
       return reply.send({ plans: plans.map(presentPlan), today: todayIso() });
     } catch (e: any) {
       return routeError(app, reply, e);
@@ -93,7 +93,7 @@ export function registerMaintenanceRoutes(app: FastifyInstance, deps: TicketsRou
         .select(['asset_maintenance_records.id', 'asset_maintenance_records.device_id', 'asset_maintenance_records.kind', 'asset_maintenance_records.title',
           'asset_maintenance_records.performed_on', 'asset_maintenance_records.result', 'asset_maintenance_records.cost', 'asset_maintenance_records.performed_by',
           'asset_maintenance_records.created_by_username', 'devices.inventory_number', 'devices.name as device_name'])
-        .where('asset_maintenance_records.performed_on', '>=', from).where('asset_maintenance_records.performed_on', '<=', to)
+        .where('asset_maintenance_records.performed_on', '>=', new Date(from)).where('asset_maintenance_records.performed_on', '<=', new Date(to))
         .orderBy('asset_maintenance_records.performed_on', 'desc').limit(2000).execute();
       return reply.send({ records: rows.map(row => ({ ...row, performed_on: dateOnly(row.performed_on), cost: moneyOut(row.cost) })) });
     } catch (e: any) {

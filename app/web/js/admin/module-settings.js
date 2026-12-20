@@ -394,15 +394,15 @@ Object.assign(AdminBoard, {
         if (!result.ok) { box.innerHTML = `<div class="empty-state compact">${Utils.esc(Store.moduleErrorMessage(result.error))}</div>`; return; }
         const data = result.data;
         const most = Math.max(1, ...data.distribution);
-        const stars = rating => `<span class="stars" aria-label="${Utils.esc(Lang.format('starsOf', { count: rating }))}">${'★'.repeat(rating)}<span class="stars-off">${'★'.repeat(5 - rating)}</span></span>`;
+        const stars = rating => `<span class="stars" aria-label="${Utils.esc(Lang.format('starsOf', { count: rating }))}">${Utils.esc('★'.repeat(rating))}<span class="stars-off">${Utils.esc('★'.repeat(5 - rating))}</span></span>`;
         box.innerHTML = `
             <div class="sat-stats">
-                <div class="sat-stat"><strong>${data.average === null ? '–' : data.average.toLocaleString(Lang.current, { minimumFractionDigits: 1, maximumFractionDigits: 1 })}</strong><span>${Utils.esc(Lang.t('satisfactionAverage'))}</span></div>
-                <div class="sat-stat"><strong>${data.count}</strong><span>${Utils.esc(Lang.t('satisfactionCount'))}</span></div>
+                <div class="sat-stat"><strong>${Utils.esc(data.average === null ? '–' : data.average.toLocaleString(Lang.current, { minimumFractionDigits: 1, maximumFractionDigits: 1 }))}</strong><span>${Utils.esc(Lang.t('satisfactionAverage'))}</span></div>
+                <div class="sat-stat"><strong>${Utils.esc(data.count)}</strong><span>${Utils.esc(Lang.t('satisfactionCount'))}</span></div>
                 <div class="sat-stat"><strong>${data.response_rate === null ? '–' : `${Math.round(data.response_rate * 100)} %`}</strong><span>${Utils.esc(Lang.t('satisfactionResponseRate'))}</span></div>
             </div>
             <div class="sat-bars">${[5, 4, 3, 2, 1].map(rating => `
-                <div class="sat-bar"><span>${rating} ★</span><span class="sat-bar-track"><span class="sat-bar-fill sat-w-${Math.round(data.distribution[rating - 1] / most * 20) * 5}"></span></span><span>${data.distribution[rating - 1]}</span></div>`).join('')}
+                <div class="sat-bar"><span>${rating} ★</span><span class="sat-bar-track"><span class="sat-bar-fill sat-w-${Math.round(data.distribution[rating - 1] / most * 20) * 5}"></span></span><span>${Utils.esc(data.distribution[rating - 1])}</span></div>`).join('')}
             </div>
             <h4 class="section-title">${Utils.esc(Lang.t('satisfactionRecent'))}</h4>
             <div class="sat-recent">${data.recent.length ? data.recent.map(entry => `

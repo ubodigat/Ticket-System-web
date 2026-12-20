@@ -232,7 +232,7 @@ Object.assign(AdminBoard, {
         const changes = (status.changes || []).map(c => `<li><span class="upd-change-date">${Utils.esc(Utils.fmtDate(c.date).split(' ')[0])}</span><span>${Utils.esc(c.subject)}</span></li>`).join('');
         const hero = updateAvailable
             ? `<div class="upd-hero is-available">${Icon('sparkles', 22)}<div>
-                    <strong>${Lang.format('updNewVersion', { count: status.commitsBehind || 1 })}</strong>
+                    <strong>${Utils.esc(Lang.format('updNewVersion', { count: status.commitsBehind || 1 }))}</strong>
                     <span>${Lang.format('updVersionLine', { commit: short(status.remoteCommit), date: date(status.remoteDate) })}</span>
                 </div></div>
                 ${changes ? `<details class="upd-changes" open><summary>${Lang.t('updWhatsNew')}</summary><ul>${changes}</ul></details>` : ''}

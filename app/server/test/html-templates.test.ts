@@ -20,7 +20,25 @@ const REVIEWED = [
   // Attribute aus text(...) in derselben Datei (Werte maskiert) und feste Texte.
   'js/admin/backup-target.js: attributes',
   // Den Inhalt eines Dialogs prueft die Analyse bei jedem Aufruf von openDialog.
-  'js/admin/dialogs.js: body'
+  'js/admin/dialogs.js: body',
+  // TREE ist eine lokale feste Tabelle; beide extraFields/meta-Funktionen maskieren alle Datenwerte.
+  'js/assets/admin.js: t.extraFields(n)', 'js/assets/admin.js: t.meta(node)',
+  // Dialog-Weiterleitung und head()-Aktionen: lokal erzeugte HTML-Vorlagen; deren Datenwerte werden separat geprueft.
+  'js/assets/core.js: AdminBoard.openDialog(options)', 'js/assets/core.js: actions',
+  // raw wird ausschliesslich fuer den lokal erzeugten Link zum uebergeordneten Geraet gesetzt (ID/Name maskiert).
+  'js/assets/device-detail.js: raw ? value : esc(value)',
+  // Eingabeelemente aus festen Vorlagen; userOptions maskiert Namen/IDs, die Ergaenzung ist eine feste Option.
+  'js/assets/devices.js: input',
+  "js/assets/devices.js: userOptions(f.user || '', Lang.t('assetAllPeople')).replace('</option>', `</option><option value=\"none\"${f.user === 'none' ? ' selected' : ''}>${esc(Lang.t('assetUnassigned'))}</option>`)",
+  // attrs besteht nur aus maskierten id/data-field-Werten und den festen Attributen disabled/required.
+  // Genau 14 Einsetzungen; weitere Verwendungen muessen erneut geprueft werden.
+  ...Array(14).fill('js/assets/fields.js: attrs'),
+  // labelSvg erzeugt maskiertes SVG; typeProps enthaelt ausschliesslich lokale Formularvorlagen.
+  'js/assets/label-designer.js: content',
+  "js/assets/label-designer.js: typeProps[el.type]?.() || ''",
+  // XML-Export: cell() setzt nur endliche Zahlen oder xmlEsc-Werte ein; xmlEsc maskiert &, <, > und Anfuehrungszeichen.
+  'js/assets/transfer.js: xmlEsc(sheetName.slice(0, 31))', 'js/assets/transfer.js: xmlEsc(value)',
+  "js/assets/transfer.js: row.map((value, c) => cell(value, `${colName(c)}${r + 1}`, r === 0)).join('')"
 ];
 
 describe('Werte in HTML-Vorlagen', () => {

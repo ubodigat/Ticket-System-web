@@ -12,7 +12,7 @@ import { Lang } from './lang.js';
 import { Store } from './store.js';
 import { UI } from './ui.js';
 
-const stars = (rating) => `<span class="stars" aria-label="${Utils.esc(Lang.format('starsOf', { count: rating }))}">${'★'.repeat(rating)}<span class="stars-off">${'★'.repeat(5 - rating)}</span></span>`;
+const stars = (rating) => `<span class="stars" aria-label="${Utils.esc(Lang.format('starsOf', { count: rating }))}">${Utils.esc('★'.repeat(rating))}<span class="stars-off">${Utils.esc('★'.repeat(5 - rating))}</span></span>`;
 const deviceLabel = device => [device.inventory_number, device.name, device.model].filter(Boolean).join(' · ');
 
 export const TicketExtras = {

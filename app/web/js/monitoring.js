@@ -45,7 +45,7 @@ function bars(rows, { labelOf = row => row.key, toneOf = () => '' } = {}) {
     if (!rows.length) return `<p class="hint">${esc(Lang.t('monitoringNothing'))}</p>`;
     const max = Math.max(1, ...rows.map(row => row.count));
     return `<ul class="mon-bars">${rows.map(row => `<li class="mon-bar"><span class="mon-bar-label" title="${esc(labelOf(row))}">${esc(labelOf(row))}</span>
-        <span class="mon-bar-track"><span class="mon-bar-fill${toneOf(row) ? ` tone-${toneOf(row)}` : ''}" data-width="${(row.count / max) * 100}"></span></span>
+        <span class="mon-bar-track"><span class="mon-bar-fill${Utils.esc(toneOf(row) ? ` tone-${toneOf(row)}` : '')}" data-width="${(row.count / max) * 100}"></span></span>
         <span class="mon-bar-value">${n(row.count)}</span></li>`).join('')}</ul>`;
 }
 
@@ -105,7 +105,7 @@ function render(payload) {
             <section class="mon-panel"><h2>${esc(Lang.t('monitoringLast30Title'))}</h2><dl class="mon-facts">
                 <div><dt>${esc(Lang.t('monitoringCreated'))}</dt><dd>${n(t.last30.created)}</dd></div>
                 <div><dt>${esc(Lang.t('monitoringClosed'))}</dt><dd>${n(t.last30.closed)}</dd></div>
-                ${s.satisfaction ? `<div><dt>${esc(Lang.t('monitoringSatisfaction'))}</dt><dd>${s.satisfaction.average === null ? '–' : `${String(s.satisfaction.average).replace('.', Lang.current === 'en' ? '.' : ',')} / 5`}</dd></div>` : ''}
+                ${s.satisfaction ? `<div><dt>${esc(Lang.t('monitoringSatisfaction'))}</dt><dd>${Utils.esc(s.satisfaction.average === null ? '–' : `${String(s.satisfaction.average).replace('.', Lang.current === 'en' ? '.' : ',')} / 5`)}</dd></div>` : ''}
                 ${s.devices ? `<div><dt>${esc(Lang.t('monitoringDevicesMaintenance'))}</dt><dd>${n(s.devices.maintenance)}</dd></div>
                     <div><dt>${esc(Lang.t('monitoringDevicesDefective'))}</dt><dd>${n(s.devices.defective)}</dd></div>
                     <div><dt>${esc(Lang.t('monitoringDevicesOverdue'))}</dt><dd>${n(s.devices.maintenanceOverdue)}</dd></div>` : ''}</dl></section>

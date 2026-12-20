@@ -47,6 +47,18 @@ describe('device inventory numbers', () => {
   });
 });
 
+describe('device status labels', () => {
+  it('omits undefined labels for built-in statuses and preserves custom labels', () => {
+    const config = deviceConfigFrom({ deviceConfig: { statuses: [
+      { key: 'in_use', label: undefined, tone: 'ok', assignable: true, locked: false },
+      { key: 'repair', label: 'In Reparatur', tone: 'warn', assignable: false, locked: false }
+    ] } });
+    expect(config.statuses).toHaveLength(2);
+    expect(Object.hasOwn(config.statuses[0]!, 'label')).toBe(false);
+    expect(config.statuses[1]!.label).toBe('In Reparatur');
+  });
+});
+
 describe('device lifecycle', () => {
   const config = { ...deviceConfigFrom({}), transitions: { in_stock: ['in_use', 'retired'] } };
 

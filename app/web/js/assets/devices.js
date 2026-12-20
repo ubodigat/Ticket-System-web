@@ -138,7 +138,7 @@ function paintRows(root) {
                 <td>${esc(userName(device.assigned_user_id))}</td>
                 <td><span class="asset-ellipsis" title="${esc(locationText(device))}">${esc(locationText(device))}</span></td>
                 <td>${warrantyCell(device)}</td>
-                <td class="col-num">${device.open_ticket_count ? `<span class="asset-count">${device.open_ticket_count}</span>` : ''}</td>
+                <td class="col-num">${device.open_ticket_count ? `<span class="asset-count">${Utils.esc(device.open_ticket_count)}</span>` : ''}</td>
             </tr>`).join('');
     }
     body.querySelectorAll('tr[data-id]').forEach(row => {
@@ -193,7 +193,7 @@ function paintBulk(root) {
 // Sammelbearbeitung: nur angehakte Felder werden geaendert; Status, Sperren und Rechte prueft der Server je Geraet.
 function openBulkEditor(root) {
     const ids = [...state.selected];
-    const row = (key, text, input) => `<div class="asset-bulk-row"><label class="check-row compact"><input type="checkbox" data-apply="${key}"><span>${esc(text)}</span></label>${input}</div>`;
+    const row = (key, text, input) => `<div class="asset-bulk-row"><label class="check-row compact"><input type="checkbox" data-apply="${Utils.esc(key)}"><span>${esc(text)}</span></label>${input}</div>`;
     const modal = dialog({
         id: 'asset-bulk-dialog', icon: 'pencil', size: 'md', title: Lang.format('assetBulkTitle', { count: ids.length }),
         body: `<p class="hint">${esc(Lang.t('assetBulkHint'))}</p>

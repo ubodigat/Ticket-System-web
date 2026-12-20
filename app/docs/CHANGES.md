@@ -1,5 +1,19 @@
 # Änderungen
 
+## 20.12.2026 – CI: Datumsfilter, Statuslabels und verdeckte Testfehler korrigiert
+
+- Datumsvergleiche in Geräteübersicht, Wartung, Monitoring, Erinnerungen und Webhook-Warteschlange
+  übergeben jetzt `Date`-Werte an die entsprechend typisierten Datenbankspalten. ISO-Kalendertage
+  werden als UTC gelesen; der MariaDB-Treiber arbeitet ebenfalls in UTC. Die strenge Typprüfung bleibt aktiv.
+- Optionale Statuslabels mit `undefined` werden beim Laden der Gerätekonfiguration weggelassen;
+  eigene Beschriftungen bleiben erhalten. Ein Regressionstest prüft beide Fälle.
+- Der Datenbank-Testersatz unterstützt die für die Ticket-Standortprüfung benötigten Inner Joins
+  einschließlich qualifizierter Spalten und Auswahl. Der Ticket-Erstellungstest erreicht wieder die echte Route.
+- HTML-Text- und Attributwerte der neuen Geräte-, Monitoring- und Bewertungsansichten werden maskiert.
+  Zahlen in dynamischen Attributfragmenten werden explizit konvertiert. Zusammengesetzte lokale HTML-/XML-
+  Fragmente sind mit ihrer geprüften Herkunft im XSS-Test dokumentiert; dessen Negativtests bleiben aktiv.
+- Browser-Testkatalog um `HTMLSelectElement` und `HTMLOptionElement` ergänzt; Release-Stand auf `2026.12.20` angeglichen.
+
 ## 20.12.2026 – Sicherheitsprüfung: MariaDB 12.3, signierte Versionen, Suche in der Geräteverwaltung
 
 **Sicherheit**

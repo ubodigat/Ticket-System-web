@@ -45,7 +45,7 @@ export async function runAssetReminders(deps: ReminderDeps): Promise<Record<stri
 
   // Garantien, die innerhalb der eingestellten Vorwarnzeit enden.
   const warranties = await deps.db.selectFrom('devices').select(['id', 'inventory_number', 'warranty_until'])
-    .where('archived_at', 'is', null).where('warranty_until', '>=', today).where('warranty_until', '<=', isoDay(deviceConfig.warrantyWarningDays))
+    .where('archived_at', 'is', null).where('warranty_until', '>=', new Date(today)).where('warranty_until', '<=', new Date(isoDay(deviceConfig.warrantyWarningDays)))
     .where(eb => eb.or([eb('warranty_reminded_for', 'is', null), eb('warranty_reminded_for', '!=', eb.ref('warranty_until'))]))
     .orderBy('warranty_until', 'asc').limit(500).execute();
   if (warranties.length) {
@@ -90,7 +90,7 @@ export async function runAssetReminders(deps: ReminderDeps): Promise<Record<stri
 
   // Vertraege: 30 Tage vor Ende der Kuendigungsfrist (bzw. vor Vertragsende, wenn keine Frist eingetragen ist).
   const contracts = await deps.db.selectFrom('asset_contracts').select(['id', 'title', 'ends_on', 'notice_days'])
-    .where('archived', '=', false).where('ends_on', 'is not', null).where('ends_on', '>=', today)
+    .where('archived', '=', false).where('ends_on', 'is not', null).where('ends_on', '>=', new Date(today))
     .where(sql<boolean>`DATE_SUB(ends_on, INTERVAL (COALESCE(notice_days, 0) + 30) DAY) <= ${today}`)
     .where(eb => eb.or([eb('reminded_for', 'is', null), eb('reminded_for', '!=', eb.ref('ends_on'))]))
     .orderBy('ends_on', 'asc').limit(200).execute();
