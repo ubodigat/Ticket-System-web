@@ -28,6 +28,7 @@ Netz so geschützt sind:
 | Passwörter | Argon2id | ja |
 | Datensicherung auf dem Server und jede externe Kopie | ML-KEM-1024 (FIPS 203) und zusätzlich RSA-4096, Inhalt AES-256 | ja |
 | Herkunft von Datensicherungen | ML-DSA-87 (FIPS 204) | ja |
+| Signaturen von Versionen | ML-DSA-87 und zusätzlich OpenPGP (Ed25519), beide müssen stimmen | ja |
 | Browser ↔ Ticketsystem | TLS 1.3 mit X25519MLKEM768 | ja, wenn der Browser es anbietet; sonst X25519. [Erzwingbar](#nur-quantensichere-verbindungen) |
 | Ticketsystem ↔ Datenbank | Unix-Socket im Arbeitsspeicher des Servers | entfällt: keine Übertragung über ein Netz |
 | Externe Kopie auf ein NAS | SMB 3.1.1 mit AES-256, Inhalt bereits wie oben verschlüsselt | ja, für den Inhalt |
@@ -107,6 +108,20 @@ Die Schlüssel dafür und die KEK liegen als Dateien auf demselben Server, nur f
 Datenbankdateien, nicht eine gestohlene Festplatte: Auf ihr liegen Schlüssel und Daten zusammen. Dagegen hilft die
 Verschlüsselung des ganzen Datenträgers (LUKS), am besten mit Freischaltung über TPM und PIN oder von Hand beim Start. Eine
 Anbindung an einen externen Schlüsseldienst (KMS, HSM) gibt es nicht.
+
+## Signaturen von Versionen
+
+Als signiert gilt eine Version nur mit einem Release-Tag, der auf genau diesen Commit zeigt und beide Signaturen trägt:
+
+- **OpenPGP** (Ed25519) über den Tag, geprüft mit GnuPG.
+- **ML-DSA-87** über die Zeile `ticket-system-release-v1 tag=<Tag> commit=<Commit> manifest=<SHA-256 des Manifests>`. Sie
+  steht in der Beschreibung des Tags und ist damit zugleich von OpenPGP erfasst.
+
+Eine gefälschte Version müsste beide Verfahren brechen. Da auch der Hash des Manifests signiert ist, hängt die Echtheit der
+Dateien nicht an SHA-1 (Git). Beide öffentlichen Schlüssel stehen in `install/release-signing-key.asc`, der gemeinsame
+Fingerabdruck hat die Form `<OpenPGP-Fingerabdruck>:<SHA-256 des ML-DSA-87-Schlüssels>`. Auf dem Server liegen sie unter
+`/etc/ticket-system-updater/keys`; fehlt dort einer von beiden, wird jede Version abgelehnt. Erzeugt und signiert wird mit
+`app/scripts/create-release.sh` ([Release erstellen](OPERATIONS.md#release-erstellen-maintainer)).
 
 ## Sicherungen
 

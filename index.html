@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ticket-System – Service Desk und Geräteverwaltung für den eigenen Server</title>
+<meta name="description" content="Selbst gehostetes Ticketsystem mit Benutzerportal, Admin-Board, Aufgaben, Genehmigungen, Geräteverwaltung mit Gebäudeplan, Monitoring und Webhooks. Installation mit einem geprüften Befehl auf Debian oder Ubuntu. Open Source unter CPAL-1.0.">
+<meta property="og:title" content="Ticket-System – Service Desk und Geräteverwaltung für den eigenen Server">
+<meta property="og:description" content="Tickets, Aufgaben, Genehmigungen und Geräte in einer Anwendung, selbst gehostet und verschlüsselt. Mit Demo im Browser.">
+<meta property="og:type" content="website">
+<link rel="icon" href="site/img/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="site/css/site.css">
+</head>
+<body>
+<a class="skip" href="#inhalt">Zum Inhalt</a>
+<header class="top">
+  <div class="wrap">
+    <a class="name" href="index.html">Ticket-System</a>
+    <nav class="main" aria-label="Hauptnavigation">
+      <a href="index.html" aria-current="page">Start</a>
+      <a href="funktionen.html">Funktionen</a>
+      <a href="demo.html">Demo</a>
+      <a href="installation.html">Installation</a>
+      <a href="doku.html">Dokumentation</a>
+      <a href="https://github.com/ubodigat/Ticket-System-web">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main id="inhalt">
+  <div class="wrap intro">
+    <p class="kicker">Open Source · selbst gehostet · Deutsch und Englisch</p>
+    <h1>Ein Service Desk, der auf Ihrem eigenen Server läuft.</h1>
+    <p class="lead">Tickets, Benutzerportal, Aufgaben, Genehmigungen und die Verwaltung aller Geräte bis zum Platz im Büro. Installiert mit einem geprüften Befehl, vertrauliche Inhalte liegen verschlüsselt in der eigenen Datenbank.</p>
+    <div class="actions">
+      <a class="button" href="demo.html">Demo im Browser öffnen</a>
+      <a class="button plain" href="funktionen.html">Alle Funktionen</a>
+      <a class="button plain" href="installation.html">Installation</a>
+    </div>
+    <p class="meta"><span><b>Debian / Ubuntu</b> mit Docker</span><span><b>2 Container</b> App und MariaDB</span><span><b>Ohne Cloud-Dienst</b> und ohne CDN</span><span><b>CPAL-1.0</b></span></p>
+  </div>
+
+  <div class="wrap hero-shot">
+    <figure class="shot">
+      <a href="site/img/admin.jpg"><img src="site/img/admin.jpg" width="1440" height="900" alt="Admin-Board mit den Spalten Neu, In Bearbeitung und Wartet, Schnellfiltern und einer Wartungsankündigung"></a>
+      <figcaption>Das Admin-Board in der Demo. Alle Bilder auf dieser Webseite sind Bildschirmfotos der echten Anwendung mit Testdaten.</figcaption>
+    </figure>
+  </div>
+
+  <section class="part">
+    <div class="wrap">
+      <h2 class="title">Für wen es gedacht ist</h2>
+      <p class="sub">Ein System für drei Gruppen, mit Rechten, die der Server durchsetzt, nicht nur die Oberfläche.</p>
+      <div class="cards spaced">
+        <a class="entry" href="funktionen.html#portal">
+          <h3>Mitarbeitende</h3>
+          <p>Ein schlichtes Portal: Thema wählen, passende Tipps lesen, Ticket mit Anhängen erstellen und den Stand verfolgen. Ohne Konto kann man eines beantragen.</p>
+          <span class="more">Zum Benutzerportal</span>
+        </a>
+        <a class="entry" href="funktionen.html#tickets">
+          <h3>IT- und Service-Team</h3>
+          <p>Board und Listen mit Fristen nach Geschäftszeiten, Chat und interne Notizen, Teilaufgaben, Zeiterfassung, Genehmigungen und Textbausteine.</p>
+          <span class="more">Zur Ticketbearbeitung</span>
+        </a>
+        <a class="entry" href="funktionen.html#geraete">
+          <h3>Verwaltung und Leitung</h3>
+          <p>Inventar mit Etiketten und Scanner, Gebäudeplan mit allen Geräten, Monitoring für den Bildschirm im Büro und Meldungen an Discord, Teams oder Slack.</p>
+          <span class="more">Zur Geräteverwaltung</span>
+        </a>
+      </div>
+    </div>
+  </section>
+
+  <section class="part soft">
+    <div class="wrap">
+      <div class="feature">
+        <div class="text">
+          <h3>Gebäudeplan mit jedem Gerät</h3>
+          <p>Etagen und Büros als Plan, auf Wunsch mit eigenem Grundriss. Jedes Gerät erscheint mit passendem Symbol und Statusfarbe im Raum, in dem es steht, mit dem Kürzel der Person, der es gehört. Geräte lassen sich per Ziehen in einen anderen Raum verschieben; die Zuordnung ändert sich dabei mit.</p>
+          <p class="more-link"><a href="funktionen.html#plan">Mehr zum Gebäudeplan</a></p>
+        </div>
+        <figure class="shot">
+          <a href="site/img/plan.jpg"><img src="site/img/plan.jpg" width="1440" height="900" alt="Gebäudeplan des ersten Obergeschosses mit Büros, Serverraum und Geräten als Symbole" loading="lazy"></a>
+          <figcaption>Gebäudeplan der Geräteverwaltung</figcaption>
+        </figure>
+      </div>
+      <div class="feature flip">
+        <div class="text">
+          <h3>Monitoring auf einen Blick</h3>
+          <p>Offene Tickets nach Status, Priorität, Kategorie und Gruppe, durchschnittliche erste Antwort und Bearbeitungszeit, eingehaltene Fristen, der Verlauf der letzten 14 Tage und der Zustand des Systems. Über einen Freigabelink läuft die Seite ohne Anmeldung auf einem Bildschirm im Büro, dann nur mit Zahlen.</p>
+          <p class="more-link"><a href="funktionen.html#monitoring">Mehr zum Monitoring</a></p>
+        </div>
+        <figure class="shot">
+          <a href="site/img/monitoring.jpg"><img src="site/img/monitoring.jpg" width="1440" height="900" alt="Monitoring-Seite mit Kennzahlen, Balken nach Status und Diagramm der letzten 14 Tage" loading="lazy"></a>
+          <figcaption>Monitoring-Seite</figcaption>
+        </figure>
+      </div>
+      <div class="feature">
+        <div class="text">
+          <h3>Die Geräte der Person direkt im Ticket</h3>
+          <p>Wer ein Ticket bearbeitet, öffnet über den Namen die Geräte der Person und verknüpft das betroffene Gerät mit einem Klick. Am Gerät stehen danach alle Tickets, Wartungen und Änderungen in einem lückenlosen Verlauf.</p>
+          <p class="more-link"><a href="funktionen.html#zuordnung">Mehr zur Zuordnung</a></p>
+        </div>
+        <figure class="shot">
+          <a href="site/img/persondev.jpg"><img src="site/img/persondev.jpg" width="1440" height="900" alt="Dialog „Geräte von Tim Schulz“ über einem geöffneten Ticket" loading="lazy"></a>
+          <figcaption>Geräte einer Person aus dem Ticket heraus</figcaption>
+        </figure>
+      </div>
+    </div>
+  </section>
+
+  <section class="part">
+    <div class="wrap grid">
+      <header><div class="stick">
+        <h2>Betrieb ohne Überraschungen</h2>
+        <p>Was beim Einrichten und im Alltag zählt.</p>
+      </div></header>
+      <dl class="list">
+        <div><dt>Ein Befehl, geprüft</dt><dd>Der Installer prüft sich selbst und danach jede Datei gegen ein festgelegtes SHA-256-Manifest. Bei einer Abweichung bricht er ab.</dd></div>
+        <div><dt>Zwei Container</dt><dd>Die Anwendung mit HTTPS, Office-Vorschau und Virenscanner sowie MariaDB ohne eigene Netzverbindung.</dd></div>
+        <div><dt>Verschlüsselt gespeichert</dt><dd>Ticketinhalte, Nachrichten, Notizen, Anhänge und persönliche Angaben liegen verschlüsselt in der Datenbank.</dd></div>
+        <div><dt>Läuft im internen Netz</dt><dd>Ohne Internet funktioniert alles außer Let’s Encrypt und den Signaturen des Virenscanners. Alle Bibliotheken liegen lokal.</dd></div>
+        <div><dt>Updates per Klick</dt><dd>Mit Passwort und Zwei-Faktor-Code bestätigt, vorher entsteht automatisch eine verschlüsselte Sicherung.</dd></div>
+        <div><dt>Module nach Bedarf</dt><dd>Fristen, Genehmigungen, Geräteverwaltung, Umfrage und Ankündigungen lassen sich einzeln ein- und ausschalten, auch auf dem Server.</dd></div>
+      </dl>
+    </div>
+  </section>
+
+  <section class="part soft">
+    <div class="wrap grid">
+      <header><div class="stick">
+        <h2>Selbst ausprobieren</h2>
+        <p>Ohne Installation, direkt im Browser.</p>
+      </div></header>
+      <div class="text">
+        <p>Die Demo ist die echte Oberfläche mit einer fiktiven Firma: rund 30 Tickets, 29 Geräte, zwei Etagen mit Plan, Wissensartikel, Webhooks und Auswertungen. Sie melden sich als Administration, Bearbeitung oder Mitarbeitende an und können alles ändern. Die Daten bleiben in Ihrem Browser und lassen sich jederzeit zurücksetzen.</p>
+        <div class="actions"><a class="button" href="demo.html">Zur Demo</a><a class="button plain" href="doku.html">Dokumentation lesen</a></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="part">
+    <div class="wrap grid">
+      <header><div class="stick"><h2>Lizenz</h2></div></header>
+      <div class="text">
+        <p>CPAL-1.0. Nutzen, anpassen und im eigenen Unternehmen betreiben ist erlaubt. Der Hinweis auf das Originalprojekt bleibt in der Oberfläche sichtbar, Änderungen werden dokumentiert, und wer eine geänderte Fassung über ein Netzwerk anbietet, stellt den Quellcode bereit. Verbindlich sind <a href="https://github.com/ubodigat/Ticket-System-web/blob/main/LICENSE">LICENSE</a> und <a href="doku.html?d=lizenzhinweis">NOTICE</a>.</p>
+        <p>Diese Webseite beschreibt den Funktionsumfang des Codes. Sie sichert weder einen vollständigen Test jeder Installation noch Fehlerfreiheit zu; E-Mail, LDAP oder Let’s Encrypt brauchen eine passende Einrichtung. Was geprüft ist, steht unter <a href="doku.html?d=pruefstand">Prüfstand und Grenzen</a>.</p>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="end">
+  <div class="wrap">
+    <div><h2>Ticket-System-web</h2><p>Selbst gehosteter Service Desk mit Geräteverwaltung.<br>© 2026 U:Bodigat · CPAL-1.0</p></div>
+    <div><h2>Webseite</h2><ul><li><a href="funktionen.html">Funktionen</a></li><li><a href="demo.html">Demo</a></li><li><a href="installation.html">Installation</a></li></ul></div>
+    <div><h2>Dokumentation</h2><ul><li><a href="doku.html?d=betrieb">Betrieb</a></li><li><a href="doku.html?d=datenschutz">Datenschutz</a></li><li><a href="doku.html?d=aenderungen">Änderungen</a></li></ul></div>
+    <div><h2>Projekt</h2><ul><li><a href="https://github.com/ubodigat/Ticket-System-web">Quellcode</a></li><li><a href="doku.html?d=sicherheitsluecke">Sicherheitslücke melden</a></li><li><a href="https://github.com/ubodigat/Ticket-System-web/blob/main/LICENSE">Lizenz</a></li></ul></div>
+  </div>
+</footer>
+<script src="site/js/site.js"></script>
+</body>
+</html>

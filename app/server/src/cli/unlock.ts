@@ -38,7 +38,11 @@ async function main(): Promise<void> {
         `Gültig bis ${result.expiresAt!.toISOString()} (24 Stunden), nur jetzt sichtbar.`,
         '',
         'Mit Benutzername und Passwort anmelden. Verlangt das Ticketsystem einen zweiten Faktor, diesen Code eingeben',
-        'und den Authenticator neu einrichten. Danach neue Wiederherstellungscodes erzeugen und getrennt aufbewahren.'
+        'und den Authenticator neu einrichten. Danach neue Wiederherstellungscodes erzeugen und getrennt aufbewahren.',
+        '',
+        // Security-Audit I-26: der Code steht im Klartext auf der Konsole.
+        'Wurde diese Sitzung aufgezeichnet (Fernwartung, Terminal-Mitschnitt), den Befehl erneut ausführen:',
+        'Das macht diesen Code ungültig.'
       ].join('\n'));
     }
   } finally {

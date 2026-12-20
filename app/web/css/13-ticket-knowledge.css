@@ -152,6 +152,7 @@
 /* Personal, keyboard-accessible settings sections. */
 .settings-section { margin: 0 0 18px; border: 1px solid var(--border); border-radius: 10px; padding: 0 14px 14px; }
 .settings-section > summary { cursor: pointer; font-weight: 700; padding: 14px 0; }
+.settings-section > summary > svg { margin: 0 6px 0 4px; vertical-align: -2px; }
 .settings-section:not([open]) { padding-bottom: 0; }
 .settings-section > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .work-timer-dialog { z-index: 10050; }
@@ -328,7 +329,8 @@ body.no-avatars .tl-avatar-slot { display: none; }
 .module-card:has(input:checked) .module-switch { background: var(--primary-solid); }
 .module-card:has(input:checked) .module-switch::after { transform: translateX(18px); }
 .module-card.is-upcoming { cursor: default; opacity: .6; }
-.module-off-sla [data-module="sla"], .module-off-approvals [data-module="approvals"] { display: none !important; }
+.module-off-sla [data-module="sla"], .module-off-approvals [data-module="approvals"], .module-off-devices [data-module="devices"],
+.module-off-satisfaction [data-module="satisfaction"], .module-off-announcements [data-module="announcements"] { display: none !important; }
 .code-copy { position: relative; }
 .code-copy .update-guide-code { padding-right: 44px; }
 .code-copy > .code-copy-btn { position: absolute; top: 6px; right: 6px; background: var(--card-bg); }

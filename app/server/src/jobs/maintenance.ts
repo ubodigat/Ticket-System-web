@@ -32,6 +32,7 @@ import { applyRetention, runLogRetention } from '../domain/retention.js';
 import { backfillFirstResponses } from '../domain/reports.js';
 import { nextOccurrence } from '../domain/recurrence.js';
 import { runRecurringAdminTodos } from './adminTodos.js';
+import { runAssetReminders } from './assetReminders.js';
 import { notifyUser } from '../domain/notifications.js';
 import { bilingual, type LocalizedText } from '../domain/userLanguage.js';
 
@@ -268,6 +269,7 @@ export async function alignDerivedData(db: Kysely<Database>): Promise<void> {
 
 export function startMaintenanceScheduler(deps: MaintenanceDeps, intervalMs = 5 * 60 * 1000): NodeJS.Timeout {
   let lastRetentionRun = 0;
+  let lastAssetReminderRun = 0;
   const tick = async () => {
     // Automatische Aktionen erscheinen im Systemprotokoll (nur wenn tatsaechlich etwas passiert ist),
     // ebenso jeder Fehlschlag eines Jobs.
@@ -283,6 +285,12 @@ export function startMaintenanceScheduler(deps: MaintenanceDeps, intervalMs = 5 
         if (!await reencryptPending(deps.db)) return {};
         const result = await reencryptAll({ db: deps.db, keyProvider: deps.keyProvider, installationId: deps.env.INSTALLATION_ID }, 20_000);
         return { count: result.updated, failed: result.failed };
+      }],
+      // Erinnerungen der Geraeteverwaltung einmal pro Stunde.
+      ['Geräte-Erinnerungen', 'system.asset_reminders', async () => {
+        if (Date.now() - lastAssetReminderRun < 3_600_000) return {};
+        lastAssetReminderRun = Date.now();
+        return await runAssetReminders(deps);
       }],
       // Loeschfristen einmal pro Stunde.
       ['Löschfristen', 'system.retention_applied', async () => {

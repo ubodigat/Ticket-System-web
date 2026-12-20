@@ -3,17 +3,16 @@ import type { Database } from '../db/types.js';
 
 // Optionale Funktionsbereiche (Systemeinstellungen > Module). Ein deaktiviertes Modul ist fuer die
 // Oberflaeche nicht vorhanden: seine Felder fehlen in den Antworten, seine Endpunkte lehnen ab.
-// Fehlt ein Eintrag, gilt das Modul als aktiv -- bestehende Installationen verhalten sich wie bisher.
-export const MODULE_KEYS = ['sla', 'approvals'] as const;
+// Fehlt ein Eintrag, gilt das Modul als aktiv -- bestehende Installationen verhalten sich wie bisher. Die spaeter
+// hinzugekommenen Module (OPT_IN_MODULES) bringen neue Oberflaechen mit und sind erst nach dem Einschalten da.
+export const MODULE_KEYS = ['sla', 'approvals', 'devices', 'satisfaction', 'announcements'] as const;
+const OPT_IN_MODULES: readonly ModuleKey[] = ['devices', 'satisfaction', 'announcements'];
 export type ModuleKey = typeof MODULE_KEYS[number];
 export type ModuleState = Record<ModuleKey, boolean>;
 
 export function modulesFromConfig(config: Record<string, any> | null | undefined): ModuleState {
   const stored = config?.modules ?? {};
-  return {
-    sla: stored.sla !== false,
-    approvals: stored.approvals !== false
-  };
+  return Object.fromEntries(MODULE_KEYS.map(key => [key, OPT_IN_MODULES.includes(key) ? stored[key] === true : stored[key] !== false])) as ModuleState;
 }
 
 // Wirft 403 module_disabled, wenn das Modul ausgeschaltet ist (fuer Routen eines Moduls).

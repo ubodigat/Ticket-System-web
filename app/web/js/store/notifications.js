@@ -157,7 +157,9 @@ Object.assign(Store, {
             if (selected.type === 'approvalRequested') return AdminBoard.openApprovals();
             if (selected.ticketId) {
                 if (q('.kanban-board')) await AdminBoard.openModal(selected.ticketId);
-                else await UserDash.openModal(selected.ticketId);
+                else if (q('#u-ticket-modal')) await UserDash.openModal(selected.ticketId);
+                // Andere Seiten (z. B. Inventar): ins Board wechseln und das Ticket dort oeffnen.
+                else window.location.href = `admin.html?ticket=${encodeURIComponent(selected.ticketId)}`;
             }
         },
 

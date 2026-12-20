@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<!--
+The contents of this file are subject to the Common Public Attribution License Version 1.0 (the “License”); you may not use this file except in compliance with the License. You may obtain a copy of the License at https://opensource.org/license/CPAL-1.0. The License is based on the Mozilla Public License Version 1.1 but Sections 14 and 15 have been added to cover use of software over a computer network and provide for limited attribution for the Original Developer. In addition, Exhibit A has been modified to be consistent with Exhibit B.
+Software distributed under the License is distributed on an “AS IS” basis, WITHOUT WARRANTY OF ANY KIND, either express or implied. See the License for the specific language governing rights and limitations under the License.
+The Original Code is Ticket-System-web.
+The Original Developer is the Initial Developer: U:Bodigat.
+The Initial Developer of the Original Code is U:Bodigat. All portions of the code written by U:Bodigat are Copyright (c) 2026 U:Bodigat. All Rights Reserved.
+Contributors: see CONTRIBUTORS.md and CHANGES.md.
+-->
+
+<html lang="de">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Support | Inventar</title>
+    <link rel="icon" type="image/png" href="picture/favicon.png">
+    <link rel="stylesheet" href="style.css">
+    <script src="/vendor/lucide.min.js" defer></script>
+    <script src="/vendor/dompurify.min.js" defer></script>
+</head>
+
+<body data-guard="admin">
+    <canvas id="stars"></canvas>
+
+    <header class="topbar">
+        <div class="topbar-left">
+            <div class="brand-mini">Support Portal</div>
+            <div class="crumb" data-i18n="inventory">Inventar</div>
+            <div id="user-display" class="topbar-user"></div>
+        </div>
+        <nav class="topbar-right">
+            <a id="btn-back-board" class="btn btn-ghost" href="admin.html"><i data-lucide="layout-dashboard"></i><span data-i18n="backToBoard">Zum Board</span></a>
+            <button id="btn-notifications" class="btn-ghost btn-icon notification-button" data-i18n-title="notifications" data-i18n-aria-label="notifications" title="Benachrichtigungen" aria-label="Benachrichtigungen"><i data-lucide="bell"></i><span class="notification-count" hidden>0</span></button>
+            <button id="theme-toggle" class="btn-ghost btn-icon" data-i18n-title="settings" data-i18n-aria-label="settings" title="Einstellungen" aria-label="Einstellungen"><i data-lucide="settings"></i></button>
+            <button id="btn-logout" class="btn-ghost"><i data-lucide="log-out"></i><span data-i18n="logout">Abmelden</span></button>
+        </nav>
+    </header>
+
+    <main class="container inventory-page asset-page" id="inventory-page">
+        <div id="announcement-banners" class="announcement-banners" hidden></div>
+
+        <section class="card inventory-off" id="inventory-off" hidden>
+            <i data-lucide="power-off"></i>
+            <h2 data-i18n="inventoryModuleOff">Die Geräteverwaltung ist ausgeschaltet</h2>
+            <p class="hint" data-i18n="inventoryModuleOffHint">Eine Superadmin-Person schaltet sie unter Systemeinstellungen › Module ein.</p>
+            <a class="btn btn-secondary" href="admin.html" data-i18n="backToBoard">Zum Board</a>
+        </section>
+
+        <div id="inventory-content" class="asset-layout" hidden>
+            <nav id="asset-nav" class="asset-nav" data-i18n-aria-label="assetNavLabel" aria-label="Bereiche der Geräteverwaltung"></nav>
+            <div id="asset-view" class="asset-view"></div>
+        </div>
+    </main>
+
+    <div id="toast"></div>
+    <script type="module" src="script.js"></script>
+<aside class="cpal-origin" role="note" aria-label="Ursprung des Ticket-Systems">
+  <span class="cpal-origin__phrase">Originalprojekt Ticket-System-web von <strong>U:Bodigat</strong></span>
+  <span class="cpal-origin__meta"><a href="https://github.com/ubodigat/Ticket-System-web" target="_blank" rel="noopener noreferrer">github.com/ubodigat/Ticket-System-web</a> · Copyright © 2026 U:Bodigat · CPAL-1.0</span>
+</aside>
+</body>
+
+</html>

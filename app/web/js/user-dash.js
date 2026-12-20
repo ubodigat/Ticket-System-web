@@ -13,6 +13,8 @@ import { UI } from './ui.js';
 import { AdminBoard } from './admin-board.js';
 import { CategoryFaq } from './category-faq.js';
 import { getStatusColorClass, insertMarkdownText, insertMarkdownLink } from './ticket-helpers.js';
+import { TicketExtras } from './ticket-extras.js';
+import { Announcements } from './announcements.js';
 
 // --- User Dashboard Logic ---
 export const UserDash = {
@@ -74,7 +76,7 @@ export const UserDash = {
         const canEdit = CategoryFaq.canEdit(await Store.currentUser());
         box.innerHTML = categories.map(c => `
             <div class="service-tile-wrap">
-                <button type="button" class="service-tile" data-category="${Utils.esc(c.name)}">${Icon(CategoryFaq.iconFor(c.name), 22)}<span>${Utils.esc(c.name)}</span>${c.faq.items.length ? `<small class="service-tile-count">${Utils.esc(Lang.format('faqTipCount', { count: c.faq.items.length }))}</small>` : ''}</button>
+                <button type="button" class="service-tile" data-category="${Utils.esc(c.name)}">${Icon(CategoryFaq.iconFor(c.name), 22)}<span>${Utils.esc(c.name)}</span>${c.faq.items.length ? `<small class="service-tile-count">${Utils.esc(Lang.format(c.faq.items.length === 1 ? 'faqTipCountOne' : 'faqTipCount', { count: c.faq.items.length }))}</small>` : ''}</button>
                 ${canEdit ? `<button type="button" class="btn-ghost btn-icon btn-xs service-tile-edit" data-edit="${Utils.esc(c.id)}" title="${Utils.esc(Lang.format('faqEditFor', { name: c.name }))}" aria-label="${Utils.esc(Lang.format('faqEditFor', { name: c.name }))}">${Icon('pencil', 13)}</button>` : ''}
             </div>`).join('');
         const refresh = () => UserDash.renderServiceTiles(settings);
@@ -125,7 +127,8 @@ export const UserDash = {
     resetCreateForm: (settings) => {
         q('#t-title').value = '';
         q('#t-desc').value = '';
-        ['#t-impact', '#t-urgency', '#t-prio'].forEach(selector => { if (q(selector)) q(selector).value = ''; });
+        ['#t-impact', '#t-urgency', '#t-prio', '#t-device'].forEach(selector => { if (q(selector)) q(selector).value = ''; });
+        if (q('#t-location') && !q('#t-location').disabled) q('#t-location').value = '';
         UserDash.createFiles = [];
         if (q('#t-files')) q('#t-files').value = '';
         UserDash.renderCreateFilePreview();
@@ -153,7 +156,9 @@ export const UserDash = {
         // Jede Person kann Vorgesetzte/r sein – zeige den Button, sobald offene Genehmigungen anstehen
         await UserDash.refreshApprovalBadge();
 
+        await Announcements.render(q('#announcement-banners'));
         if (!q('#btn-create-ticket')) return;
+        await TicketExtras.prepareUserForm();
         const btn = q('#btn-create-ticket');
         btn.onclick = async () => {
             const title = q('#t-title').value.trim();
@@ -188,7 +193,9 @@ export const UserDash = {
                 if (choice === undefined) return;
                 linkedIncidentId = choice;
             }
-            const newTicket = await Store.createTicket({ title, desc, prio, impact, urgency, category: cat, customFieldValues });
+            const extras = TicketExtras.readForm(q('#t-location-field'), q('#t-location'), q('#t-device'));
+            if (!extras) return;
+            const newTicket = await Store.createTicket({ title, desc, prio, impact, urgency, category: cat, customFieldValues, ...extras });
             if (!newTicket) {
                 UI.toast(Store.lastError || Lang.t('ticketCreateFailed'));
                 return;
@@ -345,6 +352,8 @@ export const UserDash = {
 
         await UserDash.renderList();
         await UserDash.showReplyReminder();
+        // Aufruf ueber den QR-Code eines Geraets (/a/<id>): Defektmeldung mit vorausgewaehltem Geraet.
+        await TicketExtras.applyDeviceLink(name => UserDash.chooseCategory(name));
     },
 
     showReplyReminder: async () => {
@@ -539,6 +548,7 @@ export const UserDash = {
         if (q('#u-m-prio')) q('#u-m-prio').innerHTML = `<span class="prio-pill prio-${t.prio}">${Utils.esc(Lang.prio(t.prio))}</span>`;
         AdminBoard.renderRequestAssessment(t, '#u-m-assessment');
         if (q('#u-m-cat')) q('#u-m-cat').textContent = (Array.isArray(t.category) ? t.category.join(', ') : t.category) || '-';
+        TicketExtras.renderUserTicket(t).catch(error => console.error(error));
 
         // Bearbeiter = Hauptverantwortlicher + Beteiligte Personen (der Hauptverantwortliche fehlte hier bisher)
         if (q('#u-m-assignee')) {

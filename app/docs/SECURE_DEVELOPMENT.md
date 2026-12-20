@@ -16,7 +16,7 @@ selbst regeln und belegen.
 | Entwurf | Vorgaben aus [Architektur](ARCHITECTURE.md), [Kryptografie](CRYPTOGRAPHY.md) und [Design](DESIGN.md); Abweichungen ändern zuerst das Dokument | Dokumente im Repository |
 | Umsetzung | TypeScript im strikten Modus, Eingaben nur über zod-Schemas, SQL nur über den Query-Builder mit gebundenen Werten, Rechteprüfung auf dem Server | Typprüfung, Tests |
 | Prüfung | Alle Prüfungen aus Abschnitt 2 ohne Fehler | CI-Lauf |
-| Freigabe | Neue Versionsnummer, Änderungsverlauf und Manifest, Übernahme nach `main` erst nach erfolgreicher CI | [Veröffentlichen](OPERATIONS.md#neue-version-veröffentlichen-maintainer) |
+| Freigabe | Neue Versionsnummer, Änderungsverlauf und Manifest, Übernahme nach `main` erst nach erfolgreicher CI | [Release erstellen](OPERATIONS.md#release-erstellen-maintainer) |
 | Auslieferung | Installation und Update prüfen die SHA-256-Prüfsummen aller Dateien | [Betrieb](OPERATIONS.md#update) |
 | Pflege | Wöchentlicher Schwachstellenscan, Dependabot, tägliche Aktualisierung der Systempakete auf jedem Server, [Meldeweg mit Fristen](../../.github/SECURITY.md) | CI, Advisories |
 

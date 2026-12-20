@@ -80,6 +80,7 @@ Object.assign(Store, {
         email: u.email,
         role: u.role,
         groupIds: Array.isArray(u.group_ids) ? u.group_ids : [],
+        locationIds: Array.isArray(u.location_ids) ? u.location_ids : [],
         avatar: u.avatar || null,
         department: u.department || '',
         phone: u.phone || '',
@@ -191,6 +192,7 @@ Object.assign(Store, {
                         email: u.email || '',
                         role: u.role === 'superadmin' ? 'superadmin' : (u.role === 'admin' ? 'admin' : 'user'),
                         group_ids: u.groupIds || [],
+                        location_ids: u.locationIds || [],
                         department: u.department || '',
                         phone: u.phone || '',
                         mobile: u.mobile || '',
@@ -215,6 +217,7 @@ Object.assign(Store, {
             if (u.email !== prev.email) patch.email = u.email;
             if (u.role !== prev.role && (u.role === 'user' || u.role === 'admin')) patch.role = u.role;
             if (JSON.stringify([...(u.groupIds || [])].sort()) !== JSON.stringify([...(prev.groupIds || [])].sort())) patch.group_ids = u.groupIds || [];
+            if (JSON.stringify([...(u.locationIds || [])].sort()) !== JSON.stringify([...(prev.locationIds || [])].sort())) patch.location_ids = u.locationIds || [];
             if ((u.department || '') !== (prev.department || '')) patch.department = u.department || '';
             if ((u.phone || '') !== (prev.phone || '')) patch.phone = u.phone || '';
             if ((u.mobile || '') !== (prev.mobile || '')) patch.mobile = u.mobile || '';

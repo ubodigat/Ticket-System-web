@@ -11,6 +11,7 @@ import { q, Icon, Utils } from '../utils.js';
 import { Lang } from '../lang.js';
 import { Store, Notifications } from '../store.js';
 import { UI } from '../ui.js';
+import { TicketExtras } from '../ticket-extras.js';
 import { AdminBoard } from './core.js';
 
 Object.assign(AdminBoard, {
@@ -66,6 +67,10 @@ Object.assign(AdminBoard, {
                             <label id="act-cat-label">${Lang.t('category')}</label>
                             <div id="act-cat-container"></div>
                         </div>
+                        <div class="field" id="act-location-field" hidden>
+                            <label for="act-location">${Lang.t('location')}</label>
+                            <select id="act-location"></select>
+                        </div>
                         <div id="act-custom-fields" class="field-wide custom-fields-fill"></div>
                     </div>
                     <div class="modal-footer modal-footer-visible">
@@ -79,6 +84,19 @@ Object.assign(AdminBoard, {
         }
         const users = (await Store.getUsers()).slice().sort((a, b) => (a.name || a.username).localeCompare(b.name || b.username));
         let selectedBehalfUsername = '';
+        const activeLocations = (await Store.getLocations(true)).filter(location => !location.archived);
+        // Standorte der gewaehlten Person; ohne eigenen Standort optional einer der aktiven.
+        const refreshLocation = () => {
+            const person = users.find(u => u.username === selectedBehalfUsername);
+            const own = activeLocations.filter(location => (person?.locationIds || []).includes(location.id));
+            const field = q('#act-location-field');
+            const select = q('#act-location');
+            if (own.length || !person) return TicketExtras.fillLocationField(field, select, own);
+            select.disabled = false;
+            select.innerHTML = `<option value="">${Utils.esc(Lang.t('noLocation'))}</option>${activeLocations.map(location => `<option value="${Utils.esc(location.id)}">${Utils.esc(location.name)}</option>`).join('')}`;
+            field.classList.remove('is-required', 'is-invalid');
+            field.hidden = !activeLocations.length;
+        };
         const listEl = q('#act-on-behalf-list');
         const searchInput = q('#act-on-behalf-search');
         const renderUserPicker = (filter = '') => {
@@ -93,10 +111,12 @@ Object.assign(AdminBoard, {
                 row.onclick = () => {
                     selectedBehalfUsername = row.dataset.username;
                     renderUserPicker(searchInput.value);
+                    refreshLocation();
                 };
             });
         };
         renderUserPicker();
+        refreshLocation();
         searchInput.value = '';
         searchInput.oninput = () => renderUserPicker(searchInput.value);
         q('#act-title').value = '';
@@ -166,6 +186,8 @@ Object.assign(AdminBoard, {
             if (missingFields.length) return UI.toast(Lang.format('requiredFieldsMissing', { fields: missingFields.join(', ') }));
             const onBehalfUser = users.find(u => u.username === selectedBehalfUsername);
             if (!onBehalfUser) return UI.toast(Lang.t('selectAPerson'));
+            const extras = TicketExtras.readForm(q('#act-location-field'), q('#act-location'), null);
+            if (!extras) return;
             const invalidFiles = [];
             AdminBoard.createTicketFiles.forEach(file => { try { Store.assertUploadAllowed(file); } catch (error) { invalidFiles.push(Store.uploadErrorMessage(error)); } });
             if (invalidFiles.length) return UI.toast(invalidFiles.join(' '));
@@ -179,7 +201,7 @@ Object.assign(AdminBoard, {
             const category = [AdminBoard.createTicketCategoryInstance.getValue()];
             const newTicket = await Store.createTicket({
                 title, desc, prio: q('#act-prio').value, category,
-                onBehalfOfUserId: onBehalfUser.id, customFieldValues
+                onBehalfOfUserId: onBehalfUser.id, customFieldValues, locationId: extras.locationId
             });
             if (!newTicket) {
                 UI.toast(Store.lastError || Lang.t('ticketCreateFailed'));

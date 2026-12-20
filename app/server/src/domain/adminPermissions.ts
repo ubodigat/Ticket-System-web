@@ -10,7 +10,8 @@ import type { Database } from '../db/types.js';
 export const PERMISSION_GROUPS = {
   administration: ['canManageRequests', 'canManageUsers', 'canManage2FA', 'canViewLogs'],
   features: ['textBlocks', 'reports', 'recurring', 'categoryFaq'],
-  modules: ['approvals', 'settingsSla', 'settingsApprovals'],
+  modules: ['approvals', 'settingsSla', 'settingsApprovals', 'devices', 'devicesLifecycle', 'deviceLabels', 'deviceAudits', 'deviceMaintenance', 'deviceContracts', 'settingsDevices',
+    'announcements', 'satisfactionReports'],
   settings: ['settingsGeneral', 'settingsTicketForm', 'settingsCategories', 'settingsCompany', 'settingsTicketNumbers', 'settingsNotifications']
 } as const;
 
@@ -31,6 +32,8 @@ export const SETTINGS_SECTION_KEYS: Readonly<Record<string, readonly string[]>> 
   settingsTicketForm: ['ticketFormConfig'],
   settingsSla: ['slaHoursByPriority', 'showSlaToUsers', 'businessHours', 'slaCalendars'],
   settingsApprovals: ['approvalWorkflow'],
+  settingsDevices: ['deviceConfig'],
+  satisfactionReports: ['satisfactionConfig'],
   settingsCompany: ['companyName', 'companyBrandingConfig'],
   settingsTicketNumbers: ['ticketNumberFormat', 'ticketNumberCategoryFormats', 'ticketNumberCategoryCodes'],
   settingsNotifications: ['notifPolicy', 'notifConfig']

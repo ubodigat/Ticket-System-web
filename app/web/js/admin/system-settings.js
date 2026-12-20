@@ -14,6 +14,7 @@ import { UI } from '../ui.js';
 import { ServerSettings } from '../server-settings.js';
 import { RetentionSettings } from '../retention-settings.js';
 import { AuditForwardSettings } from '../audit-forward-settings.js';
+import { WebhookSettings } from '../webhook-settings.js';
 import { ticketNumberFormatProblem, buildTicketNumberPreview } from '../ticket-helpers.js';
 import { AdminBoard } from './core.js';
 import { settingsMarkup } from './settings-markup.js';
@@ -116,7 +117,11 @@ async function bindSystemSettings(modal, { isSuper, allowedTabs, can }) {
             else clearTimeout(AdminBoard.updatePollTimer);
             if (btn.dataset.tab === 'sys-backup') AdminBoard.renderBackupStatus();
             if (btn.dataset.tab === 'sys-categories') AdminBoard.renderCategorySettings();
+            if (btn.dataset.tab === 'sys-locations') AdminBoard.renderLocationSettings();
+            if (btn.dataset.tab === 'sys-announcements') AdminBoard.renderAnnouncementSettings();
+            if (btn.dataset.tab === 'sys-satisfaction') AdminBoard.renderSatisfactionSummary();
             if (btn.dataset.tab === 'sys-retention') { RetentionSettings.open(AdminBoard.confirmStepUp); AuditForwardSettings.open(AdminBoard.confirmStepUp); }
+            if (btn.dataset.tab === 'sys-webhooks') WebhookSettings.open(AdminBoard.confirmStepUp, AdminBoard.openDialog);
             if (btn.dataset.tab === 'sys-domain') ServerSettings.open(AdminBoard.confirmStepUp);
             else ServerSettings.stop();
             if (window.lucide) lucide.createIcons();
@@ -316,6 +321,8 @@ Object.assign(AdminBoard, {
         settingsTicketForm: ['ticketFormConfig'],
         settingsSla: ['slaHoursByPriority', 'showSlaToUsers', 'businessHours', 'slaCalendars'],
         settingsApprovals: ['approvalWorkflow'],
+        settingsDevices: ['deviceConfig'],
+        satisfactionReports: ['satisfactionConfig'],
         settingsCompany: ['companyName', 'companyBrandingConfig'],
         settingsTicketNumbers: ['ticketNumberFormat', 'ticketNumberCategoryFormats', 'ticketNumberCategoryCodes'],
         settingsNotifications: ['notifPolicy', 'notifConfig']
@@ -323,17 +330,21 @@ Object.assign(AdminBoard, {
     SETTINGS_TAB_PERMISSIONS: {
         'sys-general': ['settingsGeneral'], 'sys-ticketform': ['settingsTicketForm'], 'sys-categories': ['settingsCategories'],
         'sys-sla': ['settingsSla'], 'sys-approvals': ['settingsApprovals'], 'sys-notifications': ['settingsNotifications'],
-        'sys-company': ['settingsCompany', 'settingsTicketNumbers']
+        'sys-company': ['settingsCompany', 'settingsTicketNumbers'], 'sys-locations': ['canManageUsers'],
+        'sys-devices': ['settingsDevices'], 'sys-satisfaction': ['satisfactionReports'], 'sys-announcements': ['announcements']
     },
     // Reiter der Systemeinstellungen, die eine Person oeffnen darf (Superadmin: alle).
     settingsTabs: (user) => {
-        const all = ['sys-general', 'sys-ticketform', 'sys-categories', 'sys-modules', 'sys-sla', 'sys-approvals', 'sys-security',
-            'sys-profiles', 'sys-notifications', 'sys-email', 'sys-ldap', 'sys-company', 'sys-retention', 'sys-domain', 'sys-backup', 'sys-update'];
+        const all = ['sys-general', 'sys-ticketform', 'sys-categories', 'sys-locations', 'sys-modules', 'sys-sla', 'sys-approvals',
+            'sys-devices', 'sys-satisfaction', 'sys-announcements', 'sys-security',
+            'sys-profiles', 'sys-notifications', 'sys-email', 'sys-ldap', 'sys-company', 'sys-retention', 'sys-webhooks', 'sys-domain', 'sys-backup', 'sys-update'];
         if (user?.role === 'superadmin') return all;
         if (user?.role !== 'admin') return [];
         // Reiter abgeschalteter Module gibt es fuer Admins nicht (nur Superadmins schalten Module um).
-        const moduleOff = { 'sys-sla': Store.modules.sla === false, 'sys-approvals': Store.modules.approvals === false };
-        return all.filter(tab => !moduleOff[tab] && (AdminBoard.SETTINGS_TAB_PERMISSIONS[tab] || []).some(perm => user.permissions?.[perm] === true));
+        const moduleOff = { 'sys-sla': Store.modules.sla === false, 'sys-approvals': Store.modules.approvals === false,
+            'sys-devices': !Store.modules.devices, 'sys-satisfaction': !Store.modules.satisfaction, 'sys-announcements': !Store.modules.announcements };
+        const has = perm => (perm === 'canManageUsers' ? user.canManageUsers === true : user.permissions?.[perm] === true);
+        return all.filter(tab => !moduleOff[tab] && (AdminBoard.SETTINGS_TAB_PERMISSIONS[tab] || []).some(has));
     },
     // Konto-Selbstverwaltung (Felder wie Store.SELF_SERVICE_FIELDS) und Kontaktangaben fuer Admins.
     SELF_FIELD_GROUPS: [

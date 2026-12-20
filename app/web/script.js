@@ -17,6 +17,7 @@ import { AdminBoard } from './js/admin-board.js';
 import { TodoList } from './js/todos.js';
 import { WorkTimer } from './js/work-timer.js';
 import { showLegalLinks } from './js/legal-links.js';
+import { Inventory } from './js/inventory.js';
 import './js/context-menu.js';
 // --- Main Init ---
 // --- Main Init ---
@@ -40,13 +41,16 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (q('#btn-login')) {
         // Wer schon angemeldet ist (z. B. ueber einen Link aus einer E-Mail), kommt ohne neue Anmeldung weiter: Bei
         // solchen Aufrufen schickt der Browser das Sitzungs-Cookie erst hier mit (SameSite=Strict).
-        if (currentUser) { window.location.replace(currentUser.role === 'user' ? 'dashboard.html' : 'admin.html'); return; }
+        // Ruecksprung nach der Anmeldung nur zu einem Geraete-Etikett (/a/<id>), nie zu einer fremden Adresse.
+        const next = new URLSearchParams(location.search).get('next') || '';
+        const nextTarget = /^\/a\/[0-9a-f-]{36}$/i.test(next) ? next : null;
+        if (currentUser) { window.location.replace(nextTarget || (currentUser.role === 'user' ? 'dashboard.html' : 'admin.html')); return; }
         const goToApp = (user) => {
             try { sessionStorage.removeItem('reply-reminder'); } catch { /* Storage is optional. */ }
             UI.toast(Auth.mfaSetupRequired
                 ? Lang.format('welcomeMfaSetup', { name: user.name || user.username })
                 : Lang.format('welcomeBack', { name: user.name || user.username }));
-            setTimeout(() => window.location.href = (user.role === 'admin' || user.role === 'superadmin') ? 'admin.html' : 'dashboard.html', 500);
+            setTimeout(() => window.location.href = nextTarget || ((user.role === 'admin' || user.role === 'superadmin') ? 'admin.html' : 'dashboard.html'), 500);
         };
         // Die Entscheidung "ist ein zweiter Faktor nötig" trifft ausschließlich der Server
         // (anhand des gespeicherten totp_enabled-Flags) -- der Client fragt hier nur noch den
@@ -118,6 +122,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     if (q('#btn-create-ticket') || q('#user-tickets')) await UserDash.init();
     if (q('.kanban-board')) await AdminBoard.init();
+    if (q('#inventory-page')) await Inventory.init();
 
     // Auto-refresh across tabs
     window.addEventListener('storage', async (e) => {

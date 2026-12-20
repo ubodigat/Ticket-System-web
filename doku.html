@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dokumentation – Ticket-System</title>
+<meta name="description" content="Die vollständige Dokumentation des Ticket-Systems: Betrieb, Datenschutz, Architektur, Kryptografie, Bedrohungsmodell, Prüfstand und alle Änderungen.">
+<link rel="icon" href="site/img/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="site/css/site.css">
+</head>
+<body>
+<a class="skip" href="#doc">Zum Inhalt</a>
+<header class="top">
+  <div class="wrap">
+    <a class="name" href="index.html">Ticket-System</a>
+    <nav class="main" aria-label="Hauptnavigation">
+      <a href="index.html">Start</a>
+      <a href="funktionen.html">Funktionen</a>
+      <a href="demo.html">Demo</a>
+      <a href="installation.html">Installation</a>
+      <a href="doku.html" aria-current="page">Dokumentation</a>
+      <a href="https://github.com/ubodigat/Ticket-System-web">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main class="wrap layout spaced-top">
+  <aside class="toc" aria-label="Dokumente">
+    <h2>Einstieg</h2>
+    <ul>
+      <li><a href="doku.html">Übersicht</a></li>
+      <li><a href="doku.html?d=readme" data-doc="readme">Überblick und Einrichtung</a></li>
+      <li><a href="doku.html?d=betrieb" data-doc="betrieb">Betrieb</a></li>
+      <li><a href="doku.html?d=datenschutz" data-doc="datenschutz">Datenschutz</a></li>
+      <li><a href="doku.html?d=aenderungen" data-doc="aenderungen">Änderungen</a></li>
+    </ul>
+    <h2>Sicherheit</h2>
+    <ul>
+      <li><a href="doku.html?d=bedrohungsmodell" data-doc="bedrohungsmodell">Bedrohungsmodell</a></li>
+      <li><a href="doku.html?d=kryptografie" data-doc="kryptografie">Kryptografie</a></li>
+      <li><a href="doku.html?d=sicherheitsvorgaben" data-doc="sicherheitsvorgaben">Sicherheitsvorgaben</a></li>
+      <li><a href="doku.html?d=iso27001" data-doc="iso27001">ISO/IEC 27001</a></li>
+      <li><a href="doku.html?d=sicherheitsluecke" data-doc="sicherheitsluecke">Sicherheitslücke melden</a></li>
+    </ul>
+    <h2>Technik und Projekt</h2>
+    <ul>
+      <li><a href="doku.html?d=architektur" data-doc="architektur">Architektur</a></li>
+      <li><a href="doku.html?d=entwicklung" data-doc="entwicklung">Sichere Entwicklung</a></li>
+      <li><a href="doku.html?d=pruefstand" data-doc="pruefstand">Prüfstand und Grenzen</a></li>
+      <li><a href="doku.html?d=anforderungen" data-doc="anforderungen">Produktanforderungen</a></li>
+      <li><a href="doku.html?d=design" data-doc="design">Designkonzept</a></li>
+      <li><a href="doku.html?d=lizenzhinweis" data-doc="lizenzhinweis">Copyright und Originalprojekt</a></li>
+      <li><a href="doku.html?d=mitwirkende" data-doc="mitwirkende">Mitwirkende</a></li>
+    </ul>
+    <div id="page-toc-wrap" hidden>
+      <h2>Auf dieser Seite</h2>
+      <ol id="page-toc"></ol>
+    </div>
+  </aside>
+
+  <article class="doc" id="doc">
+    <h1>Dokumentation</h1>
+    <p>Alle Dokumente des Repositorys, direkt hier lesbar. Sie werden aus denselben Dateien angezeigt, die mit dem Code gepflegt werden, und sind damit immer auf dem Stand dieser Webseite.</p>
+    <h2>Für den Betrieb</h2>
+    <dl class="list one">
+      <div><dt><a href="doku.html?d=readme">Überblick und Einrichtung</a></dt><dd>Installation mit einem Befehl, Einrichtung im Browser, Adresse und Zertifikat, Funktionsumfang, Updates, Sicherungen.</dd></div>
+      <div><dt><a href="doku.html?d=betrieb">Betrieb</a></dt><dd>Updates, Installer-Optionen, Adresse und HTTPS, Reverse Proxy, Virenscanner, Sicherung und Wiederherstellung, Rechte für Admin-Konten, Geräteverwaltung, Webhooks und Monitoring, SIEM, Rate-Limits, Umgebungsvariablen.</dd></div>
+      <div><dt><a href="doku.html?d=datenschutz">Datenschutz</a></dt><dd>Was verschlüsselt ist, Löschregeln, Datenexport, Webhooks und Freigabelink, und welche Entscheidungen beim Betreiber liegen.</dd></div>
+      <div><dt><a href="doku.html?d=aenderungen">Änderungen</a></dt><dd>Alle Stände mit Datum, neue Funktionen und Korrekturen.</dd></div>
+    </dl>
+    <h2>Sicherheit</h2>
+    <dl class="list one">
+      <div><dt><a href="doku.html?d=bedrohungsmodell">Bedrohungsmodell</a></dt><dd>Schutzgüter, Angreifer, Maßnahmen und bekannte Grenzen.</dd></div>
+      <div><dt><a href="doku.html?d=kryptografie">Kryptografie</a></dt><dd>Schlüsselhierarchie, Feldverschlüsselung, Sicherungen, Schlüsselwechsel und Schutz vor Quantencomputern.</dd></div>
+      <div><dt><a href="doku.html?d=sicherheitsvorgaben">Sicherheitsvorgaben</a></dt><dd>Was geschützt wird und unter welchen Annahmen.</dd></div>
+      <div><dt><a href="doku.html?d=iso27001">ISO/IEC 27001</a></dt><dd>Welchen Beitrag das Ticketsystem zu einem ISMS leistet und was es nicht abdeckt.</dd></div>
+      <div><dt><a href="doku.html?d=sicherheitsluecke">Sicherheitslücke melden</a></dt><dd>Wie Schwachstellen vertraulich gemeldet werden.</dd></div>
+    </dl>
+    <h2>Technik und Projekt</h2>
+    <dl class="list one">
+      <div><dt><a href="doku.html?d=architektur">Architektur</a></dt><dd>Aufbau von Server, Oberfläche, Datenbank und Containern.</dd></div>
+      <div><dt><a href="doku.html?d=entwicklung">Sichere Entwicklung</a></dt><dd>Entwicklungsprozess, Prüfungen in der CI und Nachweise.</dd></div>
+      <div><dt><a href="doku.html?d=pruefstand">Prüfstand und Grenzen</a></dt><dd>Was getestet ist und wo die Grenzen liegen.</dd></div>
+      <div><dt><a href="doku.html?d=anforderungen">Produktanforderungen</a></dt><dd>Ziele, Rollen und Anforderungen an das Produkt.</dd></div>
+      <div><dt><a href="doku.html?d=design">Designkonzept</a></dt><dd>Tokens, Bauteile und Regeln der Oberfläche.</dd></div>
+    </dl>
+  </article>
+</main>
+
+<footer class="end">
+  <div class="wrap">
+    <div><h2>Ticket-System-web</h2><p>Selbst gehosteter Service Desk mit Geräteverwaltung.<br>© 2026 U:Bodigat · CPAL-1.0</p></div>
+    <div><h2>Webseite</h2><ul><li><a href="funktionen.html">Funktionen</a></li><li><a href="demo.html">Demo</a></li><li><a href="installation.html">Installation</a></li></ul></div>
+    <div><h2>Dokumentation</h2><ul><li><a href="doku.html?d=betrieb">Betrieb</a></li><li><a href="doku.html?d=datenschutz">Datenschutz</a></li><li><a href="doku.html?d=aenderungen">Änderungen</a></li></ul></div>
+    <div><h2>Projekt</h2><ul><li><a href="https://github.com/ubodigat/Ticket-System-web">Quellcode</a></li><li><a href="doku.html?d=sicherheitsluecke">Sicherheitslücke melden</a></li><li><a href="https://github.com/ubodigat/Ticket-System-web/blob/main/LICENSE">Lizenz</a></li></ul></div>
+  </div>
+</footer>
+<script src="site/js/docs.js"></script>
+</body>
+</html>

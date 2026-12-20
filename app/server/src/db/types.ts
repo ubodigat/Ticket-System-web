@@ -190,6 +190,7 @@ export interface AppSettingsTable {
   // Uebertragung des Systemprotokolls an ein SIEM (domain/auditForward.ts): Einstellung und letzter uebertragener Eintrag.
   audit_forward_json: Nullable<string>;
   audit_forward_cursor: Nullable<string>;
+  monitoring_token_hash: Nullable<string>;
   created_at: CreatedAt;
   updated_at: UpdatedAt;
 }
@@ -332,6 +333,8 @@ export interface TicketsTable {
   urgency: Nullable<number>;
   retention_hold: Generated<boolean>;
   anonymized_at: NullableTimestamp;
+  location_id: Nullable<string>;
+  sla_alerted_for: NullableTimestamp;
   // Security-Audit N10-Rest: AES-256-GCM-verschlüsselt, Inhalt ist das JSON der tatsächlichen
   // Freitext-/Auswahlwerte (nicht die Feld-Definitionen -- die bleiben in categories.custom_fields_json
   // als Schema-Metadaten unverschlüsselt).
@@ -505,7 +508,7 @@ export interface GlobalAuditLogTable {
 export interface Database {
   file_uploads: {
     id: string; owner_user_id: string | null; ticket_id: string | null; article_id: string | null;
-    message_id: Generated<string | null>; note_id: Generated<string | null>; purpose: Generated<string | null>;
+    message_id: Generated<string | null>; note_id: Generated<string | null>; purpose: Generated<string | null>; device_id: Generated<string | null>;
     filename: Buffer; mime_type: string; size_bytes: number; received_bytes: Generated<number>;
     completed: Generated<boolean>; created_at: CreatedAt;
   };
@@ -556,6 +559,96 @@ export interface Database {
   users: UsersTable;
   // Gruppenmitgliedschaften (Migration 0058) -- eine Person kann mehreren Gruppen angehoeren.
   user_groups: { user_id: string; group_id: string; created_at: CreatedAt };
+  // Standorte (Baum) und Zuordnung von Personen (mehrere je Person moeglich).
+  locations: {
+    id: string; name: string; address: Nullable<string>; archived: ColumnType<boolean, boolean | undefined, boolean>; created_at: CreatedAt;
+    parent_id: Nullable<string>; kind: Generated<string>; code: Nullable<string>;
+    plan_width: Nullable<number>; plan_height: Nullable<number>;
+    plan_x: ColumnType<string | null, string | number | null | undefined, string | number | null>; plan_y: ColumnType<string | null, string | number | null | undefined, string | number | null>;
+    plan_w: ColumnType<string | null, string | number | null | undefined, string | number | null>; plan_h: ColumnType<string | null, string | number | null | undefined, string | number | null>;
+  };
+  user_locations: { user_id: string; location_id: string; created_at: CreatedAt };
+  // Asset-Verwaltung (Modul Geraeteverwaltung).
+  org_units: {
+    id: string; parent_id: Nullable<string>; name: string; kind: Generated<string>; cost_center: Nullable<string>;
+    archived: ColumnType<boolean, boolean | undefined, boolean>; created_at: CreatedAt;
+  };
+  asset_categories: {
+    id: string; name: string; icon: Generated<string>; inventory_prefix: Nullable<string>; fields_json: Nullable<string>;
+    label_template_id: Nullable<string>; sort_order: Generated<number>; archived: ColumnType<boolean, boolean | undefined, boolean>;
+    created_at: CreatedAt; updated_at: UpdatedAt;
+  };
+  devices: {
+    id: string; inventory_number: string; name: string; category_id: Nullable<string>; manufacturer: Nullable<string>; model: Nullable<string>;
+    serial_number: Nullable<string>; status: Generated<string>; asset_condition: Nullable<string>; location_id: Nullable<string>;
+    location_detail: Nullable<string>; assigned_user_id: Nullable<string>; org_unit_id: Nullable<string>; cost_center: Nullable<string>;
+    supplier: Nullable<string>; purchase_date: NullableTimestamp; purchase_price: ColumnType<string | null, string | number | null | undefined, string | number | null>;
+    currency: Nullable<string>; warranty_until: NullableTimestamp; warranty_reminded_for: NullableTimestamp; parent_device_id: Nullable<string>;
+    custom_json: Nullable<string>; notes_enc: Nullable<Buffer>; archived_at: NullableTimestamp; created_at: CreatedAt; updated_at: UpdatedAt;
+    plan_x: ColumnType<string | null, string | number | null | undefined, string | number | null>; plan_y: ColumnType<string | null, string | number | null | undefined, string | number | null>;
+  };
+  device_files: {
+    id: string; device_id: string; kind: Generated<string>; uploaded_by_user_id: Nullable<string>; uploaded_by_username: string;
+    filename: Buffer; mime_type: string; size_bytes: number; data_b64: Buffer; created_at: CreatedAt;
+  };
+  asset_maintenance_plans: {
+    id: string; device_id: string; kind: Generated<string>; title: string; interval_months: number; next_due: ColumnType<Date, string | Date, string | Date>;
+    last_done: NullableTimestamp; responsible_user_id: Nullable<string>; reminder_days: Generated<number>; reminded_for: NullableTimestamp;
+    checklist_json: Nullable<string>; active: ColumnType<boolean, boolean | undefined, boolean>; created_at: CreatedAt;
+  };
+  asset_maintenance_records: {
+    id: string; device_id: string; plan_id: Nullable<string>; kind: Generated<string>; title: string; performed_on: ColumnType<Date, string | Date, string | Date>;
+    result: Generated<string>; cost: ColumnType<string | null, string | number | null | undefined, string | number | null>; performed_by: Nullable<string>;
+    checklist_json: Nullable<string>; notes_enc: Nullable<Buffer>; ticket_id: Nullable<string>; created_by_user_id: Nullable<string>;
+    created_by_username: string; created_at: CreatedAt;
+  };
+  asset_contracts: {
+    id: string; kind: Generated<string>; title: string; contract_number: Nullable<string>; supplier: Nullable<string>; starts_on: NullableTimestamp;
+    ends_on: NullableTimestamp; notice_days: Nullable<number>; cost: ColumnType<string | null, string | number | null | undefined, string | number | null>;
+    cost_interval: Generated<string>; currency: Nullable<string>; notes_enc: Nullable<Buffer>; reminded_for: NullableTimestamp;
+    archived: ColumnType<boolean, boolean | undefined, boolean>; created_at: CreatedAt; updated_at: UpdatedAt;
+  };
+  asset_contract_devices: { contract_id: string; device_id: string };
+  inventory_audits: {
+    id: string; title: string; location_id: Nullable<string>; category_id: Nullable<string>; status: Generated<string>;
+    created_by_user_id: Nullable<string>; created_by_username: string; created_at: CreatedAt; closed_at: NullableTimestamp; closed_by_username: Nullable<string>;
+  };
+  inventory_audit_items: {
+    id: string; audit_id: string; device_id: Nullable<string>; scanned_code: Nullable<string>; expected: ColumnType<boolean, boolean | undefined, boolean>;
+    expected_location_id: Nullable<string>; found_at: NullableTimestamp; found_by_username: Nullable<string>; found_location_id: Nullable<string>;
+    asset_condition: Nullable<string>; note: Nullable<string>;
+  };
+  label_templates: {
+    id: string; name: string; kind: Generated<string>; design_json: string; version: Generated<number>;
+    is_default: ColumnType<boolean, boolean | undefined, boolean>; archived: ColumnType<boolean, boolean | undefined, boolean>;
+    updated_by_username: Nullable<string>; created_at: CreatedAt; updated_at: UpdatedAt;
+  };
+  label_template_versions: { id: string; template_id: string; version: number; design_json: string; created_by_username: Nullable<string>; created_at: CreatedAt };
+  label_print_jobs: {
+    id: string; template_id: Nullable<string>; template_name: string; template_version: number; target_type: string; item_count: number;
+    output: string; items_json: Nullable<string>; printed_by_user_id: Nullable<string>; printed_by_username: string; created_at: CreatedAt;
+  };
+  ticket_devices: { ticket_id: string; device_id: string; linked_by_user_id: Nullable<string>; created_at: CreatedAt };
+  location_plan_images: { location_id: string; mime_type: string; data: Buffer; updated_at: UpdatedAt };
+  webhooks: {
+    id: string; name: string; kind: Generated<string>; url_enc: Buffer; url_hint: Generated<string>; secret_enc: Nullable<Buffer>; events_json: string;
+    min_priority: Nullable<string>; include_details: ColumnType<boolean, boolean | undefined, boolean>; language: Generated<string>; allow_internal: ColumnType<boolean, boolean | undefined, boolean>;
+    daily_hour: Nullable<number>; daily_sent_for: NullableTimestamp; active: ColumnType<boolean, boolean | undefined, boolean>;
+    last_sent_at: NullableTimestamp; last_status: Nullable<number>; last_error: Nullable<string>; failures: Generated<number>;
+    created_by_username: string; created_at: CreatedAt; updated_at: UpdatedAt;
+  };
+  webhook_deliveries: {
+    id: string; webhook_id: string; event: string; payload_json: string; attempts: Generated<number>; next_attempt_at: ColumnType<Date, Date | string, Date | string>;
+    delivered_at: NullableTimestamp; failed_at: NullableTimestamp; status_code: Nullable<number>; error: Nullable<string>; created_at: CreatedAt;
+  };
+  // Modul Zufriedenheitsumfrage.
+  ticket_feedback: { id: string; ticket_id: string; user_id: Nullable<string>; rating: number; comment_enc: Nullable<Buffer>; created_at: CreatedAt };
+  // Modul Ankuendigungen.
+  announcements: {
+    id: string; title: string; body: string; level: Generated<string>; audience: Generated<string>; location_id: Nullable<string>;
+    starts_at: NullableTimestamp; ends_at: NullableTimestamp; created_by_user_id: Nullable<string>; created_by_username: string;
+    created_at: CreatedAt; updated_at: UpdatedAt;
+  };
   // Wissensdatenbank-Loesungen, die einem Ticket zugeordnet sind (Migration 0060).
   ticket_kb_links: { ticket_id: string; article_id: string; linked_by_user_id: Nullable<string>; created_at: CreatedAt };
   login_failure_sources: LoginFailureSourcesTable;

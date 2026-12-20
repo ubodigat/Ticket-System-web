@@ -16,6 +16,7 @@ import { ensureDek } from '../../../crypto/dekService.js';
 import { fieldCipher, blindIndexCandidates, type ResolvedDek } from '../../../crypto/fieldCrypto.js';
 import { routeError } from '../routeError.js';
 import { BOOLEAN_PERMISSIONS, loadContactVisibility } from '../../../domain/adminPermissions.js';
+import { loadLocationIds } from '../../../domain/locations.js';
 import { type UsersRouteDeps, loadContactDeks, decryptContactFields, parseJsonObject, type UserHelpers } from './shared.js';
 
 function safeUserProfileFields(app: FastifyInstance, deps: UsersRouteDeps, row: Record<string, any>, nameDek: ResolvedDek, emailDek: ResolvedDek): { name: string; email: string } {
@@ -215,6 +216,7 @@ export function registerUserProfileRoutes(app: FastifyInstance, deps: UsersRoute
       const emailDek = await ensureDek(app.db, deps.keyProvider, 'users.email');
       const contactDeks = await loadContactDeks(app, deps.keyProvider);
       const groupIds = await loadGroupIds();
+      const locationIds = await loadLocationIds(app.db);
       const profileDek = await ensureDek(app.db, deps.keyProvider, 'users.profile');
       const users = rows.map(({ avatar_preset, avatar_mime, avatar_updated_at, profile_enc, ...row }) => {
         const profile = safeUserProfileFields(app, deps, row, nameDek, emailDek);
@@ -222,6 +224,7 @@ export function registerUserProfileRoutes(app: FastifyInstance, deps: UsersRoute
           ...row,
           profile: decryptUserProfile(profile_enc, { installationId: deps.env.INSTALLATION_ID, recordId: row.id, dek: profileDek }),
           group_ids: groupIds.get(row.id) ?? [],
+          location_ids: locationIds.get(row.id) ?? [],
           avatar: avatarDescriptor({ avatar_preset, avatar_mime, avatar_updated_at }),
           name_enc: undefined,
           email_enc: undefined,
@@ -274,6 +277,7 @@ export function registerUserProfileRoutes(app: FastifyInstance, deps: UsersRoute
       }
       const contactDeks = await loadContactDeks(app, deps.keyProvider);
       const groupIds = await loadGroupIds();
+      const locationIds = await loadLocationIds(app.db);
       // Kontaktangaben nur so weit, wie Systemeinstellungen > Kontaktdaten sie freigeben.
       const visible = await loadContactVisibility(app.db, session);
       const users = rows.map(row => {
@@ -287,6 +291,7 @@ export function registerUserProfileRoutes(app: FastifyInstance, deps: UsersRoute
           email: show('email', profile.email),
           role: row.role,
           group_ids: groupIds.get(row.id) ?? [],
+          location_ids: locationIds.get(row.id) ?? [],
           avatar: avatarDescriptor(row),
           department: show('department', row.department),
           phone: show('phone', contact.phone),
@@ -324,6 +329,7 @@ export function registerUserProfileRoutes(app: FastifyInstance, deps: UsersRoute
         ...ownRow,
         profile: decryptUserProfile(profile_enc, await profileCipher(row.id)),
         group_ids: (await loadGroupIds()).get(row.id) ?? [],
+        location_ids: (await loadLocationIds(app.db)).get(row.id) ?? [],
         avatar: avatarDescriptor({ avatar_preset, avatar_mime, avatar_updated_at }),
         name_enc: undefined,
         email_enc: undefined,

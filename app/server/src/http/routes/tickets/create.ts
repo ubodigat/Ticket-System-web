@@ -17,13 +17,16 @@ import { routeError } from '../routeError.js';
 import { createNotification } from '../extras.js';
 import { dueAtOf, loadSlaContext } from '../../../domain/slaCalendar.js';
 import { withTicketSequence } from '../../../domain/ticketCounter.js';
-import { modulesFromConfig } from '../../../domain/modules.js';
+import { loadModules, modulesFromConfig } from '../../../domain/modules.js';
+import { loadDeviceConfig } from '../assets/shared.js';
+import { resolveTicketLocation } from '../../../domain/locations.js';
 import { approverCandidates } from '../../../domain/approvalRouting.js';
 import { buildTicketNumber } from '../../../domain/ticketNumber.js';
 import { priorityFromImpact } from '../../../domain/categoryFaq.js';
 import { mysqlTimestamp } from '../../../db/date.js';
 import { type TicketsRouteDeps, loadTicketDeks, encryptTicketField, decryptTicketRow, type TicketHelpers } from './shared.js';
 import { bilingual, priorityInEnglish } from '../../../domain/userLanguage.js';
+import { emitWebhookEvent } from '../../../jobs/webhooks.js';
 
 const createTicketSchema = z.object({
   title: z.string().trim().min(1).max(255),
@@ -36,7 +39,10 @@ const createTicketSchema = z.object({
   type: z.enum(['ticket', 'incident']).default('ticket'),
   incident_notice: z.string().trim().max(2000).optional(),
   custom_fields: customFieldValuesSchema.optional(),
-  on_behalf_of_user_id: optionalIdField.optional()
+  on_behalf_of_user_id: optionalIdField.optional(),
+  // Standort (Pflicht, wenn die Person mehreren Standorten angehoert) und betroffenes Geraet (Modul Geraeteverwaltung).
+  location_id: optionalIdField.optional(),
+  device_id: optionalIdField.optional()
 });
 
 export function registerTicketCreateRoutes(app: FastifyInstance, deps: TicketsRouteDeps, helpers: TicketHelpers): void {
@@ -110,6 +116,21 @@ export function registerTicketCreateRoutes(app: FastifyInstance, deps: TicketsRo
         filedByUsername = session.username;
       }
 
+      // Standort: bei genau einem Standort der Person dieser, bei mehreren die Auswahl (Pflicht).
+      const location = await resolveTicketLocation(app.db, authorUserId, parsed.data.location_id || null, isAdminActor);
+      if ('problem' in location) return reply.code(400).send({ error: location.problem });
+
+      // Betroffenes Geraet: nur eines der Person, fuer die das Ticket gilt (Admins: jedes Geraet).
+      let deviceId: string | null = null;
+      if (parsed.data.device_id) {
+        if (!(await loadModules(app.db)).devices) return reply.code(403).send({ error: 'module_disabled' });
+        const device = await app.db.selectFrom('devices').select(['id', 'assigned_user_id', 'archived_at']).where('id', '=', parsed.data.device_id).executeTakeFirst();
+        // Defektmeldung: eigene Geraete und - falls freigegeben - gemeinsam genutzte ohne Person (z. B. Drucker im Flur).
+        const shared = !!device && !device.assigned_user_id && !device.archived_at && (await loadDeviceConfig(app.db)).sharedDefectReports;
+        if (!device || (!isAdminActor && device.assigned_user_id !== authorUserId && !shared)) return reply.code(400).send({ error: 'invalid_device' });
+        deviceId = device.id;
+      }
+
       // Frist nach den Geschaeftszeiten der zustaendigen Gruppe; ohne Modul "Lösungsfristen" keine.
       const sla = await loadSlaContext(app.db);
       const slaDueAt = sla.active ? dueAtOf(sla, { created_at: new Date(), priority: parsed.data.priority, assigned_group_id: assignedGroupId, sla_paused_ms: 0 }) : null;
@@ -134,6 +155,7 @@ export function registerTicketCreateRoutes(app: FastifyInstance, deps: TicketsRo
           filed_by_user_id: filedByUserId,
           filed_by_username: filedByUsername,
           assigned_group_id: assignedGroupId,
+          location_id: location.locationId,
           status: 'Neu',
           sla_due_at: slaDueAt ? mysqlTimestamp(slaDueAt) : null,
           installation_id: deps.env.INSTALLATION_ID,
@@ -142,6 +164,13 @@ export function registerTicketCreateRoutes(app: FastifyInstance, deps: TicketsRo
             : null
         }).execute();
       });
+
+      if (deviceId) {
+        await app.db.insertInto('ticket_devices').values({ ticket_id: newId, device_id: deviceId, linked_by_user_id: session.uid }).execute();
+        // Im Geraeteverlauf steht die Meldung mit Ticket-ID (die Nummer zeigt die Oberflaeche ueber den Ticket-Reiter).
+        await app.db.insertInto('global_audit_log').values({ id: randomUUID(), actor_user_id: session.uid, actor_username: session.username,
+          action: 'device.ticket_created', target_type: 'device', target_id: deviceId, detail_json: JSON.stringify({ ticket_id: newId }) }).execute();
+      }
 
       // Audit-Log
       await app.db.insertInto('ticket_audit_log').values({
@@ -223,6 +252,11 @@ export function registerTicketCreateRoutes(app: FastifyInstance, deps: TicketsRo
           message: bilingual(`Für dich wurde das Ticket ${ticketRow.ticket_number} angelegt.`, `Ticket ${ticketRow.ticket_number} was created for you.`), actorUserId: session.uid });
       }
 
+      // Webhooks (Discord, Slack, Teams ...): erst nach dem Speichern, ein Fehler dort haelt das Anlegen nicht auf.
+      if (!approvalRequested) await emitWebhookEvent(app.db, 'ticket.created', {
+        ticketId: newId, number: ticketRow.ticket_number, status: ticketRow.status, priority: ticketRow.priority, category: ticketRow.category,
+        locationId: ticketRow.location_id, assignedUserId: ticketRow.assigned_to_user_id, groupId: ticketRow.assigned_group_id
+      }, { priority: ticketRow.priority });
       req.auditDetail = { ticket: ticketRow.ticket_number };
       return reply.code(201).send({ ticket: decryptTicketRow(ticketRow, deks, deps) });
     } catch (e: any) {

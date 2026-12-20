@@ -25,7 +25,8 @@ import { buildTicketNumber, ticketNumberFormatProblem, TICKET_CATEGORY_CODE_PATT
 import { currentTicketSequence } from '../../domain/ticketCounter.js';
 import { recalculateOpenTickets, SLA_SETTING_KEYS } from '../../domain/slaCalendar.js';
 import { isTimeZone } from '../../domain/sla.js';
-import { modulesFromConfig } from '../../domain/modules.js';
+import { MODULE_KEYS, modulesFromConfig, type ModuleKey } from '../../domain/modules.js';
+import { statusListSchema, transitionsSchema } from '../../domain/devices.js';
 import { legalUrlSchema } from '../../domain/legalLinks.js';
 import { mfaStrength } from '../../domain/securityPolicy.js';
 import { THEMES } from '../../domain/appearance.js';
@@ -162,7 +163,26 @@ const settingsConfigSchema = z.object({
   waitingAfterAction: z.enum(['close', 'keep_open']).optional(),
   waitingReminderEnabled: z.boolean().optional(),
   // Systemeinstellungen > Module (siehe domain/modules.ts); fehlende Eintraege gelten als aktiv.
-  modules: z.object({ sla: z.boolean().optional(), approvals: z.boolean().optional() }).strict().optional(),
+  modules: z.object(Object.fromEntries(MODULE_KEYS.map(key => [key, z.boolean().optional()])) as Record<ModuleKey, z.ZodOptional<z.ZodBoolean>>).strict().optional(),
+  // Modul Geraeteverwaltung: Geraetetypen, Vorsilbe fuer automatische Inventarnummern und ob Personen ihre Geraete
+  // im Ticketformular sehen (Grundeinstellungen; alles Weitere auf inventar.html).
+  deviceConfig: z.object({
+    inventoryPrefix: z.string().trim().max(16).regex(/^[A-Za-z0-9_.-]*$/, 'invalid_prefix'),
+    numberPadding: z.number().int().min(1).max(10),
+    showToUsers: z.boolean(),
+    sharedDefectReports: z.boolean(),
+    warrantyWarningDays: z.number().int().min(0).max(365),
+    currency: z.string().regex(/^[A-Z]{3}$/, 'invalid_currency'),
+    defectCategory: singleLine(100).nullable(),
+    statuses: statusListSchema,
+    transitions: transitionsSchema
+  }).partial().strict().optional(),
+  // Modul Zufriedenheitsumfrage: Frage nach dem Schliessen, Kommentar erlaubt, Frist zum Bewerten.
+  satisfactionConfig: z.object({
+    question: singleLine(200),
+    allowComment: z.boolean(),
+    daysToRespond: z.number().int().min(1).max(90)
+  }).partial().strict().optional(),
   // Maximale Dateigroesse je Anhang in MB (siehe domain/uploadLimits.ts).
   uploadConfig: z.object({ maxFileMb: z.number().int().min(MIN_UPLOAD_LIMIT_MB).max(MAX_UPLOAD_LIMIT_MB) }).strict().optional(),
   // Profilbilder aktiv (anpassbar) oder ganz aus (siehe domain/avatar.ts).
@@ -285,7 +305,8 @@ const ldapConfigSchema = z.object({
 // (Legacy-)Schluessel in config_json gelangen so nie versehentlich an normale Konten.
 const USER_VISIBLE_CONFIG_KEYS = ['slaHoursByPriority', 'showSlaToUsers', 'defaultPrio', 'ticketFormConfig', 'businessHours', 'ticketNumberFormat',
   'ticketNumberCategoryFormats', 'ticketNumberCategoryCodes', 'accountSelfServiceFields', 'autoArchiveClosedAfterDays', 'waitingReminderDays',
-  'waitingAutoCloseDays', 'waitingAfterAction', 'waitingReminderEnabled', 'approvalWorkflow', 'notifPolicy', 'companyBrandingConfig', 'notifConfig', 'modules', 'avatarConfig', 'appearanceConfig', 'timeTrackingConfig'] as const;
+  'waitingAutoCloseDays', 'waitingAfterAction', 'waitingReminderEnabled', 'approvalWorkflow', 'notifPolicy', 'companyBrandingConfig', 'notifConfig', 'modules', 'avatarConfig', 'appearanceConfig', 'timeTrackingConfig',
+  'deviceConfig', 'satisfactionConfig'] as const;
 function removeAdminOnlyConfig(config: Record<string, any>): Record<string, any> {
   const source = config || {};
   const clone: Record<string, any> = {};
@@ -309,6 +330,8 @@ function removeWriteOnlyMailSecrets(config: Record<string, any>): Record<string,
 export function mergeSettingsConfig(existing: Record<string, any>, incoming: Record<string, any>): Record<string, any> {
   const merged = { ...existing, ...incoming };
   if (incoming.securityConfig) merged.securityConfig = { ...(existing.securityConfig || {}), ...incoming.securityConfig };
+  // Grundeinstellungen und Status der Geraeteverwaltung werden getrennt gespeichert (Systemeinstellungen bzw. Inventar).
+  if (incoming.deviceConfig) merged.deviceConfig = { ...(existing.deviceConfig || {}), ...incoming.deviceConfig };
   if (incoming.emailAdvancedConfig) {
     const currentEmail = existing.emailAdvancedConfig || {};
     const nextEmail = { ...currentEmail, ...incoming.emailAdvancedConfig };
@@ -406,6 +429,12 @@ export function registerSettingsRoutes(app: FastifyInstance, deps: SettingsRoute
         const existing = await app.db.selectFrom('app_settings').select(['config_json', 'mail_secrets_enc']).where('id', '=', 1).executeTakeFirstOrThrow();
         const previousConfig = existing.config_json ? JSON.parse(existing.config_json) : {};
         const merged = mergeSettingsConfig(previousConfig, parsed.data);
+        // Ein Geraetestatus, den noch Geraete tragen, laesst sich nicht entfernen (sonst haetten sie keinen gueltigen Status mehr).
+        if (parsed.data.deviceConfig?.statuses) {
+          const keys = parsed.data.deviceConfig.statuses.map(status => status.key);
+          const inUse = await app.db.selectFrom('devices').select('status').where('status', 'not in', keys).groupBy('status').execute();
+          if (inUse.length) return reply.code(409).send({ error: 'status_in_use', statuses: inUse.map(row => row.status) });
+        }
         // Abgeschwaechte Zwei-Faktor-Pflicht bekommt einen eigenen Protokolleintrag: sie soll nicht zwischen
         // "Systemeinstellungen gespeichert" untergehen.
         const [before, after] = [mfaStrength(previousConfig.securityConfig), mfaStrength(merged.securityConfig)];

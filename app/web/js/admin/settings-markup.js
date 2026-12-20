@@ -13,9 +13,11 @@ import { ServerSettings } from '../server-settings.js';
 import { SlaSettings } from '../sla-settings.js';
 import { RetentionSettings } from '../retention-settings.js';
 import { AuditForwardSettings } from '../audit-forward-settings.js';
+import { WebhookSettings } from '../webhook-settings.js';
 import { TICKET_NUMBER_TOKENS } from '../ticket-helpers.js';
 import { AdminBoard } from './core.js';
 import { FieldHelp } from './field-help.js';
+import { locationsNavMarkup, moduleCardsMarkup, moduleNavMarkup, modulePanelsMarkup } from './module-settings.js';
 
 export const settingsMarkup = () => `
                 <div class="modal modal-xl">
@@ -38,6 +40,7 @@ export const settingsMarkup = () => `
                         <button class="tab-btn" data-tab="sys-categories">
                             <i data-lucide="tags"></i><span>${Lang.t('categoriesLabel')}</span>
                         </button>
+                        ${locationsNavMarkup()}
                         <button class="tab-btn" data-tab="sys-modules">
                             <i data-lucide="blocks"></i><span>${Lang.t('modulesTab')}</span>
                         </button>
@@ -48,6 +51,7 @@ export const settingsMarkup = () => `
                         <button class="tab-btn is-module" data-tab="sys-approvals" data-module="approvals">
                             <i data-lucide="badge-check"></i><span>${Lang.t('moduleApprovals')}</span>
                         </button>
+                        ${moduleNavMarkup()}
                         <div class="sys-nav-group-label">${Lang.t('settingsSystemGroup')}</div>
                         <button class="tab-btn" data-tab="sys-security">
                             <i data-lucide="shield"></i><span>${Lang.t('security')}</span>
@@ -69,6 +73,9 @@ export const settingsMarkup = () => `
                         </button>
                         <button class="tab-btn" data-tab="sys-retention">
                             <i data-lucide="archive-x"></i><span>${Lang.t('retentionTab')}</span>
+                        </button>
+                        <button class="tab-btn" data-tab="sys-webhooks">
+                            <i data-lucide="webhook"></i><span>${Lang.t('webhooksTab')}</span>
                         </button>
                         <button class="tab-btn" data-tab="sys-domain">
                             <i data-lucide="globe"></i><span>${Lang.t('domainTab')}</span>
@@ -189,6 +196,9 @@ export const settingsMarkup = () => `
                         </div>
 
                         <div id="sys-retention" class="tab-content">${RetentionSettings.markup()}${AuditForwardSettings.markup()}</div>
+
+                        <!-- Webhooks & Monitoring -->
+                        <div id="sys-webhooks" class="tab-content">${WebhookSettings.markup()}</div>
 
                         <!-- Adresse & HTTPS, Virenscanner -->
                         <div id="sys-domain" class="tab-content">${ServerSettings.markup()}</div>
@@ -385,7 +395,7 @@ export const settingsMarkup = () => `
                             <div class="module-list">
                                 <label class="module-card"><input type="checkbox" id="sys-module-sla"><span class="module-icon">${Icon('timer', 20)}</span><span class="module-text"><strong>${Lang.t('moduleSla')}</strong><span>${Lang.t('moduleSlaHint')}</span></span><span class="module-switch" aria-hidden="true"></span></label>
                                 <label class="module-card"><input type="checkbox" id="sys-module-approvals"><span class="module-icon">${Icon('badge-check', 20)}</span><span class="module-text"><strong>${Lang.t('moduleApprovals')}</strong><span>${Lang.t('moduleApprovalsHint')}</span></span><span class="module-switch" aria-hidden="true"></span></label>
-                                <div class="module-card is-upcoming" aria-disabled="true"><span class="module-icon">${Icon('monitor-smartphone', 20)}</span><span class="module-text"><strong>${Lang.t('moduleDevices')}</strong><span>${Lang.t('moduleDevicesHint')}</span></span><span class="badge">${Lang.t('comingSoon')}</span></div>
+                                ${moduleCardsMarkup()}
                             </div>
                             <div class="empty-state compact" id="sys-module-empty" hidden>${Lang.t('noModulesFound')}</div>
                         </div>
@@ -393,6 +403,7 @@ export const settingsMarkup = () => `
                         <!-- Modul-Kacheln: Inhalte werden nach dem Aufbau aus Allgemein/Unternehmen hierher verschoben -->
                         <div id="sys-sla" class="tab-content"></div>
                         <div id="sys-approvals" class="tab-content"></div>
+                        ${modulePanelsMarkup()}
                         <div class="empty-state" id="sys-search-empty" hidden>${Lang.t('settingsSearchNoResults')}</div>
 
                         <!-- Unternehmenseinstellungen -->

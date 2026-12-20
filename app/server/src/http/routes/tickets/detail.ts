@@ -21,6 +21,7 @@ import { isValidTicketStatus } from '../../../domain/status.js';
 import { mysqlTimestamp } from '../../../db/date.js';
 import { type TicketsRouteDeps, type TicketDeks, loadTicketDeks, encryptTicketField, decryptTicketField, decryptTicketRow, type TicketHelpers } from './shared.js';
 import { bilingual, statusInEnglish } from '../../../domain/userLanguage.js';
+import { emitWebhookEvent } from '../../../jobs/webhooks.js';
 
 const updateTicketSchema = z.object({
   title: z.string().trim().min(1).max(255).optional(),
@@ -42,7 +43,8 @@ const updateTicketSchema = z.object({
   incident_notice: z.string().trim().max(2000).nullable().optional(),
   archived: z.boolean().optional(),
   waiting_message: z.string().trim().max(2000).optional(),
-  archived_author_ack: z.boolean().optional()
+  archived_author_ack: z.boolean().optional(),
+  location_id: optionalIdField.nullable().optional()
 });
 
 export function registerTicketDetailRoutes(app: FastifyInstance, deps: TicketsRouteDeps, helpers: TicketHelpers): void {
@@ -116,6 +118,15 @@ export function registerTicketDetailRoutes(app: FastifyInstance, deps: TicketsRo
           if (!assignee) return reply.code(400).send({ error: 'invalid_assignee' });
           parsed.data.assigned_to_user_id = assignee.id;
           parsed.data.assigned_to_username = assignee.username;
+        }
+      }
+
+      // Standort nachtragen oder korrigieren: nur ein vorhandener, aktiver Standort ("" = keiner).
+      if (parsed.data.location_id !== undefined) {
+        if (!parsed.data.location_id) parsed.data.location_id = null;
+        else if (parsed.data.location_id !== ticket.location_id
+          && !(await app.db.selectFrom('locations').select('id').where('id', '=', parsed.data.location_id).where('archived', '=', false).executeTakeFirst())) {
+          return reply.code(400).send({ error: 'invalid_location' });
         }
       }
 
@@ -250,6 +261,18 @@ export function registerTicketDetailRoutes(app: FastifyInstance, deps: TicketsRo
         if (typeof updates.assigned_to_user_id === 'string') {
           await notifyMany([updates.assigned_to_user_id], { ...event, type: 'ticketAssigned',
             message: bilingual(`Ticket ${ticket.ticket_number} wurde dir zugewiesen.`, `Ticket ${ticket.ticket_number} was assigned to you.`) });
+        }
+        // Webhooks: Statuswechsel (Schliessen als eigenes Ereignis) und neue Zustaendigkeit.
+        const hookData = { ticketId: id, number: ticket.ticket_number, status: updates.status ?? ticket.status, priority: String(updates.priority ?? ticket.priority),
+          category: 'category' in updates ? updates.category : ticket.category, locationId: ticket.location_id,
+          assignedUserId: 'assigned_to_user_id' in updates ? updates.assigned_to_user_id : ticket.assigned_to_user_id,
+          groupId: 'assigned_group_id' in updates ? updates.assigned_group_id : ticket.assigned_group_id };
+        if (parsed.data.status !== undefined && parsed.data.status !== ticket.status) {
+          await emitWebhookEvent(app.db, parsed.data.status === 'Geschlossen' ? 'ticket.closed' : 'ticket.status_changed',
+            { ...hookData, from: ticket.status, to: parsed.data.status }, { priority: hookData.priority });
+        }
+        if (typeof updates.assigned_to_user_id === 'string' && updates.assigned_to_user_id !== ticket.assigned_to_user_id) {
+          await emitWebhookEvent(app.db, 'ticket.assigned', hookData, { priority: hookData.priority });
         }
         if (isAdmin && ['title', 'description', 'priority', 'category', 'custom_due_at'].some(field => field in updates)) {
           await notifyMany([ticket.created_by_user_id], { ...event, type: 'ticketEdited',

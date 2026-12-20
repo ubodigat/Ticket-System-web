@@ -1,5 +1,147 @@
 # Änderungen
 
+## 20.12.2026 – Sicherheitsprüfung: MariaDB 12.3, signierte Versionen, Suche in der Geräteverwaltung
+
+**Sicherheit**
+
+- **MariaDB wieder 12.3 LTS (R-47):** Dependabot hatte das Image auf 13.1 gehoben. `app/docker/mariadb/Dockerfile`
+  steht wieder auf `mariadb:12.3` mit festem Digest; CI und Containertest nutzen dieselbe Version
+  (`mariadb-image.test.ts` prüft das). Ein Wechsel der MariaDB-Reihe lässt sich nicht zurückrollen. Updater,
+  `verify-and-pull.sh` und `install.sh` brechen deshalb ab, wenn eine neue Version die Reihe wechselt, außer der
+  Betreiber gibt sie ausdrücklich frei (`touch /etc/ticket-system-updater/allow-dbseries-<Reihe>`). Ein Rollback über
+  eine Reihengrenze lehnt der Updater immer ab und verweist auf `restore.sh`.
+- **Server, die schon mit 13.1 laufen:** Das Image lässt sich nicht zurücksetzen, weil MariaDB das Datenformat beim
+  ersten Start angehoben hat. Entweder bei 13.1 bleiben und die Reihe freigeben
+  (`touch /etc/ticket-system-updater/allow-dbseries-13.1`), bis eine Version mit 13.x erscheint, oder eine Sicherung
+  (`backup.sh`) in eine frische Installation mit 12.3 einspielen (`restore.sh`).
+- **Signierte Versionen (R-38):** Die Prüfung mit OpenPGP und ML-DSA-87 ist zurück. Online-Updates spielen nur
+  signierte Release-Tags ein, deren beide Signaturen zu den hinterlegten Schlüsseln passen; das Manifest wird weiter
+  per SHA-256 geprüft. Ohne hinterlegte Schlüssel lassen sich Online-Updates nicht dauerhaft einschalten; Server, auf denen
+  sie dauerhaft eingeschaltet waren, fragen bis dahin vor jedem Update nach Freigabe. Maintainer erzeugen die Schlüssel mit
+  `app/scripts/create-release.sh init` und signieren Versionen mit `create-release.sh tag`.
+- **Abhängigkeiten (R-48, I-24):** sanitize-html 2.19.0, @fastify/cookie 11.1.6, kysely 0.29.10, nodemailer 10.6.8.
+- **Dienste (I-25):** `ticket-system-refresh.service` und `ticket-system-backup.service` laufen mit
+  `NoNewPrivileges`, `PrivateTmp` und geschützten Kernel-Einstellungen.
+- **MFA-Notfallcode (I-26):** `unlock.js --reset-mfa` weist darauf hin, den Befehl erneut auszuführen, falls die
+  Sitzung aufgezeichnet wurde; das macht den angezeigten Code ungültig.
+- **Schutz von `main` (I-23):** `OPERATIONS.md` beschreibt Regeln für den Branch (Prüfungen, Review, keine direkten
+  Pushes) und den Umgang mit Dependabot-PRs.
+
+**Oberfläche**
+
+- **Suche in der Geräteverwaltung:** Auswahlfelder für Personen, Standorte, Kategorien und Organisationseinheiten
+  haben jetzt eine Suche (Standorte mit vollem Pfad). Kategorien, Standorte und Organisationseinheiten in der
+  Administration haben ein Suchfeld; bei Standorten bleiben die übergeordneten Einträge eines Treffers sichtbar.
+  Ebenso durchsuchbar: fällige Wartungen, durchgeführte Maßnahmen, Inventuren und die Geräte einer Inventur.
+- **Weniger durchsichtig:** Karten, Felder, Dialoge, Kopfzeile und Ankündigungen haben eine fast deckende Fläche; der
+  Hintergrund scheint kaum noch durch.
+- **Berichte:** Die Auswahl oben (Status, Kategorie, Standort …) ist eine ruhige Umschaltleiste statt Reitern mit
+  hochgezogenen Ecken.
+- **Standorte (Systemeinstellungen):** neuer Button **Personen anzeigen** je Standort mit Liste, Anzahl und Suche. Der
+  Dialog „Personen zuordnen“ hat wie die anderen Dialoge das Speichern-Symbol im Kopf.
+- **Webseite:** Bildschirmfotos öffnen sich in einer Vorschau auf der Seite (Zurück, Weiter, Esc) statt in einem neuen
+  Tab. Die Fotos zeigen das neue Aussehen.
+
+## 20.12.2026 – Gebäudeplan, Geräte von Personen und Büros, Webhooks, Monitoring und Webseite mit Demo
+
+- **Geräte einer Person oder einem Büro zuordnen:** „Zuweisen“ fragt zuerst, ob das Gerät einer Person oder einem Raum
+  gehört. Für eine Person wird ihr Büro vorgeschlagen, Platz oder Raumdetail sind optional. Die Standortart „Raum“
+  heißt jetzt „Raum / Büro“.
+- **Geräte im Ticket:** Das Personenmenü im Ticket hat den Eintrag **Geräte**. Er zeigt die Geräte der Person und die
+  ihres Büros mit Status und Platz; ein Klick verknüpft ein Gerät mit dem Ticket oder öffnet es im Inventar.
+- **Gebäudeplan** (Inventar › Gebäudeplan): Etagen und Räume als Plan mit Gerätesymbolen je Kategorie, Statusfarbe und
+  Kürzel der Person. Geräte per Ziehen in einen anderen Raum verschieben (mit Eintrag im Verlauf), noch nicht platzierte
+  Geräte auf den Plan ziehen, Räume einzeichnen, verschieben und in der Größe ändern, Grundriss als PNG, JPEG oder WebP
+  bis 4 MB hochladen, Suche nach Gerät, Person oder Raum. Rechte: Geräte-Grundeinstellungen für Pläne, Geräte verwalten
+  zum Verschieben. Neue Tabelle `location_plan_images`, neue Spalten für Planmaße, Raumflächen und Gerätepositionen.
+- **Webhooks** (Systemeinstellungen › Webhooks & Monitoring, nur Superadmins): Discord, Slack/Mattermost, Microsoft
+  Teams oder eigenes System (JSON mit HMAC-Signatur). Ereignisse: neues Ticket, Status geändert, zugewiesen,
+  geschlossen, Frist überschritten, Erinnerungen der Geräteverwaltung, Fehler im System und tägliche Zusammenfassung.
+  Mindestpriorität und Sprache je Ziel. Ohne „Details senden“ gehen keine Titel, Standorte und Namen hinaus. Interne
+  Ziele und `http` nur nach ausdrücklicher Freigabe, sensible Änderungen mit Passwortbestätigung. Zustellung über einen
+  Ausgang mit bis zu sechs Versuchen, Zustellprotokoll mit erneutem Senden, „Test senden“. Adresse und Schlüssel sind
+  feldverschlüsselt und Teil der Schlüsselrotation. Neue Tabellen `webhooks` und `webhook_deliveries` (14 Tage).
+- **Monitoring** (`monitoring.html`, Recht Auswertung): offene Tickets nach Status, Priorität, Kategorie, Gruppe,
+  Bearbeiter und Alter, Kennzahlen des Tages, Ø erste Antwort, Ø Bearbeitungszeit und eingehaltene Fristen über 30 Tage,
+  Verlauf über 14 Tage, Geräte- und Zufriedenheitszahlen und für Superadmins der Zustand des Systems. Ein Superadmin
+  kann einen **Freigabelink** für einen Bildschirm erzeugen: ohne Anmeldung, nur Zahlen, Schlüssel nur als Hash
+  gespeichert, jederzeit zurückziehbar.
+- **Systemprotokoll:** neue Einträge `webhook.created`, `webhook.updated`, `webhook.deleted`, `monitoring.share_created`
+  und `monitoring.share_removed`.
+- **Kleinigkeiten:** „1 Tipp“ statt „1 Tipps“ bei den Tipps einer Kategorie; Abstand zwischen Symbol und Titel in den
+  einklappbaren Abschnitten der Systemeinstellungen.
+- **Webseite** (GitHub Pages, Hauptordner, nicht Teil der Installation): mehrere Seiten statt einer – Start, Funktionen
+  mit Bildschirmfotos der echten Oberfläche, Demo, Installation und Dokumentation. Die Dokumentation zeigt die
+  Markdown-Dateien des Repositorys direkt auf der Seite an (`site/js/docs.js`).
+- **Demo** (`demo.html`, `demo/`): die echte Oberfläche aus `app/web` mit Testdaten einer erfundenen Firma, ganz im
+  Browser. Ein Service Worker beantwortet die API-Aufrufe; die Daten liegen im Browser und lassen sich zurücksetzen.
+  Rollen Administration, Bearbeitung und Mitarbeitende. Der Test `demo-site.test.ts` hält Demo, Webseite und Anwendung
+  zusammen (Stylesheets, Ziele, Rollen, Verweise, nur erfundene Kontaktdaten).
+
+## 19.12.2026 – Standorte, Geräteverwaltung, Zufriedenheitsumfrage und Ankündigungen
+
+- **Standorte:** Unter **Systemeinstellungen › Standorte** legen Benutzerverwalter Standorte mit Name und Adresse an,
+  archivieren sie und ordnen Personen zu. Eine Person kann mehreren Standorten angehören; zugeordnet wird auch im
+  Benutzer-Assistenten. Beim Ticket gilt: ein Standort wird automatisch übernommen, bei mehreren muss die Person den
+  richtigen auswählen, ohne Standort entfällt die Frage. Der Server setzt das durch (`location_required`, `invalid_location`).
+  Admins wählen beim Erstellen für eine Person aus deren Standorten oder, wenn sie keinen hat, aus allen und ändern den
+  Standort später im Ticket. Ein Standort, den Tickets oder Geräte nutzen, lässt sich nur archivieren, nicht löschen.
+- **Geräteverwaltung (Modul, standardmäßig aus):** Die Grundeinstellungen stehen unter **Systemeinstellungen ›
+  Geräteverwaltung**: Präfix und Stellen der Inventarnummer, Währung, Vorlauf der Garantiewarnung, Ticket-Kategorie für
+  Defektmeldungen und ob Benutzer ihre Geräte sehen. Alles Weitere liegt auf der Seite **Inventar** (`inventar.html`, Knopf
+  im Board) mit eigener Navigation:
+  - **Übersicht** mit Kennzahlen (Bestand, ohne Person, Garantie, überfällige Prüfungen, offene Inventuren,
+    Anschaffungswert), Verteilung nach Status und Kategorie, fälligen Terminen, auslaufenden Verträgen und letzten Änderungen.
+  - **Geräte & Inventar:** Suche, Filter (Kategorie, Status, Standort, Person, Organisation, Zustand, Garantie, Archiv),
+    Sortierung, seitenweise Anzeige, Sammelbearbeitung. Je Gerät: Stammdaten, Zuordnung (Person, Standort mit Platz,
+    Organisationseinheit, Kostenstelle, übergeordnetes Gerät), Beschaffung, eigene Felder, Dateien (verschlüsselt), Wartung,
+    Verträge, Tickets und lückenloser Verlauf mit „alt → neu“.
+  - **Kategorien mit frei definierbaren Feldern** (15 Feldtypen, u. a. Text, Zahl, Betrag, Datum, Ja/Nein, Auswahl,
+    Mehrfachauswahl, Person, Standort, Gerät, Link, E-Mail und automatischer Wert) mit Pflichtfeld, Standardwert,
+    Prüfmuster, Grenzen, Sichtbarkeit und Bearbeitungsrecht. Der Server prüft alle Werte.
+  - **Lebenszyklus:** Status mit Farbe, „zuweisbar“ und „gesperrt“ sowie erlaubten Folgestatus. Ein ausgemustertes Gerät
+    lässt sich nur mit dem Recht „Lebenszyklus“ wieder zuweisen.
+  - **Standorte als Baum** (Unternehmen, Gebäude, Etage, Raum, Lagerplatz) und **Organisationseinheiten**.
+  - **Labels & Vorlagen:** Etiketten-Designer in Millimetern mit Ziehen und Größe ändern, Raster und Einrasten, Ebenen,
+    Gruppen, Ausrichten, Rückgängig/Wiederholen, Text, QR-Code, Barcode (Code 128), Bild, Rechteck, Ellipse und Linie sowie
+    Platzhaltern wie `{{asset.inventory_id}}`. Vorlagen werden versioniert. Druck einzeln oder als Sammeldruck, ein Etikett
+    pro Seite oder als A4-Bogen, Ausgabe als PDF (Druckdialog, exakte Größe) oder ZPL; Druckprofile im Browser, Druckverlauf
+    auf dem Server. Der QR-Code enthält nur die dauerhafte Adresse `/a/<id>`, keine personenbezogenen Daten.
+  - **Scannen:** Kamera (Chromium-Browser, Android) oder Handscanner; Schnellaktionen am gefundenen Gerät.
+  - **Inventuren** je Standort oder Kategorie mit Scannen, fehlenden, unerwarteten und umgezogenen Geräten, Abschluss und CSV.
+  - **Wartung & Prüfungen:** Pläne mit Intervall und Checkliste, Erfassung mit Ergebnis und Kosten, nächster Termin automatisch.
+  - **Verträge & Lizenzen:** Leasing, Miete, Wartung, Support, Garantie, Lizenzen mit Laufzeit, Kündigungsfrist und Kosten,
+    verknüpft mit Geräten.
+  - **Berichte** nach Status, Kategorie, Standort, Organisation, Kostenstelle, Zustand, Wartungs- und Vertragskosten,
+    **Aktivitätsprotokoll** und **Import/Export:** CSV und Excel (.xlsx) mit Spaltenzuordnung und Probelauf, Export als CSV,
+    Excel oder PDF.
+  - **Tickets:** „Defekt melden“ legt ein verknüpftes Ticket an; die Tickets eines Geräts stehen am Gerät. Benutzer wählen beim
+    Ticket ihr betroffenes Gerät, Admins verknüpfen Geräte im Ticket.
+  - **Erinnerungen** stündlich für ablaufende Garantien, fällige Wartungen und Prüfungen sowie auslaufende Verträge.
+- **Zufriedenheitsumfrage (Modul, standardmäßig aus):** Nach dem Schließen bewertet die Person ihr Ticket mit 1 bis 5 Sternen,
+  auf Wunsch mit verschlüsseltem Kommentar, innerhalb einer einstellbaren Frist. Bewertungen mit 1 oder 2 Sternen melden
+  sich bei der zuständigen Person. Die Auswertung in den Systemeinstellungen zeigt Durchschnitt, Verteilung, Rücklaufquote
+  und die neuesten Bewertungen für 30, 90 oder 365 Tage.
+- **Ankündigungen (Modul, standardmäßig aus):** Banner für Wartung, Störung, Info oder Entwarnung oben auf Board, Dashboard
+  und Inventar. Mit Zeitraum, Zielgruppe (alle, nur Benutzer, nur Admins) und optional einem Standort. Jede Person kann
+  einen Hinweis für sich ausblenden; nach einer Änderung erscheint er wieder.
+- **Neue Rechte** in der Gruppe Module: Geräte verwalten, Geräte: Lebenszyklus, Etiketten, Inventuren, Wartung und
+  Verträge, Geräte-Grundeinstellungen, Ankündigungen und Zufriedenheit (Umfrage einstellen, Auswertung sehen). Das
+  Inventar sehen alle Admins, sobald das Modul an ist. Abgeschaltete Module sind auch auf dem Server gesperrt
+  (`module_disabled`).
+- **Kamera:** Die Permissions-Policy erlaubt die Kamera jetzt für die eigene Seite (`camera=(self)`), sonst könnte das
+  Inventar keine Codes scannen. Der Browser fragt weiterhin vor dem ersten Zugriff.
+- **Sprachdateien:** Die Texte der Geräteverwaltung liegen in `js/lang/de-assets.js` und `js/lang/en-assets.js`.
+- **Noch nicht enthalten** (bewusst, für spätere Ausbaustufen): strikt getrennte Mandanten, Verbrauchsmaterial und
+  Beschaffung (Bestellungen, Lieferanten), Ausleihe und Reservierung, frei definierbare Wenn-dann-Automatisierungen,
+  API-Tokens und Webhooks, SSO/SAML/SCIM, automatische Netzwerkerkennung, DataMatrix-Codes, direkter Druck ohne
+  Druckdialog, Rechte je Standort oder Kategorie sowie Abschreibung und Gesamtkosten über die Kostenberichte hinaus.
+- **Datenschutz:** Der Datenexport einer Person enthält ihre Standorte, ihr zugeordnete Geräte und ihre Bewertungen. Beim
+  Anonymisieren eines Tickets werden Bewertung und Verknüpfungsangaben mit anonymisiert.
+- **Systemeinstellungen › Info & Updates:** Unter dem Knopf **Prüfen** fehlte der Abstand zur Anleitung.
+- **Webseite:** Projektseite für GitHub Pages als `index.html` im Hauptordner des Repositorys (Quelle: Branch `main`,
+  Ordner `/`; nicht Teil der Installation).
+
 ## 19.12.2026 – Datenbank-Image ohne Go-Programme
 
 - **Image-Prüfung:** Das offizielle MariaDB-Image enthält zwei Go-Programme mit fest eingebauter Go-Laufzeit, die kein

@@ -15,6 +15,7 @@ import { UserDash } from '../user-dash.js';
 import { SlaSettings } from '../sla-settings.js';
 import { Settings } from '../settings.js';
 import { AdminBoard } from './core.js';
+import { moduleSettingsIssue, moduleToggles, readModuleSettings } from './module-settings.js';
 
 export async function saveSystemSettings(modal, { isSuper, can }) {
     const padding = Math.max(1, Math.min(12, parseInt(q('#sys-ticket-number-padding').value, 10) || 5));
@@ -34,6 +35,12 @@ export async function saveSystemSettings(modal, { isSuper, can }) {
         modal.querySelector('.sys-settings-nav [data-tab="sys-sla"]')?.click();
         slaIssue.field?.focus();
         return UI.toast(slaIssue.message);
+    }
+    const moduleIssue = moduleSettingsIssue();
+    if (moduleIssue && (isSuper || can('settingsDevices'))) {
+        modal.querySelector(`.sys-settings-nav [data-tab="${moduleIssue.tab}"]`)?.click();
+        moduleIssue.input.focus();
+        return UI.toast(moduleIssue.message);
     }
     const approvalRules = modal._approvalRules || [];
     const ruleKeys = approvalRules.map(rule => `${rule.type}:${rule.target}`);
@@ -158,7 +165,8 @@ export async function saveSystemSettings(modal, { isSuper, can }) {
                 priorityMode: q('input[name="sys-prio-mode"]:checked')?.value === 'priority' ? 'priority' : 'impact',
                 showServiceBar: q('#sys-show-service-bar').checked
             },
-            modules: { sla: q('#sys-module-sla').checked, approvals: q('#sys-module-approvals').checked },
+            modules: { sla: q('#sys-module-sla').checked, approvals: q('#sys-module-approvals').checked, ...moduleToggles() },
+            ...readModuleSettings(modal),
             approvalWorkflow: {
                 enabled: q('#sys-appr-enabled').checked,
                 priorities: qa('.sys-appr-prio:checked').map(cb => cb.value),
@@ -201,7 +209,11 @@ export async function saveSystemSettings(modal, { isSuper, can }) {
         // Ohne eigene Auswahl gilt der neue Standard auch hier sofort.
         Settings.apply(await Store.getSettings());
     }
-    if (isSuper) Store.applyModules({ sla: q('#sys-module-sla').checked, approvals: q('#sys-module-approvals').checked });
+    if (isSuper) {
+        Store.applyModules({ sla: q('#sys-module-sla').checked, approvals: q('#sys-module-approvals').checked, ...moduleToggles() });
+        AdminBoard.applyModuleNavigation?.();
+        await AdminBoard.renderAnnouncementBanners?.();
+    }
     if (q('.kanban-board')) await AdminBoard.render();
     if (q('#user-tickets')) await UserDash.renderList();
     modal.classList.remove('open');

@@ -13,6 +13,7 @@ import { createFileKeyProvider } from './crypto/keyProvider.js';
 import { buildApp } from './http/app.js';
 import { startMaintenanceScheduler } from './jobs/maintenance.js';
 import { startMailQueue } from './mail/queue.js';
+import { startWebhookDispatcher } from './jobs/webhooks.js';
 import { startAuditForwarding } from './domain/auditForward.js';
 import { createServerRuntime } from './domain/serverRuntime.js';
 import { createServerControl } from './domain/serverControl.js';
@@ -45,6 +46,7 @@ async function main(): Promise<void> {
   // genau eine laufende Instanz, nicht für horizontale Skalierung.
   const maintenanceTimer = startMaintenanceScheduler({ db, env, keyProvider });
   const stopMailQueue = startMailQueue({ db, env, keyProvider });
+  const stopWebhooks = startWebhookDispatcher({ db, env, keyProvider });
   const stopAuditForwarding = startAuditForwarding(db, () => env.PUBLIC_BASE_URL ? new URL(env.PUBLIC_BASE_URL).hostname : 'localhost',
     reason => app.log.warn({ reason }, 'Protokollserver (SIEM) nicht erreichbar'));
 
@@ -60,6 +62,7 @@ async function main(): Promise<void> {
     control.close();
     await app.close();
     await stopMailQueue();
+    stopWebhooks();
     await stopAuditForwarding();
     await db.destroy();
     process.exit(0);

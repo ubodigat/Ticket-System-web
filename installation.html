@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Installation – Ticket-System</title>
+<meta name="description" content="Ticket-System auf einem frischen Debian- oder Ubuntu-Server installieren: ein geprüfter Befehl, Einrichtung im Browser, Adresse und Zertifikat, Updates und Sicherungen.">
+<link rel="icon" href="site/img/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="site/css/site.css">
+</head>
+<body>
+<a class="skip" href="#inhalt">Zum Inhalt</a>
+<header class="top">
+  <div class="wrap">
+    <a class="name" href="index.html">Ticket-System</a>
+    <nav class="main" aria-label="Hauptnavigation">
+      <a href="index.html">Start</a>
+      <a href="funktionen.html">Funktionen</a>
+      <a href="demo.html">Demo</a>
+      <a href="installation.html" aria-current="page">Installation</a>
+      <a href="doku.html">Dokumentation</a>
+      <a href="https://github.com/ubodigat/Ticket-System-web">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main id="inhalt">
+  <div class="wrap intro compact">
+    <p class="kicker">Installation</p>
+    <h1>Ein Befehl, danach die Einrichtung im Browser.</h1>
+    <p class="lead">Ausgangspunkt ist ein frischer Debian- oder Ubuntu-Server ohne vorhandenes Ticketsystem, Docker oder Datenbank. Docker und alle Pakete installiert der Befehl selbst.</p>
+  </div>
+
+  <div class="wrap layout">
+    <aside class="toc" aria-label="Inhalt dieser Seite">
+      <h2>Auf dieser Seite</h2>
+      <ol>
+        <li><a href="#voraussetzungen">Voraussetzungen</a></li>
+        <li><a href="#befehl">Installieren</a></li>
+        <li><a href="#einrichtung">Einrichtung im Browser</a></li>
+        <li><a href="#adresse">Adresse und Zertifikat</a></li>
+        <li><a href="#aktualisieren">Aktualisieren</a></li>
+        <li><a href="#sicherung">Sicherungen</a></li>
+        <li><a href="#container">Container und Fehlersuche</a></li>
+        <li><a href="#entwicklung">Entwicklung</a></li>
+      </ol>
+    </aside>
+
+    <div class="body">
+      <section id="voraussetzungen">
+        <h2>Voraussetzungen</h2>
+        <dl class="list">
+          <div><dt>Server</dt><dd>Frisches Debian oder Ubuntu, Zugang als root. Virtuelle Maschine oder eigene Hardware.</dd></div>
+          <div><dt>Arbeitsspeicher</dt><dd>Mindestens 4 GB, mit Virenscanner 6 GB. Der Virenscanner braucht allein 2 GB.</dd></div>
+          <div><dt>Netz</dt><dd>Während der Installation Internet für Pakete und Images. Danach läuft alles im internen Netz, außer Let’s Encrypt und den Signaturen des Virenscanners.</dd></div>
+          <div><dt>Ports</dt><dd>Nur HTTPS (443). Port 80 bleibt geschlossen, eine Weiterleitung von <code>http://</code> gibt es nicht.</dd></div>
+        </dl>
+      </section>
+
+      <section id="befehl">
+        <h2>Installieren</h2>
+        <p class="sub">Auf dem Server als root ausführen. Der Befehl prüft das Installationsskript vor dem Start und danach jede Datei gegen ein festgelegtes SHA-256-Manifest. Bei einer Abweichung bricht er ab.</p>
+        <div class="code"><div class="bar"><span>bash · als root</span><button type="button" data-copy="install">Kopieren</button></div><pre id="install" class="wrapcode">Der aktuelle Befehl wird aus dem README geladen …</pre></div>
+        <p class="small">Die Prüfsummen ändern sich mit jedem Stand. Immer den vollständigen Befehl verwenden, nie durch ein ungeprüftes <code>curl | bash</code> ersetzen. Er steht auch im <a href="doku.html?d=readme#installation-mit-einem-befehl">README</a>.</p>
+        <ol class="steps spaced-top">
+          <li>
+            <h3>Ausgabe des Installers sichern</h3>
+            <p>Am Ende zeigt der Installer die Adresse <code>https://&lt;IP-des-Servers&gt;/setup</code>, das Setup-Token, den Fingerabdruck des Stammzertifikats und das Wiederherstellungs-Kit mit Passphrase.</p>
+            <p>Das Kit sofort herunterladen und getrennt von der Passphrase aufbewahren. Ohne beides lassen sich die automatischen Sicherungen nicht einspielen.</p>
+          </li>
+          <li>
+            <h3>Zwei Container laufen</h3>
+            <p><code>app</code> mit dem Ticketsystem, HTTPS, Office-Vorschau und zuschaltbarem Virenscanner, und <code>mariadb</code> ohne Netzverbindung, nur für <code>app</code> erreichbar. Installationsverzeichnis: <code>/opt/ticket-system</code>.</p>
+          </li>
+        </ol>
+      </section>
+
+      <section id="einrichtung">
+        <h2>Einrichtung im Browser</h2>
+        <ol class="steps">
+          <li>
+            <h3>Adresse öffnen</h3>
+            <p>Beim ersten Aufruf warnt der Browser, weil das Zertifikat selbst signiert ist. Den Fingerabdruck mit der Ausgabe des Installers vergleichen und fortfahren.</p>
+          </li>
+          <li>
+            <h3>Setup ausfüllen</h3>
+            <p>Setup-Token, Unternehmen, das erste Superadmin-Konto, Zwei-Faktor-Pflicht (alle, nur Admins oder keine; empfohlen: alle), Virenscanner (empfohlen) und ob Updates in der Oberfläche eingespielt werden dürfen. Danach anmelden.</p>
+          </li>
+          <li>
+            <h3>Grundeinstellungen</h3>
+            <p>Unter Systemeinstellungen Kategorien, Gruppen, Standorte, Geschäftszeiten und E-Mail einrichten, Module einschalten und Benutzer anlegen oder Kontoanfragen zulassen. Webhooks und den Freigabelink fürs Monitoring gibt es unter Webhooks &amp; Monitoring.</p>
+          </li>
+        </ol>
+      </section>
+
+      <section id="adresse">
+        <h2>Adresse und Zertifikat</h2>
+        <p class="sub">Unter Systemeinstellungen › Adresse &amp; HTTPS. Die Änderung gilt sofort und ohne Neustart. Über die IP-Adresse bleibt das System immer erreichbar, ein Tippfehler sperrt niemanden aus.</p>
+        <div class="table">
+          <table>
+            <thead><tr><th>Ich möchte …</th><th>Adresse</th><th>Zertifikat</th><th>Was sonst nötig ist</th></tr></thead>
+            <tbody>
+              <tr><td>nur im internen Netz arbeiten</td><td>leer (IP) oder eigener Name</td><td>Selbst signiert</td><td>bei einem Namen: A-Eintrag im eigenen DNS</td></tr>
+              <tr><td>intern arbeiten, ohne Zertifikatswarnung auf allen Geräten</td><td>öffentliche Domain, intern auf den Server zeigend</td><td>Let’s Encrypt, nur intern erreichbar</td><td>Domain bei Cloudflare und ein API-Token; sonst certbot (Anleitung in der Oberfläche)</td></tr>
+              <tr><td>ein Zertifikat der eigenen PKI verwenden</td><td>eigener Name</td><td>Eigenes Zertifikat hochladen</td><td>Zertifikat und Schlüssel als PEM</td></tr>
+              <tr><td>aus dem Internet erreichbar sein</td><td>öffentliche Domain</td><td>Let’s Encrypt</td><td>öffentlicher DNS-Eintrag, Port 443 erreichbar</td></tr>
+              <tr><td>einen Reverse Proxy oder Tunnel davorsetzen</td><td>öffentliche Domain</td><td>Selbst signiert</td><td>IP-Adresse des Proxys eintragen</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <ul class="plain spaced-top">
+          <li><b>Zertifikatswarnung abstellen.</b> Beim selbst signierten Zertifikat das Stammzertifikat unter <code>https://&lt;Adresse&gt;/ticket-system-ca.crt</code> laden und auf den Arbeitsplätzen als vertrauenswürdig einrichten, im Unternehmen am besten per Gruppenrichtlinie. Es gilt nur für die Adressen dieses Ticketsystems.</li>
+          <li><b>Passkeys</b> brauchen einen Namen statt einer IP-Adresse und ein vertrauenswürdiges Zertifikat.</li>
+          <li><b>Reverse Proxy, Tunnel und Fehlersuche</b> stehen ausführlich unter <a href="doku.html?d=betrieb#adresse-und-https">Betrieb › Adresse und HTTPS</a>.</li>
+        </ul>
+      </section>
+
+      <section id="aktualisieren">
+        <h2>Aktualisieren</h2>
+        <p class="sub">Tickets, Konten und Einstellungen bleiben erhalten. Vor jedem Update entsteht eine verschlüsselte Sicherung; schlägt ein Schritt fehl, wird die bisherige Version wiederhergestellt.</p>
+        <div class="feature full">
+          <div class="text">
+            <h3>In der Oberfläche</h3>
+            <p>Bei der Einrichtung wird festgelegt, ob Updates in der Oberfläche eingespielt werden dürfen. Dann genügt unter Systemeinstellungen › Info &amp; Updates ein Klick auf „Jetzt aktualisieren“, bestätigt mit Passwort und Zwei-Faktor-Code. Sind Updates deaktiviert (Voreinstellung), gibt root jedes Update einzeln frei:</p>
+            <div class="code"><div class="bar"><span>bash · als root</span><button type="button" data-copy="release">Kopieren</button></div><pre id="release">bash /opt/ticket-system/app/scripts/online-updates.sh enable</pre></div>
+            <p class="small">Freigegeben ist danach genau der angezeigte Commit, für ein Update und höchstens 24 Stunden. Der Updater ist ein systemd-Dienst auf dem Server; kein Container hat Zugriff auf den Docker-Socket.</p>
+          </div>
+        </div>
+        <div class="feature full">
+          <div class="text">
+            <h3>Manuell auf dem Server</h3>
+            <div class="code"><div class="bar"><span>bash · als root</span><button type="button" data-copy="update">Kopieren</button></div><pre id="update">cd /opt/ticket-system
+bash app/scripts/backup.sh
+bash app/scripts/verify-and-pull.sh
+bash install/install.sh</pre></div>
+            <p class="small"><code>verify-and-pull.sh</code> holt den neuen Stand, zeigt die Änderungen, prüft alle Dateien per SHA-256 und übernimmt erst nach Bestätigung. Der Installer bringt die Datenbank auf das aktuelle Schema; würde eine Anpassung Daten kosten, bricht er ab, bevor etwas geändert wird.</p>
+          </div>
+        </div>
+      </section>
+
+      <section id="sicherung">
+        <h2>Sicherungen</h2>
+        <dl class="list">
+          <div><dt>Automatisch</dt><dd>Täglich und vor jedem Update, verschlüsselt und signiert. Eine veränderte Sicherung lehnt die Wiederherstellung ab.</dd></div>
+          <div><dt>Externe Kopie</dt><dd>Jede Sicherung verschlüsselt auf ein NAS oder eine Windows-Freigabe kopieren, oder ein Backup-Programm holt sie ab.</dd></div>
+          <div><dt>In der Oberfläche</dt><dd>Eine verschlüsselte Sicherung herunterladen und in jede Installation einspielen, auch in eine neuere Version.</dd></div>
+          <div><dt>Zusammen aufbewahren</dt><dd>Schlüssel, Installations-ID, Datenbank und Konfiguration gehören zusammen. Alles steckt im Wiederherstellungs-Kit.</dd></div>
+        </dl>
+        <div class="code spaced-top"><div class="bar"><span>bash · im Installationsverzeichnis</span><button type="button" data-copy="backup">Kopieren</button></div><pre id="backup">bash app/scripts/backup.sh
+bash app/scripts/restore.sh</pre></div>
+      </section>
+
+      <section id="container">
+        <h2>Container und Fehlersuche</h2>
+        <p class="sub">Alle Befehle im Installationsverzeichnis ausführen.</p>
+        <div class="code"><div class="bar"><span>bash</span><button type="button" data-copy="compose">Kopieren</button></div><pre id="compose">docker compose -f app/docker/docker-compose.yml --env-file app/config/.env ps
+docker compose -f app/docker/docker-compose.yml --env-file app/config/.env logs --tail=100 app mariadb
+docker compose -f app/docker/docker-compose.yml --env-file app/config/.env restart app</pre></div>
+        <ul class="plain spaced-top">
+          <li><b>Netz kollidiert.</b> <code>EDGE_SUBNET</code> in <code>app/config/.env</code> auf ein freies privates Subnetz setzen und <code>bash install/install.sh</code> ausführen.</li>
+          <li><b>Schlüssel oder Passwort fehlt.</b> Der Installer bricht ab, ohne Daten oder Volumes zu löschen. Beides steckt im Wiederherstellungs-Kit.</li>
+          <li><b>Seite nicht erreichbar, Anmeldung gesperrt, Zwei-Faktor verloren.</b> Schritt für Schritt unter <a href="doku.html?d=betrieb">Betrieb</a>.</li>
+        </ul>
+      </section>
+
+      <section id="entwicklung">
+        <h2>Entwicklung</h2>
+        <p class="sub">Node.js 24 oder neuer, für Integrationstests eine eigene MariaDB-Testdatenbank.</p>
+        <div class="code"><div class="bar"><span>bash</span><button type="button" data-copy="dev">Kopieren</button></div><pre id="dev">cd app
+npm ci --ignore-scripts
+npm run typecheck
+npm run test
+npm run build</pre></div>
+        <p class="small">Nach Änderungen am Quellcode vor der Veröffentlichung <code>node app/scripts/create-install-manifest.mjs</code> ausführen; es aktualisiert Manifest und Installationsbefehl. Weiter: <a href="doku.html?d=entwicklung">Sichere Entwicklung</a>, <a href="doku.html?d=architektur">Architektur</a>.</p>
+      </section>
+    </div>
+  </div>
+</main>
+
+<footer class="end">
+  <div class="wrap">
+    <div><h2>Ticket-System-web</h2><p>Selbst gehosteter Service Desk mit Geräteverwaltung.<br>© 2026 U:Bodigat · CPAL-1.0</p></div>
+    <div><h2>Webseite</h2><ul><li><a href="funktionen.html">Funktionen</a></li><li><a href="demo.html">Demo</a></li><li><a href="installation.html">Installation</a></li></ul></div>
+    <div><h2>Dokumentation</h2><ul><li><a href="doku.html?d=betrieb">Betrieb</a></li><li><a href="doku.html?d=datenschutz">Datenschutz</a></li><li><a href="doku.html?d=aenderungen">Änderungen</a></li></ul></div>
+    <div><h2>Projekt</h2><ul><li><a href="https://github.com/ubodigat/Ticket-System-web">Quellcode</a></li><li><a href="doku.html?d=sicherheitsluecke">Sicherheitslücke melden</a></li><li><a href="https://github.com/ubodigat/Ticket-System-web/blob/main/LICENSE">Lizenz</a></li></ul></div>
+  </div>
+</footer>
+<script src="site/js/site.js"></script>
+</body>
+</html>

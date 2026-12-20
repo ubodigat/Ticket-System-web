@@ -10,7 +10,7 @@ oder Datenbank). Auf diesem Server **als root** ausführen; Docker und alle ben�
 installiert der Befehl selbst. Empfohlen: mindestens 4 GB RAM, mit Virenscanner 6 GB.
 
 ```bash
-bash -c 'set -euo pipefail; if ! command -v curl >/dev/null; then apt-get update && apt-get install -y curl ca-certificates; fi; f=$(mktemp); trap "rm -f \"$f\"" EXIT; curl -fsSL https://raw.githubusercontent.com/ubodigat/Ticket-System-web/main/install/install.sh -o "$f"; printf "%s  %s\n" "c7710003eb13ace616dc30b1a3292e5bc8e82ab27593061720e45164cbe52c65" "$f" | sha256sum -c -; INSTALL_MANIFEST_SHA256=ef6b6c38e9d0128a64b86791507b80c2f3f378d6b6048c40c2eaf3503b015291 bash "$f"'
+bash -c 'set -euo pipefail; if ! command -v curl >/dev/null; then apt-get update && apt-get install -y curl ca-certificates; fi; f=$(mktemp); trap "rm -f \"$f\"" EXIT; curl -fsSL https://raw.githubusercontent.com/ubodigat/Ticket-System-web/main/install/install.sh -o "$f"; printf "%s  %s\n" "5e84aa56527d70f04fdc82fb48e943b5fb42af43181784f1e82fcb9c8162ea43" "$f" | sha256sum -c -; INSTALL_MANIFEST_SHA256=8094d6c880cbb24aad478968c44fc6b382b557068890008ba81fd13e9a9a4751 bash "$f"'
 ```
 
 Der Befehl prüft das Installationsskript **vor der Ausführung** und danach alle Dateien des
@@ -70,6 +70,17 @@ Gut zu wissen:
 - Ticket-Board und Listenansicht, Prioritäten, Archiv und Störungen, auch bei vielen tausend Tickets
   seitenweise geladen.
 - Lösungsfristen nach Geschäftszeiten, Pausen und Feiertagen in Ortszeit, mit eigenen Zeitzonen je Standort.
+- Standorte: Personen gehören einem oder mehreren Standorten an; bei mehreren wird der Standort beim Ticket abgefragt.
+- Geräteverwaltung (zuschaltbares Modul) mit eigener Inventarseite: Kategorien mit frei definierbaren Feldern,
+  Lebenszyklus mit erlaubten Statusübergängen, Standorte als Baum, Etiketten-Designer in Millimetern mit QR-Code und
+  Barcode (PDF über den Druckdialog, A4-Bögen, ZPL), Scannen per Kamera oder Handscanner, Inventuren, Wartung und
+  Prüfungen, Verträge und Lizenzen, Berichte, Import und Export (CSV, Excel, PDF), lückenloser Verlauf und
+  „Defekt melden“ als Ticket. Geräte gehören einer Person oder einem Büro; im Ticket zeigt das Personenmenü die Geräte
+  der Person. Ein digitaler Gebäudeplan zeigt Etagen und Räume mit allen Geräten und ordnet sie per Ziehen zu.
+- Monitoring-Seite mit offenen Tickets nach Status, Bearbeitungszeiten und Fristen, auf Wunsch per Freigabelink ohne
+  Anmeldung auf einem Bildschirm. Webhooks für Discord, Slack, Mattermost, Microsoft Teams oder eigene Systeme.
+- Weitere zuschaltbare Module: Zufriedenheitsumfrage nach dem Abschluss und Ankündigungen als Banner für Wartung und
+  Störungen.
 - Auswertungen nach Zeitraum, Status, Kategorie und Priorität; Zahlen je Person nur nach Freigabe.
 - Löschregeln je Kategorie (behalten, anonymisieren, löschen) mit Vorschau, Bedenkzeit und Löschsperre.
 - Nachrichten, Anhänge, Teilaufgaben, eigene/geteilte/wiederkehrende Aufgaben und Genehmigungen.
@@ -155,7 +166,8 @@ docker compose -f app/docker/docker-compose.yml --env-file app/config/.env exec 
 ```
 
 Dieser explizite Serverbefehl widerruft die bisherigen Verfahren/Sitzungen des genannten
-Kontos, zeigt einen einmaligen Einrichtungscode für die Neueinrichtung (24 Stunden gültig) und wird protokolliert. Er ersetzt kein Passwort und deaktiviert keine globale MFA-Regel.
+Kontos, zeigt einen einmaligen Einrichtungscode für die Neueinrichtung (24 Stunden gültig) und wird protokolliert. Der Code steht im
+Klartext auf der Konsole: nicht in einer aufgezeichneten Fernwartungssitzung ausführen. Er ersetzt kein Passwort und deaktiviert keine globale MFA-Regel.
 Protokollimplementierung: [SimpleWebAuthn](https://simplewebauthn.dev/docs/packages/server).
 
 </details>
@@ -346,7 +358,7 @@ oder Volumes zu löschen. Beides steckt im Wiederherstellungs-Kit.
 
 | Einstellung | Bedeutung |
 | --- | --- |
-| **Aktiviert** | Ein Superadmin spielt Updates jederzeit in der Oberfläche ein, bestätigt mit Passwort und 2FA-Code. |
+| **Aktiviert** | Ein Superadmin spielt signierte Updates jederzeit in der Oberfläche ein, bestätigt mit Passwort und 2FA-Code. |
 | **Deaktiviert** | Zusätzlich muss root jedes Update auf dem Server freigeben. |
 
 Gewählt wird bei der Ersteinrichtung. Später unter Systemeinstellungen › Info & Updates **Ausschalten**
@@ -393,18 +405,21 @@ Schutzmaßnahmen:
   bisherige Version wiederhergestellt.
 - Nur Superadmins können Updates starten, mit erneuter Bestätigung von Passwort und 2FA-Code. Jede
   Aktion wird protokolliert.
-- Die Prüfsummen zeigen, dass nichts beschädigt oder am Manifest vorbei geändert wurde. Dass eine Version aus diesem
-  Repository stammt, stützt sich auf HTTPS und den Schutz des GitHub-Kontos.
+- „Aktiviert“ gibt es nur für signierte Versionen: Der Server prüft bei jedem Update beide Signaturen des Herausgebers
+  (OpenPGP und quantensicher ML-DSA-87) am Release-Tag. Ohne hinterlegte Schlüssel bleibt nur die Freigabe je Update durch
+  root ([Signaturprüfung](app/docs/OPERATIONS.md#signaturprüfung)).
+- Ein Wechsel der MariaDB-Reihe (z. B. 12.3 auf 13.1) lässt sich nicht zurücknehmen und braucht deshalb eine eigene
+  Freigabe durch root ([MariaDB-Version](app/docs/OPERATIONS.md#mariadb-version)).
 
 Weitere Befehle (als root):
 
 ```bash
-bash /opt/ticket-system/app/scripts/online-updates.sh status                   # Dienst, Einstellung, Freigabe
+bash /opt/ticket-system/app/scripts/online-updates.sh status                   # Dienst, Einstellung, Freigabe, Signaturprüfung
 bash /opt/ticket-system/app/scripts/online-updates.sh enable --commit=<HASH>   # ohne Rückfrage (Automatisierung)
 bash /opt/ticket-system/app/scripts/online-updates.sh disable                  # Updates abschalten, Dienst entfernen
 ```
 
-`disable` entfernt Dienst und Konfiguration. Daten und Einstellungen bleiben
+`disable` entfernt Dienst, Konfiguration und hinterlegte Schlüssel. Daten und Einstellungen bleiben
 erhalten. Ein Lauf von `install/install.sh` behält den Zustand bei (`ONLINE_UPDATES` in `app/config/.env`).
 Rollbacks mit Schemaänderungen sind gesperrt und erfordern eine Wiederherstellung mit passendem
 Datenbank-Backup.
@@ -482,6 +497,8 @@ Weiterführend: [Produktanforderungen (PRD)](app/docs/PRD.md), [Architektur](app
 | `app/scripts/` | Sicherung, Wiederherstellung, Updates, Schlüsselwechsel, Zertifikate, Prüfsummen-Manifest |
 | `app/tests/` | Tests für Installer, Container, Sicherung und Datenbank |
 | `app/docs/` | Dokumentation |
+| `index.html`, `*.html`, `site/` | Webseite für GitHub Pages (Quelle: Branch `main`, Hauptordner; nicht Teil der Installation) |
+| `demo/` | Demo der echten Oberfläche mit Testdaten, läuft per Service Worker ganz im Browser |
 
 Auf dem Server kommen `app/config/` (Einstellungen und Schlüssel) und `app/backups/` dazu. Beide
 gehören nicht ins Repository und sind von Git ausgeschlossen.

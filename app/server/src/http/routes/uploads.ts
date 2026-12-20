@@ -13,21 +13,26 @@ import { UPLOAD_CHUNK_BYTES, uploadContent } from '../../domain/uploadContent.js
 import { MAX_UPLOAD_BYTES, dailyUploadQuota, installationDailyUploadQuota, loadUploadLimitBytes } from '../../domain/uploadLimits.js';
 import { canAccessTicket, canReadAttachment } from '../../domain/ticketAccess.js';
 import { hasPermission } from '../../domain/adminPermissions.js';
+import { requireModule } from '../../domain/modules.js';
 import { COMPANY_LOGO_MAX_BYTES, COMPANY_LOGO_MIME_TYPES, COMPANY_LOGO_PURPOSE, logoMimeFromHead, logoUploadIdFromConfig } from '../../domain/companyLogo.js';
 
 export { MAX_UPLOAD_BYTES };
 const MAX_PARALLEL_COMPLETIONS = 2;
 // Ziel ist genau eines: ein Ticket (optional eine Chat-Nachricht oder interne Notiz darin), ein
-// Wissensdatenbank-Artikel oder das Firmenlogo. Die tatsaechlich erlaubte Groesse stellt der
+// Wissensdatenbank-Artikel, ein Geraet (Modul Geraeteverwaltung) oder das Firmenlogo. Die tatsaechlich erlaubte Groesse stellt der
 // Superadmin ein (uploadLimits.ts); fuer das Logo gilt zusaetzlich COMPANY_LOGO_MAX_BYTES.
 export const uploadRequestSchema = z.object({ ticket_id: z.string().uuid().optional(), article_id: z.string().uuid().optional(),
+  device_id: z.string().uuid().optional(),
   purpose: z.literal(COMPANY_LOGO_PURPOSE).optional(),
   message_id: z.string().uuid().optional(), note_id: z.string().uuid().optional(),
   filename: z.string().min(1).max(255), mime_type: z.string().max(255), size_bytes: z.number().int().min(1).max(MAX_UPLOAD_BYTES)
-}).strict().refine(value => [value.ticket_id, value.article_id, value.purpose].filter(Boolean).length === 1)
+}).strict().refine(value => [value.ticket_id, value.article_id, value.device_id, value.purpose].filter(Boolean).length === 1)
   .refine(value => !(value.message_id && value.note_id) && (!value.message_id && !value.note_id || !!value.ticket_id));
 
-type UploadTarget = { ticket_id: string | null; article_id: string | null; purpose: string | null };
+type UploadTarget = { ticket_id: string | null; article_id: string | null; device_id: string | null; purpose: string | null };
+// Tabelle der fertigen Datei je Ziel.
+const attachmentTable = (upload: { ticket_id: string | null; device_id: string | null }) =>
+  upload.ticket_id ? 'attachments' as const : upload.device_id ? 'device_files' as const : 'kb_article_attachments' as const;
 
 export function registerUploadRoutes(app: FastifyInstance, deps: ExtrasRouteDeps) {
   const ctx = (recordId: string, fieldName: string) => ({ installationId: deps.env.INSTALLATION_ID, tableName: 'file_uploads', recordId, fieldName });
@@ -43,6 +48,12 @@ export function registerUploadRoutes(app: FastifyInstance, deps: ExtrasRouteDeps
       const access = await canAccessTicket(app.db, actor, ticketId);
       if (access === null) throw { statusCode: 404, message: 'ticket_not_found' };
       if (!access) throw { statusCode: 403, message: 'forbidden' };
+    } else if (target.device_id) {
+      // Dateien am Geraet: Admin-Konten mit Zugriff auf das Inventar lesen, "Geraete verwalten" laedt hoch.
+      if (!['admin', 'superadmin'].includes(actor.role)) throw { statusCode: 403, message: 'forbidden' };
+      await requireModule(app.db, 'devices');
+      if (!(await app.db.selectFrom('devices').select('id').where('id', '=', target.device_id).executeTakeFirst())) throw { statusCode: 404, message: 'not_found' };
+      if (write && !(await hasPermission(app.db, actor, 'devices'))) throw { statusCode: 403, message: 'forbidden' };
     } else if (articleId) {
       const article = await app.db.selectFrom('kb_articles').select('id').where('id', '=', articleId).executeTakeFirst();
       if (!article) throw { statusCode: 404, message: 'article_not_found' };
@@ -77,7 +88,7 @@ export function registerUploadRoutes(app: FastifyInstance, deps: ExtrasRouteDeps
       const actor = requireSession(req); const parsed = uploadRequestSchema.safeParse(req.body);
       if (!parsed.success) return reply.code(400).send({ error: 'invalid_upload', details: parsed.error.flatten() });
       const data = parsed.data;
-      const target: UploadTarget = { ticket_id: data.ticket_id || null, article_id: data.article_id || null, purpose: data.purpose || null };
+      const target: UploadTarget = { ticket_id: data.ticket_id || null, article_id: data.article_id || null, device_id: data.device_id || null, purpose: data.purpose || null };
       await parentAccess(actor, target);
       await targetAccess(actor, data.ticket_id || null, data.message_id || null, data.note_id || null);
       const limit = Math.min(await loadUploadLimitBytes(app.db), data.purpose ? COMPANY_LOGO_MAX_BYTES : MAX_UPLOAD_BYTES);
@@ -96,7 +107,7 @@ export function registerUploadRoutes(app: FastifyInstance, deps: ExtrasRouteDeps
           .where('created_at', '>=', new Date(Date.now() - 86400000)).executeTakeFirst();
         if (Number(total?.total || 0) + data.size_bytes > installationDailyUploadQuota(limit)) throw { statusCode: 429, message: 'upload_capacity_exceeded' };
         await trx.insertInto('file_uploads').values({ id, owner_user_id: actor.uid, ticket_id: data.ticket_id || null,
-          article_id: data.article_id || null, purpose: data.purpose || null, message_id: data.message_id || null, note_id: data.note_id || null, filename: fieldCipher.encryptField(data.filename, dek, ctx(id, 'filename')),
+          article_id: data.article_id || null, device_id: data.device_id || null, purpose: data.purpose || null, message_id: data.message_id || null, note_id: data.note_id || null, filename: fieldCipher.encryptField(data.filename, dek, ctx(id, 'filename')),
           mime_type: data.mime_type, size_bytes: data.size_bytes }).execute();
       });
       return reply.code(201).send({ id, chunk_bytes: UPLOAD_CHUNK_BYTES });
@@ -108,7 +119,7 @@ export function registerUploadRoutes(app: FastifyInstance, deps: ExtrasRouteDeps
       onRequest: async (req, reply) => {
         try {
           const actor = requireSession(req); const { id } = req.params as { id: string };
-          const upload = await app.db.selectFrom('file_uploads').select(['ticket_id', 'article_id', 'purpose'])
+          const upload = await app.db.selectFrom('file_uploads').select(['ticket_id', 'article_id', 'device_id', 'purpose'])
             .where('id', '=', id).where('owner_user_id', '=', actor.uid).where('completed', '=', false).executeTakeFirst();
           if (!upload) return reply.code(404).send({ error: 'upload_not_found' });
           await parentAccess(actor, upload);
@@ -170,7 +181,7 @@ export function registerUploadRoutes(app: FastifyInstance, deps: ExtrasRouteDeps
           await trx.updateTable('file_uploads').set({ completed: true, mime_type: validated.mimeType }).where('id', '=', id).execute();
           return { id, filename, mime_type: validated.mimeType, size_bytes: size };
         }
-        const table = upload.ticket_id ? 'attachments' : 'kb_article_attachments';
+        const table = attachmentTable(upload);
         const nameDek = await ensureDek(trx, deps.keyProvider, `${table}.filename`);
         const dataDek = await ensureDek(trx, deps.keyProvider, `${table}.data`);
         const context = (fieldName: string) => ({ ...ctx(id, fieldName), tableName: table });
@@ -179,6 +190,11 @@ export function registerUploadRoutes(app: FastifyInstance, deps: ExtrasRouteDeps
           data_b64: fieldCipher.encryptField(JSON.stringify({ storage: 'chunks-v1', size,
             chunks: Math.ceil(size / UPLOAD_CHUNK_BYTES) }), dataDek, context('data')) };
         if (upload.ticket_id) await trx.insertInto('attachments').values({ ...common, ticket_id: upload.ticket_id, message_id: upload.message_id, note_id: upload.note_id }).execute();
+        else if (upload.device_id) {
+          await trx.insertInto('device_files').values({ ...common, device_id: upload.device_id, kind: validated.mimeType.startsWith('image/') ? 'image' : 'other' }).execute();
+          await trx.insertInto('global_audit_log').values({ id: randomUUID(), actor_user_id: actor.uid, actor_username: actor.username,
+            action: 'device.file_added', target_type: 'device', target_id: upload.device_id, detail_json: JSON.stringify({ filename }) }).execute();
+        }
         else await trx.insertInto('kb_article_attachments').values({ ...common, kb_article_id: upload.article_id! }).execute();
         await trx.updateTable('file_uploads').set({ completed: true, mime_type: validated.mimeType }).where('id', '=', id).execute();
         return { id, filename, mime_type: validated.mimeType, size_bytes: size };
@@ -208,7 +224,7 @@ export function registerUploadRoutes(app: FastifyInstance, deps: ExtrasRouteDeps
           return reply.code(403).send({ error: 'forbidden' });
         }
       } else await parentAccess(actor, upload, false);
-      const table = upload.ticket_id ? 'attachments' : 'kb_article_attachments';
+      const table = attachmentTable(upload);
       const attachment = await app.db.selectFrom(table).select(['id', 'data_b64']).where('id', '=', id).executeTakeFirst();
       if (!attachment) return reply.code(404).send({ error: 'not_found' });
       const dataDek = await ensureDek(app.db, deps.keyProvider, `${table}.data`);

@@ -2,7 +2,7 @@
 
 ```
                  ┌──────────────── Container "app" ────────────────┐         ┌── Container "mariadb" ─┐
-Browser ─HTTPS──▶│ Caddy ─Socket─▶ App (Fastify, Node 26) ──────────┼─Socket─▶│ MariaDB 13, ohne Netz  │
+Browser ─HTTPS──▶│ Caddy ─Socket─▶ App (Fastify, Node 26) ──────────┼─Socket─▶│ MariaDB 12.3, ohne Netz│
                  │                  ├─Socket─▶ LibreOffice (PDF)    │         │ (Dateiverschlüsselung) │
                  │                  └─Socket─▶ ClamAV (zuschaltbar) │         └────────────────────────┘
                  └──────────────────┬───────────────────────────────┘

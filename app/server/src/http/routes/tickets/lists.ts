@@ -35,7 +35,7 @@ export function registerTicketListRoutes(app: FastifyInstance, deps: TicketsRout
           'sla_due_at', 'custom_due_at', 'archived_at', 'closed_at', 'archived_author_ack',
           'approval_status', 'approval_requested_by', 'approval_reviewer_id', 'approval_text',
           'incident_id', 'incident_notice', 'filed_by_user_id', 'filed_by_username',
-          'waiting_since', 'waiting_message', 'created_at', 'updated_at', 'impact', 'urgency',
+          'waiting_since', 'waiting_message', 'created_at', 'updated_at', 'impact', 'urgency', 'location_id',
           eb.selectFrom('ticket_messages').select('sender_role').whereRef('ticket_messages.ticket_id', '=', 'tickets.id')
             .orderBy('created_at', 'desc').limit(1).as('last_message_role'),
           eb.selectFrom('ticket_messages').select(eb2 => eb2.fn.countAll<number>().as('n'))

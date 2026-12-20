@@ -38,6 +38,7 @@ Contributors: see CONTRIBUTORS.md and CHANGES.md.
     </header>
 
     <main class="container">
+    <div id="announcement-banners" class="announcement-banners" hidden></div>
     <!-- Service-Einstieg: zuerst fragen, wobei geholfen werden soll (Bewertung 11/2026, Abschnitt 3.1) -->
     <section class="card service-entry" id="service-entry" aria-labelledby="service-entry-title" hidden>
         <div class="service-entry-head">
@@ -102,6 +103,16 @@ Contributors: see CONTRIBUTORS.md and CHANGES.md.
                     </select>
                 </div>
             </div>
+            <div class="form-grid ticket-form-extras">
+                <div class="field" id="t-location-field" hidden>
+                    <label for="t-location" data-i18n="location">Standort</label>
+                    <select id="t-location"></select>
+                </div>
+                <div class="field" id="t-device-field" hidden>
+                    <label for="t-device" data-i18n="affectedDevice">Betroffenes Gerät</label>
+                    <select id="t-device"></select>
+                </div>
+            </div>
             <div id="t-custom-fields" class="custom-fields-fill"></div>
             <button class="btn-primary btn-block" id="btn-create-ticket" data-i18n="submit">Absenden</button>
         </section>
@@ -151,6 +162,7 @@ Contributors: see CONTRIBUTORS.md and CHANGES.md.
                         <div class="meta-item"><strong data-i18n="category">Kategorie</strong><span id="u-m-cat" class="meta-value">-</span></div>
                         <div class="meta-item"><strong data-i18n="assignee">Bearbeiter</strong><span id="u-m-assignee" class="meta-value">-</span></div>
                         <div class="meta-item"><strong data-i18n="archived">Archiviert</strong><span id="u-m-archived" class="meta-value">-</span></div>
+                        <div class="meta-item" id="u-m-location-item" hidden><strong data-i18n="location">Standort</strong><span id="u-m-location" class="meta-value">-</span></div>
                         <div class="meta-item" id="u-m-sla-item" hidden><strong data-i18n="processingTime">Bearbeitungszeit</strong><span id="u-m-sla-badge" class="sla-badge sla-badge-muted"></span></div>
                     </div>
                     <div id="u-m-assessment" class="request-assessment" hidden></div>
@@ -173,6 +185,8 @@ Contributors: see CONTRIBUTORS.md and CHANGES.md.
                     <div id="u-m-incident" class="incident-notice" hidden></div>
                     <div id="u-m-custom-fields-display" class="custom-fields-display" hidden></div>
                     <div id="u-m-ticket-attachments" class="ticket-attachments"></div>
+                    <div id="u-m-devices" class="ticket-devices" hidden></div>
+                    <div id="u-m-feedback" class="ticket-feedback" hidden></div>
                 </div>
 
                 <div id="u-tab-chat" class="tab-content">

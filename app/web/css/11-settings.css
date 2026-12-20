@@ -681,6 +681,8 @@
 .mfa-policy-hint p { margin: 4px 0 0; }
 .mfa-policy-hint-actions { display: flex; gap: 8px; margin-left: auto; flex-wrap: wrap; }
 .upd-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; margin-top: 14px; }
+/* Abstand zwischen "Pruefen"/"Jetzt aktualisieren" und der aufklappbaren Anleitung darunter. */
+#sys-update-guide { margin-top: var(--space-5); }
 .update-log details { margin-top: 10px; }
 .update-log summary { cursor: pointer; color: var(--text-sec); font-size: var(--fs-sm); }
 

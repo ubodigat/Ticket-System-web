@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Demo – Ticket-System</title>
+<meta name="description" content="Das Ticket-System mit Testdaten direkt im Browser ausprobieren: als Administration, Bearbeitung oder Mitarbeitende, ohne Installation und ohne Server.">
+<link rel="icon" href="site/img/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="site/css/site.css">
+</head>
+<body>
+<a class="skip" href="#inhalt">Zum Inhalt</a>
+<header class="top">
+  <div class="wrap">
+    <a class="name" href="index.html">Ticket-System</a>
+    <nav class="main" aria-label="Hauptnavigation">
+      <a href="index.html">Start</a>
+      <a href="funktionen.html">Funktionen</a>
+      <a href="demo.html" aria-current="page">Demo</a>
+      <a href="installation.html">Installation</a>
+      <a href="doku.html">Dokumentation</a>
+      <a href="https://github.com/ubodigat/Ticket-System-web">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main id="inhalt">
+  <div class="wrap intro compact">
+    <p class="kicker">Demo</p>
+    <h1>Das echte System mit Testdaten, direkt im Browser.</h1>
+    <p class="lead">Die Demo ist dieselbe Oberfläche, die auf dem Server läuft, mit der fiktiven „Musterfirma GmbH“. Wählen Sie eine Rolle; Sie sind sofort angemeldet und können alles ändern.</p>
+    <p class="status" id="demo-status" role="status">Die Demo wird vorbereitet …</p>
+  </div>
+
+  <section class="part">
+    <div class="wrap">
+      <h2 class="title">Rolle wählen</h2>
+      <p class="sub">Jede Rolle sieht, was sie auf einem echten System sehen würde. In der Leiste unten in der Demo wechseln Sie jederzeit die Rolle.</p>
+      <div class="roles spaced">
+        <div class="role">
+          <h3>Administration</h3>
+          <p class="who">Sabine Keller · Leitung IT · Superadmin</p>
+          <p>Alle Tickets, alle Systemeinstellungen, Benutzer und Rechte, Monitoring und Webhooks, Geräteverwaltung mit Gebäudeplan, Etiketten und Verträgen.</p>
+          <button class="button" type="button" data-demo-as="admin" disabled>Als Administration öffnen</button>
+        </div>
+        <div class="role">
+          <h3>Bearbeitung</h3>
+          <p class="who">Jonas Becker · IT-Support · Admin</p>
+          <p>Board mit den Tickets der eigenen Gruppen, Chat und interne Notizen, Teilaufgaben, Zeiterfassung, Textbausteine und Geräte der meldenden Personen.</p>
+          <button class="button" type="button" data-demo-as="agent" disabled>Als Bearbeitung öffnen</button>
+        </div>
+        <div class="role">
+          <h3>Mitarbeitende</h3>
+          <p class="who">Mia Hoffmann · Buchhaltung · Benutzerin</p>
+          <p>Das Benutzerportal: Thema wählen, Tipps lesen, Ticket erstellen, Antworten lesen und den Stand eigener Tickets verfolgen.</p>
+          <button class="button" type="button" data-demo-as="user" disabled>Als Mitarbeitende öffnen</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="part soft">
+    <div class="wrap grid">
+      <header><div class="stick">
+        <h2>Direkt zu einer Funktion</h2>
+        <p>Öffnet die Seite als Administration.</p>
+      </div></header>
+      <div class="jump">
+        <button type="button" data-demo-as="admin" data-demo-to="admin.html" disabled><b>Admin-Board</b><span>Spalten, Schnellfilter, Fristen und Tickets öffnen</span></button>
+        <button type="button" data-demo-as="admin" data-demo-to="inventar.html#plan" disabled><b>Gebäudeplan</b><span>Etagen, Büros und Geräte, per Ziehen zuordnen</span></button>
+        <button type="button" data-demo-as="admin" data-demo-to="inventar.html" disabled><b>Geräteverwaltung</b><span>Übersicht, Geräte, Mitarbeitende, Wartung, Verträge</span></button>
+        <button type="button" data-demo-as="admin" data-demo-to="inventar.html#label/lt-1" disabled><b>Label-Designer</b><span>Etikett 60 × 30 mm mit QR-Code und Barcode</span></button>
+        <button type="button" data-demo-as="admin" data-demo-to="monitoring.html" disabled><b>Monitoring</b><span>Kennzahlen, Verlauf und Zustand des Systems</span></button>
+        <button type="button" data-demo-as="admin" data-demo-to="inventar.html#people" disabled><b>Mitarbeitende und Geräte</b><span>Wem welches Gerät gehört</span></button>
+      </div>
+    </div>
+  </section>
+
+  <section class="part">
+    <div class="wrap grid">
+      <header><div class="stick">
+        <h2>Was Sie ausprobieren können</h2>
+        <p>Ein paar Wege durch die Demo.</p>
+      </div></header>
+      <ol class="steps">
+        <li>
+          <h3>Ein Ticket bearbeiten</h3>
+          <p>Als Bearbeitung „VPN-Verbindung bricht im Homeoffice ab“ öffnen, den Status ändern, im Chat antworten und eine Teilaufgabe abhaken. Der Verlauf hält jede Änderung fest.</p>
+        </li>
+        <li>
+          <h3>Die Geräte der Person ansehen</h3>
+          <p>Im selben Ticket auf den Namen der meldenden Person klicken und „Geräte“ wählen. Das betroffene Gerät mit einem Klick verknüpfen.</p>
+        </li>
+        <li>
+          <h3>Ein Gerät umziehen</h3>
+          <p>Im Gebäudeplan ein Gerät auf einen anderen Raum ziehen. Der Standort am Gerät ändert sich, der Verlauf zeigt alt und neu.</p>
+        </li>
+        <li>
+          <h3>Einen Webhook einrichten</h3>
+          <p>Als Administration unter Systemeinstellungen › Webhooks &amp; Monitoring ein Ziel anlegen und „Test senden“ wählen. In der Demo wird nichts wirklich versendet, das Zustellprotokoll zeigt den Ablauf.</p>
+        </li>
+        <li>
+          <h3>Als Mitarbeitende ein Ticket stellen</h3>
+          <p>Ein Thema wählen, Tipps lesen und ein Ticket erstellen. Danach als Bearbeitung wechseln: Das neue Ticket steht im Board.</p>
+        </li>
+      </ol>
+    </div>
+  </section>
+
+  <section class="part soft">
+    <div class="wrap grid">
+      <header><div class="stick">
+        <h2>So funktioniert die Demo</h2>
+        <p>Und wo sie sich von einer Installation unterscheidet.</p>
+      </div></header>
+      <div class="text">
+        <ul class="plain">
+          <li><b>Nur in Ihrem Browser.</b> Ein Service Worker spielt den Server nach. Es gibt keinen Server, keine Anmeldung bei uns und keine Übertragung Ihrer Eingaben. Die Testdaten liegen im Speicher dieses Browsers für diese Webseite.</li>
+          <li><b>Zurücksetzen.</b> „Zurücksetzen“ in der Demo-Leiste stellt den Ausgangsstand wieder her. Browserdaten der Seite löschen entfernt alles.</li>
+          <li><b>Anmeldung.</b> Die Rollen sind ohne Zwei-Faktor angemeldet. Auf der Anmeldeseite gelten <code>admin</code>, <code>agent</code> und <code>user</code> mit dem Passwort <code>demo</code>; fragt die Demo nach dem Passwort zur Bestätigung, ebenfalls <code>demo</code>.</li>
+          <li><b>Nichts wird versendet.</b> E-Mails, Browser-Mitteilungen und Webhooks werden nur angezeigt. Anhänge an Tickets werden nicht gespeichert; Vorschau, Virenscanner, Sicherungen und Updates gibt es in der Demo nicht.</li>
+          <li><b>Browser.</b> Nötig ist ein aktueller Browser mit Service Workern. In manchen privaten Fenstern sind sie gesperrt; dann die Demo in einem normalen Fenster öffnen.</li>
+        </ul>
+        <p class="small">Die Firma, alle Personen, Telefonnummern und Adressen der Demo sind erfunden.</p>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="end">
+  <div class="wrap">
+    <div><h2>Ticket-System-web</h2><p>Selbst gehosteter Service Desk mit Geräteverwaltung.<br>© 2026 U:Bodigat · CPAL-1.0</p></div>
+    <div><h2>Webseite</h2><ul><li><a href="funktionen.html">Funktionen</a></li><li><a href="demo.html">Demo</a></li><li><a href="installation.html">Installation</a></li></ul></div>
+    <div><h2>Dokumentation</h2><ul><li><a href="doku.html?d=betrieb">Betrieb</a></li><li><a href="doku.html?d=datenschutz">Datenschutz</a></li><li><a href="doku.html?d=aenderungen">Änderungen</a></li></ul></div>
+    <div><h2>Projekt</h2><ul><li><a href="https://github.com/ubodigat/Ticket-System-web">Quellcode</a></li><li><a href="doku.html?d=sicherheitsluecke">Sicherheitslücke melden</a></li><li><a href="https://github.com/ubodigat/Ticket-System-web/blob/main/LICENSE">Lizenz</a></li></ul></div>
+  </div>
+</footer>
+<script src="site/js/demo-start.js"></script>
+</body>
+</html>

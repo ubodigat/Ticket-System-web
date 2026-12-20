@@ -136,10 +136,15 @@ describe('web modules', () => {
 });
 
 describe('texts', () => {
-  const dictionary = (language: string) => {
-    const { ast } = modules.get(join(WEB, 'js', 'lang', `${language}.js`))!;
-    return ast.body.map((node: Node) => declaration(node).declarations?.[0].init).find((init: Node) => init?.type === 'ObjectExpression').properties as Node[];
+  // Ein Woerterbuch besteht aus lang/<sprache>.js und den Ergaenzungen lang/<sprache>-*.js (z. B. de-assets.js).
+  const isPart = (language: string, file: string) => {
+    const name = relative(join(WEB, 'js', 'lang'), file);
+    return name === `${language}.js` || (name.startsWith(`${language}-`) && name.endsWith('.js'));
   };
+  const dictionary = (language: string) => [...modules.keys()].filter(file => isPart(language, file)).flatMap(file => {
+    const { ast } = modules.get(file)!;
+    return ast.body.map((node: Node) => declaration(node).declarations?.[0].init).find((init: Node) => init?.type === 'ObjectExpression').properties as Node[];
+  });
   const keys = (language: string) => dictionary(language).map(propertyName);
 
   it('exist in German and English, each key exactly once', () => {
@@ -183,7 +188,11 @@ describe('contract between web and server', () => {
       if (!raw?.startsWith('/api/')) return;
       const verb = options?.type === 'ObjectExpression' ? options.properties.find((p: Node) => p.key && propertyName(p) === 'method')?.value : undefined;
       if (verb && literalStart(verb) === null) return;
-      const method = literalStart(verb) ?? 'GET';
+      // Optionen aus einer Hilfsfunktion (send('PATCH', body), del(), get()) wie in js/assets/core.js.
+      const helper = options?.type === 'CallExpression' ? String(options.callee.name ?? '') : '';
+      const fromHelper = helper === 'del' ? 'DELETE' : helper === 'get' ? 'GET' : helper ? literalStart(options.arguments[0]) : null;
+      if (helper && !/^(GET|POST|PUT|PATCH|DELETE)$/.test(fromHelper ?? '')) return;
+      const method = literalStart(verb) ?? fromHelper ?? 'GET';
       // Platzhalter am Ende eines Pfads koennen auch die Abfrage (?...) sein.
       const path = raw.split('?')[0]!;
       const candidates = [path, path.replace(/\u0000$/, '')].map(value => value.split('/'));

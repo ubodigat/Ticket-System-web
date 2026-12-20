@@ -52,7 +52,7 @@ Schutzgüter und Angreifer stehen im [Bedrohungsmodell](THREAT_MODEL.md). Daraus
 | --- | --- |
 | A.SERVER | root-Zugang haben nur vertrauenswürdige Personen; Betriebssystem und Kernel werden aktuell gehalten |
 | A.SCHLUESSEL | Wiederherstellungs-Kit und Passphrase liegen getrennt und außerhalb des Servers |
-| A.QUELLE | Das GitHub-Konto des Herausgebers ist geschützt; nach `main` gelangen nur geprüfte Stände |
+| A.QUELLE | Das GitHub-Konto des Herausgebers ist geschützt (Zwei-Faktor-Anmeldung, Branch-Schutz für `main`); nach `main` gelangen nur geprüfte Stände; die privaten Signaturschlüssel liegen nur beim Herausgeber |
 | A.ZEIT | Die Uhr des Servers wird synchronisiert |
 | A.ADMIN | Superadmins handeln sorgfältig und prüfen Rechte regelmäßig |
 

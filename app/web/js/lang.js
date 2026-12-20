@@ -10,10 +10,15 @@ import { q } from './utils.js';
 import { Store } from './store.js';
 import { de } from './lang/de.js';
 import { en } from './lang/en.js';
+import { deAssets } from './lang/de-assets.js';
+import { enAssets } from './lang/en-assets.js';
+import { deOps } from './lang/de-ops.js';
+import { enOps } from './lang/en-ops.js';
 
 // --- i18n ---
 export const Lang = {
-    translations: { de, en },
+    // Texte der Geraeteverwaltung, des Monitorings und der Webhooks liegen in eigenen Dateien (Groessengrenze je Datei).
+    translations: { de: { ...de, ...deAssets, ...deOps }, en: { ...en, ...enAssets, ...enOps } },
     current: 'de',
     t: (key) => {
         const trans = Lang.translations[Lang.current] || Lang.translations['de'];

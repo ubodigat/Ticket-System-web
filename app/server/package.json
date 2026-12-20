@@ -15,7 +15,7 @@
     "lint": "npm run typecheck"
   },
   "dependencies": {
-    "@fastify/cookie": "^11.1.5",
+    "@fastify/cookie": "^11.1.6",
     "@fastify/helmet": "^13.2.1",
     "@fastify/rate-limit": "^11.3.0",
     "@simplewebauthn/browser": "^14.2.0",
@@ -23,14 +23,14 @@
     "argon2": "^0.45.3",
     "fastify": "^5.12.10",
     "file-type": "^22.3.0",
-    "kysely": "^0.29.9",
+    "kysely": "^0.29.10",
     "ldapts": "^9.3.6",
     "mysql2": "^3.27.0",
-    "nodemailer": "^10.6.7",
+    "nodemailer": "^10.6.8",
     "otpauth": "^9.6.0",
     "pdfjs-dist": "6.5.438",
     "qrcode": "^1.5.4",
-    "sanitize-html": "2.18.2",
+    "sanitize-html": "2.19.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {

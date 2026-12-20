@@ -127,7 +127,9 @@ export const TABLES: readonly TableDefinition[] = [
       ['ldap_user_filter', 'varchar(255) DEFAULT NULL'],
       ['mail_secrets_enc', 'mediumblob DEFAULT NULL'],
       ['audit_forward_json', 'text DEFAULT NULL'],
-      ['audit_forward_cursor', 'varchar(64) DEFAULT NULL']
+      ['audit_forward_cursor', 'varchar(64) DEFAULT NULL'],
+      // Monitoring-Anzeige ohne Anmeldung (Wandbildschirm): nur der SHA-256 des Freigabeschluessels.
+      ['monitoring_token_hash', 'char(64) DEFAULT NULL']
     ],
     primaryKey: ['id']
   },
@@ -233,19 +235,23 @@ export const TABLES: readonly TableDefinition[] = [
       ['message_id', 'char(36) DEFAULT NULL'],
       ['note_id', 'char(36) DEFAULT NULL'],
       // Uploads ohne Ticket/Artikel, z. B. 'company_logo' (domain/companyLogo.ts).
-      ['purpose', 'varchar(32) DEFAULT NULL']
+      ['purpose', 'varchar(32) DEFAULT NULL'],
+      // Datei am Geraet (Asset-Verwaltung, device_files).
+      ['device_id', 'char(36) DEFAULT NULL']
     ],
     primaryKey: ['id'],
     indexes: [
       { name: 'ticket_id', columns: ['ticket_id'] },
       { name: 'article_id', columns: ['article_id'] },
       { name: 'file_uploads_purpose', columns: ['purpose'] },
-      { name: 'file_uploads_owner_created', columns: ['owner_user_id', 'created_at'] }
+      { name: 'file_uploads_owner_created', columns: ['owner_user_id', 'created_at'] },
+      { name: 'file_uploads_device', columns: ['device_id'] }
     ],
     foreignKeys: [
       { columns: ['owner_user_id'], references: 'users', referencedColumns: ['id'], onDelete: 'SET NULL' },
       { columns: ['ticket_id'], references: 'tickets', referencedColumns: ['id'], onDelete: 'CASCADE' },
-      { columns: ['article_id'], references: 'kb_articles', referencedColumns: ['id'], onDelete: 'CASCADE' }
+      { columns: ['article_id'], references: 'kb_articles', referencedColumns: ['id'], onDelete: 'CASCADE' },
+      { columns: ['device_id'], references: 'devices', referencedColumns: ['id'], onDelete: 'CASCADE' }
     ]
   },
   {
@@ -850,7 +856,11 @@ export const TABLES: readonly TableDefinition[] = [
       ['urgency', 'tinyint(1) DEFAULT NULL'],
       // Aufbewahrung (domain/retention.ts): Loeschsperre und Zeitpunkt der Anonymisierung.
       ['retention_hold', 'tinyint(1) NOT NULL DEFAULT 0'],
-      ['anonymized_at', 'datetime DEFAULT NULL']
+      ['anonymized_at', 'datetime DEFAULT NULL'],
+      // Standort, fuer den das Ticket gilt (Systemeinstellungen > Standorte, Tabelle locations).
+      ['location_id', 'char(36) DEFAULT NULL'],
+      // Webhooks (domain/webhooks.ts): Frist, fuer die die Ueberschreitung schon gemeldet wurde.
+      ['sla_alerted_for', 'datetime DEFAULT NULL']
     ],
     primaryKey: ['id'],
     indexes: [
@@ -862,7 +872,11 @@ export const TABLES: readonly TableDefinition[] = [
       { name: 'idx_tickets_author', columns: ['created_by_user_id', 'created_at'] },
       { name: 'idx_tickets_assignee', columns: ['assigned_to_user_id'] },
       { name: 'idx_tickets_group', columns: ['assigned_group_id'] },
-      { name: 'idx_tickets_incident', columns: ['incident_id'] }
+      { name: 'idx_tickets_incident', columns: ['incident_id'] },
+      { name: 'idx_tickets_location', columns: ['location_id'] }
+    ],
+    foreignKeys: [
+      { columns: ['location_id'], references: 'locations', referencedColumns: ['id'], onDelete: 'SET NULL' }
     ]
   },
   {
@@ -909,6 +923,526 @@ export const TABLES: readonly TableDefinition[] = [
     foreignKeys: [
       { columns: ['user_id'], references: 'users', referencedColumns: ['id'], onDelete: 'CASCADE' },
       { columns: ['group_id'], references: 'groups', referencedColumns: ['id'], onDelete: 'CASCADE' }
+    ]
+  },
+  {
+    // Standorte (Systemeinstellungen > Standorte). Eine Person kann mehreren Standorten angehoeren
+    // (user_locations); bei mehreren waehlt sie beim Anlegen eines Tickets den passenden aus. Standorte bilden
+    // einen Baum (Standort > Gebaeude > Etage > Raum > Lager > Regal); Geraete stehen an jedem Knoten.
+    name: 'locations',
+    columns: [
+      ['id', 'char(36) NOT NULL'],
+      ['name', 'varchar(128) NOT NULL'],
+      ['address', 'varchar(255) DEFAULT NULL'],
+      ['archived', 'tinyint(1) NOT NULL DEFAULT 0'],
+      ['created_at', 'timestamp NOT NULL DEFAULT current_timestamp()'],
+      ['parent_id', 'char(36) DEFAULT NULL'],
+      ['kind', 'varchar(16) NOT NULL DEFAULT \'site\''],
+      ['code', 'varchar(64) DEFAULT NULL'],
+      // Raumplan (domain/floorPlans.ts): Groesse des eigenen Plans und Lage als Flaeche im Plan des uebergeordneten Standorts.
+      ['plan_width', 'int(11) DEFAULT NULL'],
+      ['plan_height', 'int(11) DEFAULT NULL'],
+      ['plan_x', 'decimal(8,2) DEFAULT NULL'],
+      ['plan_y', 'decimal(8,2) DEFAULT NULL'],
+      ['plan_w', 'decimal(8,2) DEFAULT NULL'],
+      ['plan_h', 'decimal(8,2) DEFAULT NULL']
+    ],
+    primaryKey: ['id'],
+    indexes: [
+      { name: 'uq_locations_parent_name', columns: ['parent_id', 'name'], unique: true },
+      { name: 'idx_locations_code', columns: ['code'] }
+    ],
+    foreignKeys: [
+      { columns: ['parent_id'], references: 'locations', referencedColumns: ['id'], onDelete: 'SET NULL' }
+    ]
+  },
+  {
+    name: 'user_locations',
+    columns: [
+      ['user_id', 'char(36) NOT NULL'],
+      ['location_id', 'char(36) NOT NULL'],
+      ['created_at', 'timestamp NOT NULL DEFAULT current_timestamp()']
+    ],
+    primaryKey: ['user_id', 'location_id'],
+    indexes: [
+      { name: 'idx_user_locations_location', columns: ['location_id'] }
+    ],
+    foreignKeys: [
+      { columns: ['user_id'], references: 'users', referencedColumns: ['id'], onDelete: 'CASCADE' },
+      { columns: ['location_id'], references: 'locations', referencedColumns: ['id'], onDelete: 'CASCADE' }
+    ]
+  },
+  {
+    // Asset-Verwaltung: Organisationseinheiten (Unternehmen > Abteilung > Team), unabhaengig von den Standorten,
+    // weil sich eine Abteilung ueber mehrere Standorte erstrecken kann.
+    name: 'org_units',
+    columns: [
+      ['id', 'char(36) NOT NULL'],
+      ['parent_id', 'char(36) DEFAULT NULL'],
+      ['name', 'varchar(128) NOT NULL'],
+      ['kind', 'varchar(16) NOT NULL DEFAULT \'department\''],
+      ['cost_center', 'varchar(64) DEFAULT NULL'],
+      ['archived', 'tinyint(1) NOT NULL DEFAULT 0'],
+      ['created_at', 'timestamp NOT NULL DEFAULT current_timestamp()']
+    ],
+    primaryKey: ['id'],
+    indexes: [
+      { name: 'uq_org_units_parent_name', columns: ['parent_id', 'name'], unique: true }
+    ],
+    foreignKeys: [
+      { columns: ['parent_id'], references: 'org_units', referencedColumns: ['id'], onDelete: 'SET NULL' }
+    ]
+  },
+  {
+    // Geraetekategorien mit frei definierbaren Feldern (fields_json, Pruefung in domain/devices.ts).
+    name: 'asset_categories',
+    columns: [
+      ['id', 'char(36) NOT NULL'],
+      ['name', 'varchar(128) NOT NULL'],
+      ['icon', 'varchar(32) NOT NULL DEFAULT \'box\''],
+      ['inventory_prefix', 'varchar(16) DEFAULT NULL'],
+      ['fields_json', 'mediumtext DEFAULT NULL'],
+      ['label_template_id', 'char(36) DEFAULT NULL'],
+      ['sort_order', 'int(11) NOT NULL DEFAULT 0'],
+      ['archived', 'tinyint(1) NOT NULL DEFAULT 0'],
+      ['created_at', 'timestamp NOT NULL DEFAULT current_timestamp()'],
+      ['updated_at', 'timestamp NOT NULL DEFAULT current_timestamp()']
+    ],
+    primaryKey: ['id'],
+    indexes: [
+      { name: 'uq_asset_categories_name', columns: ['name'], unique: true }
+    ]
+  },
+  {
+    // Modul "Geraeteverwaltung" (inventar.html): Geraete und Betriebsmittel aller Art.
+    name: 'devices',
+    columns: [
+      ['id', 'char(36) NOT NULL'],
+      ['inventory_number', 'varchar(64) NOT NULL'],
+      ['name', 'varchar(255) NOT NULL'],
+      ['category_id', 'char(36) DEFAULT NULL'],
+      ['manufacturer', 'varchar(128) DEFAULT NULL'],
+      ['model', 'varchar(128) DEFAULT NULL'],
+      ['serial_number', 'varchar(128) DEFAULT NULL'],
+      ['status', 'varchar(32) NOT NULL DEFAULT \'in_stock\''],
+      ['asset_condition', 'varchar(16) DEFAULT NULL'],
+      ['location_id', 'char(36) DEFAULT NULL'],
+      ['location_detail', 'varchar(128) DEFAULT NULL'],
+      ['assigned_user_id', 'char(36) DEFAULT NULL'],
+      ['org_unit_id', 'char(36) DEFAULT NULL'],
+      ['cost_center', 'varchar(64) DEFAULT NULL'],
+      ['supplier', 'varchar(128) DEFAULT NULL'],
+      ['purchase_date', 'date DEFAULT NULL'],
+      ['purchase_price', 'decimal(12,2) DEFAULT NULL'],
+      ['currency', 'char(3) DEFAULT NULL'],
+      ['warranty_until', 'date DEFAULT NULL'],
+      ['warranty_reminded_for', 'date DEFAULT NULL'],
+      ['parent_device_id', 'char(36) DEFAULT NULL'],
+      ['custom_json', 'mediumtext DEFAULT NULL'],
+      ['notes_enc', 'mediumblob DEFAULT NULL'],
+      ['archived_at', 'datetime DEFAULT NULL'],
+      ['created_at', 'timestamp NOT NULL DEFAULT current_timestamp()'],
+      ['updated_at', 'timestamp NOT NULL DEFAULT current_timestamp()'],
+      // Lage im Raumplan als Anteil (0..1) der Flaeche seines Standorts; leer = automatisch angeordnet.
+      ['plan_x', 'decimal(6,4) DEFAULT NULL'],
+      ['plan_y', 'decimal(6,4) DEFAULT NULL']
+    ],
+    primaryKey: ['id'],
+    indexes: [
+      { name: 'uq_devices_inventory_number', columns: ['inventory_number'], unique: true },
+      { name: 'idx_devices_user', columns: ['assigned_user_id'] },
+      { name: 'idx_devices_location', columns: ['location_id'] },
+      { name: 'idx_devices_serial', columns: ['serial_number'] },
+      { name: 'idx_devices_category', columns: ['category_id'] },
+      { name: 'idx_devices_status', columns: ['status'] },
+      { name: 'idx_devices_org_unit', columns: ['org_unit_id'] },
+      { name: 'idx_devices_parent', columns: ['parent_device_id'] },
+      { name: 'idx_devices_archived', columns: ['archived_at'] },
+      { name: 'idx_devices_warranty', columns: ['warranty_until'] }
+    ],
+    foreignKeys: [
+      { columns: ['location_id'], references: 'locations', referencedColumns: ['id'], onDelete: 'SET NULL' },
+      { columns: ['assigned_user_id'], references: 'users', referencedColumns: ['id'], onDelete: 'SET NULL' },
+      { columns: ['category_id'], references: 'asset_categories', referencedColumns: ['id'], onDelete: 'SET NULL' },
+      { columns: ['org_unit_id'], references: 'org_units', referencedColumns: ['id'], onDelete: 'SET NULL' },
+      { columns: ['parent_device_id'], references: 'devices', referencedColumns: ['id'], onDelete: 'SET NULL' }
+    ]
+  },
+  {
+    // Dateien am Geraet (Bilder, Rechnungen, Anleitungen, Pruefprotokolle). Inhalt wie bei Ticket-Anhaengen in
+    // file_upload_chunks; data_b64 haelt nur das verschluesselte Verzeichnis der Teilstuecke.
+    name: 'device_files',
+    columns: [
+      ['id', 'char(36) NOT NULL'],
+      ['device_id', 'char(36) NOT NULL'],
+      ['kind', 'varchar(16) NOT NULL DEFAULT \'other\''],
+      ['uploaded_by_user_id', 'char(36) DEFAULT NULL'],
+      ['uploaded_by_username', 'varchar(64) NOT NULL'],
+      ['filename', 'varbinary(1024) NOT NULL'],
+      ['mime_type', 'varchar(255) NOT NULL'],
+      ['size_bytes', 'int(11) NOT NULL'],
+      ['data_b64', 'longblob NOT NULL'],
+      ['created_at', 'timestamp NOT NULL DEFAULT current_timestamp()']
+    ],
+    primaryKey: ['id'],
+    indexes: [
+      { name: 'idx_device_files_device', columns: ['device_id'] }
+    ],
+    foreignKeys: [
+      { columns: ['device_id'], references: 'devices', referencedColumns: ['id'], onDelete: 'CASCADE' },
+      { columns: ['uploaded_by_user_id'], references: 'users', referencedColumns: ['id'], onDelete: 'SET NULL' }
+    ]
+  },
+  {
+    // Wiederkehrende Wartungen und Pruefungen je Geraet (Intervall in Monaten, Erinnerung vor Faelligkeit).
+    name: 'asset_maintenance_plans',
+    columns: [
+      ['id', 'char(36) NOT NULL'],
+      ['device_id', 'char(36) NOT NULL'],
+      ['kind', 'varchar(16) NOT NULL DEFAULT \'maintenance\''],
+      ['title', 'varchar(200) NOT NULL'],
+      ['interval_months', 'int(11) NOT NULL'],
+      ['next_due', 'date NOT NULL'],
+      ['last_done', 'date DEFAULT NULL'],
+      ['responsible_user_id', 'char(36) DEFAULT NULL'],
+      ['reminder_days', 'int(11) NOT NULL DEFAULT 14'],
+      ['reminded_for', 'date DEFAULT NULL'],
+      ['checklist_json', 'text DEFAULT NULL'],
+      ['active', 'tinyint(1) NOT NULL DEFAULT 1'],
+      ['created_at', 'timestamp NOT NULL DEFAULT current_timestamp()']
+    ],
+    primaryKey: ['id'],
+    indexes: [
+      { name: 'idx_asset_plans_device', columns: ['device_id'] },
+      { name: 'idx_asset_plans_due', columns: ['active', 'next_due'] }
+    ],
+    foreignKeys: [
+      { columns: ['device_id'], references: 'devices', referencedColumns: ['id'], onDelete: 'CASCADE' },
+      { columns: ['responsible_user_id'], references: 'users', referencedColumns: ['id'], onDelete: 'SET NULL' }
+    ]
+  },
+  {
+    // Durchgefuehrte Wartungen, Pruefungen und Reparaturen (Pruefprotokoll mit Ergebnis, Checkliste und Kosten).
+    name: 'asset_maintenance_records',
+    columns: [
+      ['id', 'char(36) NOT NULL'],
+      ['device_id', 'char(36) NOT NULL'],
+      ['plan_id', 'char(36) DEFAULT NULL'],
+      ['kind', 'varchar(16) NOT NULL DEFAULT \'maintenance\''],
+      ['title', 'varchar(200) NOT NULL'],
+      ['performed_on', 'date NOT NULL'],
+      ['result', 'varchar(16) NOT NULL DEFAULT \'done\''],
+      ['cost', 'decimal(12,2) DEFAULT NULL'],
+      ['performed_by', 'varchar(128) DEFAULT NULL'],
+      ['checklist_json', 'text DEFAULT NULL'],
+      ['notes_enc', 'mediumblob DEFAULT NULL'],
+      ['ticket_id', 'char(36) DEFAULT NULL'],
+      ['created_by_user_id', 'char(36) DEFAULT NULL'],
+      ['created_by_username', 'varchar(64) NOT NULL'],
+      ['created_at', 'timestamp NOT NULL DEFAULT current_timestamp()']
+    ],
+    primaryKey: ['id'],
+    indexes: [
+      { name: 'idx_asset_records_device', columns: ['device_id', 'performed_on'] },
+      { name: 'idx_asset_records_plan', columns: ['plan_id'] },
+      { name: 'idx_asset_records_ticket', columns: ['ticket_id'] }
+    ],
+    foreignKeys: [
+      { columns: ['device_id'], references: 'devices', referencedColumns: ['id'], onDelete: 'CASCADE' },
+      { columns: ['plan_id'], references: 'asset_maintenance_plans', referencedColumns: ['id'], onDelete: 'SET NULL' },
+      { columns: ['ticket_id'], references: 'tickets', referencedColumns: ['id'], onDelete: 'SET NULL' },
+      { columns: ['created_by_user_id'], references: 'users', referencedColumns: ['id'], onDelete: 'SET NULL' }
+    ]
+  },
+  {
+    // Leasing-, Garantie-, Service-, Miet- und Lizenzvertraege mit Laufzeit, Kuendigungsfrist und Kosten.
+    name: 'asset_contracts',
+    columns: [
+      ['id', 'char(36) NOT NULL'],
+      ['kind', 'varchar(16) NOT NULL DEFAULT \'service\''],
+      ['title', 'varchar(200) NOT NULL'],
+      ['contract_number', 'varchar(128) DEFAULT NULL'],
+      ['supplier', 'varchar(128) DEFAULT NULL'],
+      ['starts_on', 'date DEFAULT NULL'],
+      ['ends_on', 'date DEFAULT NULL'],
+      ['notice_days', 'int(11) DEFAULT NULL'],
+      ['cost', 'decimal(12,2) DEFAULT NULL'],
+      ['cost_interval', 'varchar(16) NOT NULL DEFAULT \'once\''],
+      ['currency', 'char(3) DEFAULT NULL'],
+      ['notes_enc', 'mediumblob DEFAULT NULL'],
+      ['reminded_for', 'date DEFAULT NULL'],
+      ['archived', 'tinyint(1) NOT NULL DEFAULT 0'],
+      ['created_at', 'timestamp NOT NULL DEFAULT current_timestamp()'],
+      ['updated_at', 'timestamp NOT NULL DEFAULT current_timestamp()']
+    ],
+    primaryKey: ['id'],
+    indexes: [
+      { name: 'idx_asset_contracts_end', columns: ['archived', 'ends_on'] }
+    ]
+  },
+  {
+    name: 'asset_contract_devices',
+    columns: [
+      ['contract_id', 'char(36) NOT NULL'],
+      ['device_id', 'char(36) NOT NULL']
+    ],
+    primaryKey: ['contract_id', 'device_id'],
+    indexes: [
+      { name: 'idx_asset_contract_devices_device', columns: ['device_id'] }
+    ],
+    foreignKeys: [
+      { columns: ['contract_id'], references: 'asset_contracts', referencedColumns: ['id'], onDelete: 'CASCADE' },
+      { columns: ['device_id'], references: 'devices', referencedColumns: ['id'], onDelete: 'CASCADE' }
+    ]
+  },
+  {
+    // Inventur: Soll-Bestand beim Start (expected = 1), erfasste Geraete (found_at) und unbekannte Codes.
+    name: 'inventory_audits',
+    columns: [
+      ['id', 'char(36) NOT NULL'],
+      ['title', 'varchar(200) NOT NULL'],
+      ['location_id', 'char(36) DEFAULT NULL'],
+      ['category_id', 'char(36) DEFAULT NULL'],
+      ['status', 'varchar(16) NOT NULL DEFAULT \'open\''],
+      ['created_by_user_id', 'char(36) DEFAULT NULL'],
+      ['created_by_username', 'varchar(64) NOT NULL'],
+      ['created_at', 'timestamp NOT NULL DEFAULT current_timestamp()'],
+      ['closed_at', 'datetime DEFAULT NULL'],
+      ['closed_by_username', 'varchar(64) DEFAULT NULL']
+    ],
+    primaryKey: ['id'],
+    indexes: [
+      { name: 'idx_inventory_audits_status', columns: ['status', 'created_at'] }
+    ],
+    foreignKeys: [
+      { columns: ['location_id'], references: 'locations', referencedColumns: ['id'], onDelete: 'SET NULL' },
+      { columns: ['category_id'], references: 'asset_categories', referencedColumns: ['id'], onDelete: 'SET NULL' },
+      { columns: ['created_by_user_id'], references: 'users', referencedColumns: ['id'], onDelete: 'SET NULL' }
+    ]
+  },
+  {
+    name: 'inventory_audit_items',
+    columns: [
+      ['id', 'char(36) NOT NULL'],
+      ['audit_id', 'char(36) NOT NULL'],
+      ['device_id', 'char(36) DEFAULT NULL'],
+      ['scanned_code', 'varchar(128) DEFAULT NULL'],
+      ['expected', 'tinyint(1) NOT NULL DEFAULT 0'],
+      ['expected_location_id', 'char(36) DEFAULT NULL'],
+      ['found_at', 'datetime DEFAULT NULL'],
+      ['found_by_username', 'varchar(64) DEFAULT NULL'],
+      ['found_location_id', 'char(36) DEFAULT NULL'],
+      ['asset_condition', 'varchar(16) DEFAULT NULL'],
+      ['note', 'varchar(255) DEFAULT NULL']
+    ],
+    primaryKey: ['id'],
+    indexes: [
+      { name: 'uq_inventory_audit_items_device', columns: ['audit_id', 'device_id'], unique: true },
+      { name: 'idx_inventory_audit_items_audit', columns: ['audit_id', 'found_at'] }
+    ],
+    foreignKeys: [
+      { columns: ['audit_id'], references: 'inventory_audits', referencedColumns: ['id'], onDelete: 'CASCADE' },
+      { columns: ['device_id'], references: 'devices', referencedColumns: ['id'], onDelete: 'SET NULL' },
+      { columns: ['expected_location_id'], references: 'locations', referencedColumns: ['id'], onDelete: 'SET NULL' },
+      { columns: ['found_location_id'], references: 'locations', referencedColumns: ['id'], onDelete: 'SET NULL' }
+    ]
+  },
+  {
+    // Label-Designer: Vorlagen (Abmessungen und Elemente als JSON) mit allen frueheren Fassungen.
+    name: 'label_templates',
+    columns: [
+      ['id', 'char(36) NOT NULL'],
+      ['name', 'varchar(128) NOT NULL'],
+      ['kind', 'varchar(16) NOT NULL DEFAULT \'asset\''],
+      ['design_json', 'mediumtext NOT NULL'],
+      ['version', 'int(11) NOT NULL DEFAULT 1'],
+      ['is_default', 'tinyint(1) NOT NULL DEFAULT 0'],
+      ['archived', 'tinyint(1) NOT NULL DEFAULT 0'],
+      ['updated_by_username', 'varchar(64) DEFAULT NULL'],
+      ['created_at', 'timestamp NOT NULL DEFAULT current_timestamp()'],
+      ['updated_at', 'timestamp NOT NULL DEFAULT current_timestamp()']
+    ],
+    primaryKey: ['id'],
+    indexes: [
+      { name: 'idx_label_templates_kind', columns: ['kind', 'archived'] }
+    ]
+  },
+  {
+    name: 'label_template_versions',
+    columns: [
+      ['id', 'char(36) NOT NULL'],
+      ['template_id', 'char(36) NOT NULL'],
+      ['version', 'int(11) NOT NULL'],
+      ['design_json', 'mediumtext NOT NULL'],
+      ['created_by_username', 'varchar(64) DEFAULT NULL'],
+      ['created_at', 'timestamp NOT NULL DEFAULT current_timestamp()']
+    ],
+    primaryKey: ['id'],
+    indexes: [
+      { name: 'uq_label_template_versions', columns: ['template_id', 'version'], unique: true }
+    ],
+    foreignKeys: [
+      { columns: ['template_id'], references: 'label_templates', referencedColumns: ['id'], onDelete: 'CASCADE' }
+    ]
+  },
+  {
+    // Druckhistorie: wer wann welche Vorlage fuer welche Geraete oder Orte ausgegeben hat.
+    name: 'label_print_jobs',
+    columns: [
+      ['id', 'char(36) NOT NULL'],
+      ['template_id', 'char(36) DEFAULT NULL'],
+      ['template_name', 'varchar(128) NOT NULL'],
+      ['template_version', 'int(11) NOT NULL'],
+      ['target_type', 'varchar(16) NOT NULL'],
+      ['item_count', 'int(11) NOT NULL'],
+      ['output', 'varchar(16) NOT NULL'],
+      ['items_json', 'mediumtext DEFAULT NULL'],
+      ['printed_by_user_id', 'char(36) DEFAULT NULL'],
+      ['printed_by_username', 'varchar(64) NOT NULL'],
+      ['created_at', 'timestamp NOT NULL DEFAULT current_timestamp()']
+    ],
+    primaryKey: ['id'],
+    indexes: [
+      { name: 'idx_label_print_jobs_created', columns: ['created_at'] }
+    ],
+    foreignKeys: [
+      { columns: ['template_id'], references: 'label_templates', referencedColumns: ['id'], onDelete: 'SET NULL' },
+      { columns: ['printed_by_user_id'], references: 'users', referencedColumns: ['id'], onDelete: 'SET NULL' }
+    ]
+  },
+  {
+    // Betroffene Geraete eines Tickets.
+    name: 'ticket_devices',
+    columns: [
+      ['ticket_id', 'char(36) NOT NULL'],
+      ['device_id', 'char(36) NOT NULL'],
+      ['linked_by_user_id', 'char(36) DEFAULT NULL'],
+      ['created_at', 'timestamp NOT NULL DEFAULT current_timestamp()']
+    ],
+    primaryKey: ['ticket_id', 'device_id'],
+    indexes: [
+      { name: 'idx_ticket_devices_device', columns: ['device_id'] }
+    ],
+    foreignKeys: [
+      { columns: ['ticket_id'], references: 'tickets', referencedColumns: ['id'], onDelete: 'CASCADE' },
+      { columns: ['device_id'], references: 'devices', referencedColumns: ['id'], onDelete: 'CASCADE' },
+      { columns: ['linked_by_user_id'], references: 'users', referencedColumns: ['id'], onDelete: 'SET NULL' }
+    ]
+  },
+  {
+    // Grundriss als Hintergrund eines Raumplans (PNG, JPEG oder WebP, Signatur geprueft, hoechstens 4 MB).
+    name: 'location_plan_images',
+    columns: [
+      ['location_id', 'char(36) NOT NULL'],
+      ['mime_type', 'varchar(32) NOT NULL'],
+      ['data', 'mediumblob NOT NULL'],
+      ['updated_at', 'timestamp NOT NULL DEFAULT current_timestamp()']
+    ],
+    primaryKey: ['location_id'],
+    foreignKeys: [
+      { columns: ['location_id'], references: 'locations', referencedColumns: ['id'], onDelete: 'CASCADE' }
+    ]
+  },
+  {
+    // Webhooks (Systemeinstellungen > Webhooks & Monitoring): Ziel-Adresse und Signaturschluessel verschluesselt,
+    // weil die Adresse selbst als Zugangsschluessel dient (Discord, Slack, Teams).
+    name: 'webhooks',
+    columns: [
+      ['id', 'char(36) NOT NULL'],
+      ['name', 'varchar(100) NOT NULL'],
+      ['kind', 'varchar(16) NOT NULL DEFAULT \'generic\''],
+      ['url_enc', 'varbinary(4096) NOT NULL'],
+      ['url_hint', 'varchar(120) NOT NULL DEFAULT \'\''],
+      ['secret_enc', 'varbinary(1024) DEFAULT NULL'],
+      ['events_json', 'text NOT NULL'],
+      ['min_priority', 'varchar(16) DEFAULT NULL'],
+      ['include_details', 'tinyint(1) NOT NULL DEFAULT 0'],
+      ['language', 'varchar(2) NOT NULL DEFAULT \'de\''],
+      ['allow_internal', 'tinyint(1) NOT NULL DEFAULT 0'],
+      ['daily_hour', 'tinyint(2) DEFAULT NULL'],
+      ['daily_sent_for', 'date DEFAULT NULL'],
+      ['active', 'tinyint(1) NOT NULL DEFAULT 1'],
+      ['last_sent_at', 'datetime DEFAULT NULL'],
+      ['last_status', 'int(11) DEFAULT NULL'],
+      ['last_error', 'varchar(255) DEFAULT NULL'],
+      ['failures', 'int(11) NOT NULL DEFAULT 0'],
+      ['created_by_username', 'varchar(64) NOT NULL'],
+      ['created_at', 'timestamp NOT NULL DEFAULT current_timestamp()'],
+      ['updated_at', 'timestamp NOT NULL DEFAULT current_timestamp()']
+    ],
+    primaryKey: ['id']
+  },
+  {
+    // Ausgang der Webhooks: ein Eintrag je Ereignis und Ziel, mit Wiederholungen. Gespeichert werden nur Verweise
+    // und Kennzahlen; Titel werden erst beim Senden entschluesselt (und nur, wenn das Ziel sie bekommen soll).
+    name: 'webhook_deliveries',
+    columns: [
+      ['id', 'char(36) NOT NULL'],
+      ['webhook_id', 'char(36) NOT NULL'],
+      ['event', 'varchar(48) NOT NULL'],
+      ['payload_json', 'text NOT NULL'],
+      ['attempts', 'int(11) NOT NULL DEFAULT 0'],
+      ['next_attempt_at', 'datetime NOT NULL'],
+      ['delivered_at', 'datetime DEFAULT NULL'],
+      ['failed_at', 'datetime DEFAULT NULL'],
+      ['status_code', 'int(11) DEFAULT NULL'],
+      ['error', 'varchar(255) DEFAULT NULL'],
+      ['created_at', 'timestamp NOT NULL DEFAULT current_timestamp()']
+    ],
+    primaryKey: ['id'],
+    indexes: [
+      { name: 'idx_webhook_deliveries_due', columns: ['delivered_at', 'failed_at', 'next_attempt_at'] },
+      { name: 'idx_webhook_deliveries_hook', columns: ['webhook_id', 'created_at'] }
+    ],
+    foreignKeys: [
+      { columns: ['webhook_id'], references: 'webhooks', referencedColumns: ['id'], onDelete: 'CASCADE' }
+    ]
+  },
+  {
+    // Modul "Zufriedenheitsumfrage": eine Bewertung (1..5) je geschlossenem Ticket durch die anfragende Person.
+    name: 'ticket_feedback',
+    columns: [
+      ['id', 'char(36) NOT NULL'],
+      ['ticket_id', 'char(36) NOT NULL'],
+      ['user_id', 'char(36) DEFAULT NULL'],
+      ['rating', 'tinyint(1) NOT NULL'],
+      ['comment_enc', 'mediumblob DEFAULT NULL'],
+      ['created_at', 'timestamp NOT NULL DEFAULT current_timestamp()']
+    ],
+    primaryKey: ['id'],
+    indexes: [
+      { name: 'uq_ticket_feedback_ticket', columns: ['ticket_id'], unique: true },
+      { name: 'idx_ticket_feedback_created', columns: ['created_at'] }
+    ],
+    foreignKeys: [
+      { columns: ['ticket_id'], references: 'tickets', referencedColumns: ['id'], onDelete: 'CASCADE' },
+      { columns: ['user_id'], references: 'users', referencedColumns: ['id'], onDelete: 'SET NULL' }
+    ]
+  },
+  {
+    // Modul "Ankuendigungen": Hinweise (Wartung, Neuigkeiten, Warnungen) mit Zeitraum, optional nur fuer einen Standort.
+    name: 'announcements',
+    columns: [
+      ['id', 'char(36) NOT NULL'],
+      ['title', 'varchar(200) NOT NULL'],
+      ['body', 'text NOT NULL'],
+      ['level', 'varchar(16) NOT NULL DEFAULT \'info\''],
+      ['audience', 'varchar(16) NOT NULL DEFAULT \'all\''],
+      ['location_id', 'char(36) DEFAULT NULL'],
+      ['starts_at', 'datetime DEFAULT NULL'],
+      ['ends_at', 'datetime DEFAULT NULL'],
+      ['created_by_user_id', 'char(36) DEFAULT NULL'],
+      ['created_by_username', 'varchar(64) NOT NULL'],
+      ['created_at', 'timestamp NOT NULL DEFAULT current_timestamp()'],
+      ['updated_at', 'timestamp NOT NULL DEFAULT current_timestamp()']
+    ],
+    primaryKey: ['id'],
+    indexes: [
+      { name: 'idx_announcements_period', columns: ['ends_at', 'starts_at'] }
+    ],
+    foreignKeys: [
+      { columns: ['location_id'], references: 'locations', referencedColumns: ['id'], onDelete: 'CASCADE' },
+      { columns: ['created_by_user_id'], references: 'users', referencedColumns: ['id'], onDelete: 'SET NULL' }
     ]
   },
   {

@@ -9,3 +9,11 @@ Type=oneshot
 ExecStart=/usr/bin/env bash @REPO_DIR@/app/scripts/refresh-packages.sh
 Nice=10
 IOSchedulingClass=idle
+# Security-Audit I-25: dieselbe Haertung wie der Update-Dienst. Ohne ProtectHome: Das Installationsverzeichnis darf unter
+# /home liegen, und Docker liest Plugins und Anmeldedaten aus /root/.docker.
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true

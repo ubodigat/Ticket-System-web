@@ -1,6 +1,6 @@
 # Datenschutz und Verschlüsselungsumfang
 
-Stand: 14.12.2026. Ausgangspunkt ist eine Neuinstallation mit dem ausgelieferten Docker-Compose-Stack.
+Stand: 20.12.2026. Ausgangspunkt ist eine Neuinstallation mit dem ausgelieferten Docker-Compose-Stack.
 Dieses Dokument beschreibt technische Maßnahmen und offene Betreiberentscheidungen. Es ist keine
 Zertifizierung und keine Zusicherung einer weltweit oder branchenübergreifend zulässigen Verarbeitung.
 
@@ -11,6 +11,10 @@ Zertifizierung und keine Zusicherung einer weltweit oder branchenübergreifend z
 | Tickettexte, Nachrichten, Wissensartikel, Anhänge, Name/E-Mail, Profile, Präferenzen, Integrationsgeheimnisse | Feldverschlüsselung AES-256-GCM; Zwecke und Spalten in `app/server/src/crypto/rotation.ts` | Berechtigte Funktionen entschlüsseln im Arbeitsspeicher |
 | Datenbank-Metadaten, nicht einzeln verschlüsselte Felder und Indizes | MariaDB-Dateiverschlüsselung für Anwendungsdaten mit `innodb_encrypt_tables=FORCE`, verschlüsselten Logs und temporären Daten; `app/docker/mariadb/encryption.cnf` | Kein Schutz vor Root auf dem laufenden Server oder Zugriff auf Schlüssel und Daten zusammen |
 | Eigene Todo-Tätigkeitsnotizen | Verschlüsselte Zeiteinträge; Schlüsselrotation und persönlicher Datenexport umfassen die neue Tabelle | Zugeordnete Teilaufgaben buchen weiterhin in das Ticket |
+| Geräteverwaltung: Notizen an Geräten, Wartungen und Verträgen, Gerätedateien (Name und Inhalt), Kommentare zu Ticketbewertungen | Feldverschlüsselung wie oben; der Datenexport umfasst Standorte, zugeordnete Geräte und Bewertungen, die Ticket-Anonymisierung auch Bewertung und Geräteverknüpfung. QR-Codes auf Etiketten enthalten nur die Adresse `/a/<Geräte-ID>`, keine Namen | Inventarnummer, Seriennummer, Status, Zuordnungen und die Werte eigener Felder bleiben für Suche, Filter und Berichte unverschlüsselt (Dateiverschlüsselung der Datenbank); eigene Felder deshalb nicht für besonders schutzwürdige Angaben nutzen. Der Geräteverlauf steht im Systemprotokoll und folgt dessen Frist |
+| Gebäudeplan: Raumflächen, Gerätepositionen, hochgeladene Grundrisse | Grundrisse liegen als Bild (PNG, JPEG oder WebP, Signatur geprüft, höchstens 4 MB) in der Datenbank; sie sehen nur Admins mit Zugang zur Geräteverwaltung. Der Plan zeigt das Kürzel der Person am Gerät | Grundrisse und Positionen sind nicht feldverschlüsselt (Dateiverschlüsselung der Datenbank). Keine Pläne mit Sicherheitsangaben wie Alarmanlagen oder Schließplänen hochladen |
+| Webhooks: Zieladresse und Signaturschlüssel | Feldverschlüsselung; der Ausgang (`webhook_deliveries`) speichert nur Kennungen, Status, Priorität und Kategorie und wird nach 14 Tagen gelöscht. Titel, Standort und Namen werden erst beim Senden gelesen und nur bei „Details senden“ | Was beim Empfänger (Discord, Slack, Teams, eigenes System) ankommt, unterliegt dessen Speicherung und Löschfristen |
+| Freigabelink des Monitorings | Nur der SHA-256-Hash des Schlüssels wird gespeichert; die freigegebene Ansicht enthält nur Zahlen, keine Namen, Tickettexte oder Bearbeiter | Wer den Link kennt, sieht die Zahlen ohne Anmeldung; bei Verdacht einen neuen Link erzeugen |
 | Kennwörter | Argon2id-Hash statt wiederherstellbarer Speicherung | Für selbst gewählte Kennwörter gelten die konfigurierten Anforderungen |
 | Browser, Datenbank, SMTP, LDAP, Protokollserver | HTTPS; Datenbank nur über einen Unix-Socket auf demselben Server, ohne Netz; SMTP-TLS verpflichtend; LDAP nur über LDAPS; Protokollübertragung nur über TLS mit Zertifikatsprüfung | Interne CA muss auf Endgeräten vertrauenswürdig eingerichtet werden; Anbieter/Netzkonfiguration bleiben Betreiberaufgabe |
 | Datensicherungen | Klassisch und quantensicher verschlüsselte, signierte Sicherungen; standardmäßig 14 lokale Sicherungen, über `BACKUP_KEEP_LOCAL` anpassbar. Sicherungen aus der Oberfläche mit zufälliger, einmal angezeigter Passphrase | Kopien auf einem NAS löscht das Ticketsystem nach der eingestellten Anzahl; Papierkorb, Schnappschüsse, andere externe Kopien und Herausgabe sind getrennt zu verwalten |
@@ -77,6 +81,7 @@ wird dabei die IP-Adresse des Servers, Inhalte gehen nur an eigene, selbst einge
 | Eigenes NAS, Windows-Freigabe, restic- oder S3-Speicher | nur wenn für Sicherungen eingerichtet | Verschlüsselte Datensicherungen |
 | Eigener Mail- bzw. LDAP-Server | nur wenn eingerichtet | Benachrichtigungen bzw. Anmeldung und Profildaten |
 | Eigener Protokollserver (SIEM) | nur wenn eingerichtet | Systemprotokoll mit Benutzernamen und IP-Adressen. Die Löschfristen des Ticketsystems gelten dort nicht |
+| Webhook-Ziele (Discord, Slack, Mattermost, Microsoft Teams, eigenes System) | nur wenn ein Superadmin sie einrichtet | Ticketnummer, Status, Priorität, Kategorie, Gruppe und ein Link; mit „Details senden“ zusätzlich Titel, Standort und Benutzername der bearbeitenden Person. Tägliche Zusammenfassung und Systemwarnungen enthalten nur Zahlen. Discord, Slack und Microsoft Teams sind Dienste von Anbietern außerhalb der EU: vor dem Einrichten Auftragsverarbeitung und Drittlandübermittlung prüfen und „Details senden“ nur für Kanäle mit ausschließlich berechtigten Mitgliedern einschalten |
 
 ### Löschregeln
 

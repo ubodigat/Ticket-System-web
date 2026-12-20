@@ -1,0 +1,447 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Funktionen – Ticket-System</title>
+<meta name="description" content="Alle Funktionen des selbst gehosteten Ticket-Systems: Board, Benutzerportal, Fristen, Aufgaben, Genehmigungen, Geräteverwaltung mit Gebäudeplan und Etiketten, Monitoring, Webhooks, Sicherheit und Datenschutz.">
+<link rel="icon" href="site/img/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="site/css/site.css">
+</head>
+<body>
+<a class="skip" href="#inhalt">Zum Inhalt</a>
+<header class="top">
+  <div class="wrap">
+    <a class="name" href="index.html">Ticket-System</a>
+    <nav class="main" aria-label="Hauptnavigation">
+      <a href="index.html">Start</a>
+      <a href="funktionen.html" aria-current="page">Funktionen</a>
+      <a href="demo.html">Demo</a>
+      <a href="installation.html">Installation</a>
+      <a href="doku.html">Dokumentation</a>
+      <a href="https://github.com/ubodigat/Ticket-System-web">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main id="inhalt">
+  <div class="wrap intro compact">
+    <p class="kicker">Funktionen</p>
+    <h1>Alles, was ein Service Desk im Alltag braucht.</h1>
+    <p class="lead">Jede Funktion auf dieser Seite gehört zum Code im Repository. Die Bilder zeigen die echte Oberfläche aus der <a href="demo.html">Demo</a> mit Testdaten. Jede Regel gilt auf dem Server, nicht nur in der Oberfläche.</p>
+  </div>
+
+  <div class="wrap layout">
+    <aside class="toc" aria-label="Inhalt dieser Seite">
+      <h2>Tickets</h2>
+      <ol>
+        <li><a href="#tickets">Board und Ticket</a></li>
+        <li><a href="#portal">Benutzerportal</a></li>
+        <li><a href="#fristen">Lösungsfristen</a></li>
+        <li><a href="#aufgaben">Aufgaben und Zeiten</a></li>
+        <li><a href="#genehmigungen">Genehmigungen</a></li>
+        <li><a href="#wissen">Wissen und Textbausteine</a></li>
+        <li><a href="#organisation">Rechte, Gruppen, Standorte</a></li>
+        <li><a href="#benachrichtigungen">Benachrichtigungen</a></li>
+      </ol>
+      <h2>Geräte</h2>
+      <ol>
+        <li><a href="#geraete">Geräteverwaltung</a></li>
+        <li><a href="#zuordnung">Person und Büro</a></li>
+        <li><a href="#plan">Gebäudeplan</a></li>
+        <li><a href="#etiketten">Etiketten und Scannen</a></li>
+        <li><a href="#pflege">Inventur, Wartung, Verträge</a></li>
+      </ol>
+      <h2>Überblick und Betrieb</h2>
+      <ol>
+        <li><a href="#monitoring">Monitoring</a></li>
+        <li><a href="#webhooks">Webhooks</a></li>
+        <li><a href="#auswertungen">Auswertungen</a></li>
+        <li><a href="#module">Module</a></li>
+        <li><a href="#sicherheit">Sicherheit</a></li>
+        <li><a href="#datenschutz">Datenschutz</a></li>
+        <li><a href="#darstellung">Sprache und Darstellung</a></li>
+      </ol>
+    </aside>
+
+    <div class="body">
+      <section id="tickets">
+        <h2>Board und Ticket</h2>
+        <p class="sub">Das Board ist der Arbeitsplatz des Teams: Spalten nach Status, Schnellfilter oben, Fristen und Zuständigkeit auf jeder Karte.</p>
+        <figure class="shot">
+          <a href="site/img/admin.jpg"><img src="site/img/admin.jpg" width="1440" height="900" alt="Admin-Board mit Spalten, Schnellfiltern und Überfällig-Hinweis" loading="lazy"></a>
+          <figcaption>Board mit den Schnellfiltern „Alle offenen“, „Mir zugewiesen“, „Nicht zugewiesen“, „Antwort nötig“ und „Frist gefährdet“.</figcaption>
+        </figure>
+        <div class="feature">
+          <div class="text">
+            <h3>Ein Ticket, alles an einer Stelle</h3>
+            <p>Ein Ticket öffnet sich als Dialog über dem Board. Oben stehen Status, Priorität, Kategorie, Standort und Frist, darunter die Beschreibung, Anhänge und betroffene Geräte.</p>
+            <ul>
+              <li><b>Chat</b> mit der meldenden Person und <b>interne Kommunikation</b> nur für das Team.</li>
+              <li><b>Lösung</b> als eigener Bereich mit Lösungsnotizen des Teams.</li>
+              <li><b>Teilaufgaben</b>, Beteiligte, verwandte Tickets, Zeiterfassung und ein vollständiger Änderungsverlauf.</li>
+              <li><b>Störungen</b> fassen viele gleichartige Meldungen unter einem Haupt-Ticket zusammen.</li>
+              <li><b>Zusatzfelder je Kategorie</b>, zum Beispiel „Wer ist betroffen?“ und „Wie dringend ist es?“.</li>
+              <li><b>Vorschau</b> von PDF- und Office-Dateien im Browser, ohne zusätzlichen Dienst.</li>
+            </ul>
+          </div>
+          <figure class="shot">
+            <a href="site/img/ticket.jpg"><img src="site/img/ticket.jpg" width="1440" height="900" alt="Geöffnetes Ticket mit Frist, Status, Priorität, Kategorie, Standort, Beschreibung und betroffenem Gerät" loading="lazy"></a>
+            <figcaption>Ticketansicht mit Frist, Standort und betroffenem Gerät</figcaption>
+          </figure>
+        </div>
+        <dl class="list">
+          <div><dt>Board und Liste</dt><dd>Gleiche Daten, zwei Ansichten. Auch bei vielen tausend Tickets wird seitenweise geladen; gespeicherte Listenansichten pro Person.</dd></div>
+          <div><dt>Archiv</dt><dd>Geschlossene Tickets wandern ins Archiv und bleiben durchsuchbar, bis eine Löschregel greift.</dd></div>
+          <div><dt>Wiederkehrende Tickets</dt><dd>Regelmäßige Arbeiten wie Monatsabschluss oder Prüfungen legen sich nach Plan selbst an.</dd></div>
+          <div><dt>Druckansicht</dt><dd>Ein Ticket mit Verlauf als sauberes Dokument drucken oder als PDF speichern.</dd></div>
+        </dl>
+      </section>
+
+      <section id="portal">
+        <h2>Benutzerportal</h2>
+        <p class="sub">Mitarbeitende sehen eine eigene, ruhige Oberfläche: nur ihre Tickets, nur was sie brauchen.</p>
+        <div class="feature">
+          <div class="text">
+            <h3>Thema wählen, Ticket schreiben</h3>
+            <p>Die Person wählt ein Thema. Das ergibt das passende Formular und die zuständige Stelle. Häufige Fragen der Kategorie erscheinen vorher als Tipps, viele Anliegen lösen sich damit ohne Ticket.</p>
+            <ul>
+              <li>Anhänge per Ziehen, große Dateien werden blockweise und verschlüsselt übertragen.</li>
+              <li>Bei mehreren Standorten fragt das Formular nach dem richtigen.</li>
+              <li>Mit aktiver Geräteverwaltung wählt die Person ihr betroffenes Gerät.</li>
+              <li>Status, Antworten und Rückfragen im Überblick; „Warten auf Benutzer“ erinnert und schließt nach einstellbaren Fristen.</li>
+              <li>Nach dem Abschluss optional eine Bewertung mit ein bis fünf Sternen.</li>
+            </ul>
+          </div>
+          <figure class="shot">
+            <a href="site/img/userdash.jpg"><img src="site/img/userdash.jpg" width="1440" height="900" alt="Benutzerportal mit Themenauswahl, Formular für ein neues Ticket und Liste eigener Tickets" loading="lazy"></a>
+            <figcaption>Startseite für Mitarbeitende</figcaption>
+          </figure>
+        </div>
+        <div class="feature flip">
+          <div class="text">
+            <h3>Konto beantragen</h3>
+            <p>Wer noch kein Konto hat, beantragt eines auf der Anmeldeseite. Ein Admin nimmt die Anfrage im selben Assistenten an, mit dem auch neue Konten angelegt werden: Konto, Organisation, Kontakt und Arbeitszeiten, Rechte, Übersicht. Konten können befristet sein.</p>
+            <p>Anmeldung mit Passwort und Zwei-Faktor (TOTP oder Passkey), auf Wunsch per LDAP.</p>
+          </div>
+          <figure class="shot">
+            <a href="site/img/login.jpg"><img src="site/img/login.jpg" width="1440" height="900" alt="Anmeldeseite des Portals" loading="lazy"></a>
+            <figcaption>Anmeldeseite (in der Demo mit Schnellanmeldung)</figcaption>
+          </figure>
+        </div>
+      </section>
+
+      <section id="fristen">
+        <h2>Lösungsfristen</h2>
+        <p class="sub">Fristen nach Priorität, berechnet in Geschäftszeiten.</p>
+        <dl class="list">
+          <div><dt>Geschäftszeiten und Feiertage</dt><dd>Fristen laufen nur während der Arbeitszeit, Pausen und Feiertage zählen nicht mit.</dd></div>
+          <div><dt>Zeitzone je Standort</dt><dd>Jeder Standort kann eine eigene Zeitzone haben; die Frist gilt in Ortszeit.</dd></div>
+          <div><dt>Pausieren beim Warten</dt><dd>Wartet ein Ticket auf die Person oder auf Dritte, steht die Frist still. Die Karte zeigt „pausiert, danach noch …“.</dd></div>
+          <div><dt>Sichtbar gefährdet</dt><dd>Das Board warnt bei überfälligen Tickets, der Filter „Frist gefährdet“ zeigt, was bald fällig wird. Webhooks melden Überschreitungen.</dd></div>
+        </dl>
+      </section>
+
+      <section id="aufgaben">
+        <h2>Aufgaben und Zeiterfassung</h2>
+        <p class="sub">Was nicht in ein Ticket gehört, steht in der eigenen Aufgabenliste.</p>
+        <dl class="list">
+          <div><dt>Teilaufgaben am Ticket</dt><dd>Mit Zuständigkeit und Erledigt-Stand; die Karte zeigt den Fortschritt, zum Beispiel 2/3.</dd></div>
+          <div><dt>Eigene und geteilte Aufgaben</dt><dd>Persönliche Listen, mit dem Team geteilte Aufgaben und wiederkehrende Aufgaben mit Intervall.</dd></div>
+          <div><dt>Start und Stopp</dt><dd>Zeiterfassung über das Play-Symbol im Ticketkopf. Beim Stoppen ist eine Tätigkeitsbeschreibung Pflicht.</dd></div>
+          <div><dt>Tätigkeitsnachweis</dt><dd>Zeit und Notiz werden gemeinsam gespeichert, verschlüsselt. Laufende Timer überstehen das Neuladen der Seite.</dd></div>
+          <div><dt>Abwesenheiten</dt><dd>Admins planen Abwesenheiten im Voraus. Zum Beginn gehen offene Tickets an die Vertretung und auf Wunsch wieder zurück.</dd></div>
+        </dl>
+      </section>
+
+      <section id="genehmigungen">
+        <h2>Genehmigungen</h2>
+        <p class="sub">Für Anfragen, die eine Entscheidung brauchen: neue Software, Zugriffe, Anschaffungen.</p>
+        <div class="text">
+          <p>Ein Ticket kann eine Freigabe anfordern. Entscheiden kann jedes aktive Konto, das als prüfende Person eingetragen ist. Ohne vorgesetzte Person greift zuerst die Ersatzperson der Kategorie, dann die der Gruppe, dann die allgemeine. Die prüfende Person sieht nur Ticketkopf, Zusatzfelder, direkte Anhänge und die Begründung, keine internen Notizen.</p>
+          <p>Anfrage und Entscheidung bleiben als Verlauf am Ticket.</p>
+        </div>
+      </section>
+
+      <section id="wissen">
+        <h2>Wissensdatenbank und Textbausteine</h2>
+        <dl class="list">
+          <div><dt>Artikel für das Team</dt><dd>Anleitungen und Lösungen für das Team, mit Suche und Filtern in einer eigenen Leseansicht.</dd></div>
+          <div><dt>Tipps je Kategorie</dt><dd>Häufige Fragen, die Mitarbeitende vor dem Erstellen eines Tickets sehen.</dd></div>
+          <div><dt>Textbausteine</dt><dd>Wiederkehrende Antworten durchsuchen, bearbeiten und mit einem Klick einfügen.</dd></div>
+          <div><dt>Verknüpfung mit Tickets</dt><dd>Artikel lassen sich an Tickets hängen, damit die nächste Person die Lösung findet.</dd></div>
+        </dl>
+      </section>
+
+      <section id="organisation">
+        <h2>Rechte, Gruppen und Standorte</h2>
+        <p class="sub">Feine Rechte, die auf dem Server geprüft werden.</p>
+        <dl class="list">
+          <div><dt>Rollen und Einzelrechte</dt><dd>Benutzer, Admins und Superadmins, dazu einzeln vergebbare Rechte, etwa für Benutzerverwaltung, Auswertungen, Geräte, Etiketten oder Ankündigungen.</dd></div>
+          <div><dt>Sichtbarkeit</dt><dd>Normale Konten sehen nur eigene Tickets. Admins sehen nicht zugewiesene, eigene, beteiligte und Tickets ihrer Gruppe samt Ober- und Untergruppen. Superadmins sehen alles.</dd></div>
+          <div><dt>Gruppen mit Untergruppen</dt><dd>Zum Beispiel IT-Support mit Netzwerk und Anwendungen. Tickets gehen an eine Gruppe oder eine Person.</dd></div>
+          <div><dt>Standorte</dt><dd>Personen gehören einem oder mehreren Standorten an. Ein Standort wird automatisch übernommen, bei mehreren fragt das Ticket nach.</dd></div>
+        </dl>
+      </section>
+
+      <section id="benachrichtigungen">
+        <h2>Benachrichtigungen</h2>
+        <dl class="list">
+          <div><dt>In der Oberfläche</dt><dd>Glocke mit ungelesenen Meldungen; ein Klick öffnet das Ticket oder die Aufgabe.</dd></div>
+          <div><dt>Im Browser</dt><dd>Desktop-Mitteilungen pro Konto und Gerät, solange ein Tab geöffnet ist.</dd></div>
+          <div><dt>Per E-Mail</dt><dd>SMTP mit verschlüsselter, dauerhafter Versandwarteschlange und eigenen Vorlagen mit Variablen.</dd></div>
+          <div><dt>Ankündigungen</dt><dd>Banner für Wartung, Störung, Info oder Entwarnung, mit Zeitraum, Zielgruppe und Standort.</dd></div>
+        </dl>
+      </section>
+
+      <section id="geraete">
+        <h2>Geräteverwaltung</h2>
+        <p class="sub">Ein zuschaltbares Modul mit eigener Seite: für Computer, Server und Telefone genauso wie für Werkzeuge, Maschinen und Fahrzeuge.</p>
+        <figure class="shot">
+          <a href="site/img/inv.jpg"><img src="site/img/inv.jpg" width="1440" height="900" alt="Übersicht der Geräteverwaltung mit Kennzahlen, Verteilung nach Status und Kategorie und fälligen Terminen" loading="lazy"></a>
+          <figcaption>Übersicht: Bestand, Geräte ohne Person, ablaufende Garantien, überfällige Prüfungen, offene Inventuren und Anschaffungswert.</figcaption>
+        </figure>
+        <div class="feature">
+          <div class="text">
+            <h3>Jedes Gerät mit Akte</h3>
+            <p>Inventarnummer, Kategorie, Hersteller, Modell, Seriennummer, Status im Lebenszyklus, Zustand, Beschaffung und eigene Felder. Dazu Dateien (verschlüsselt), Wartung, Verträge, Tickets und ein lückenloser Verlauf mit „alt → neu“.</p>
+            <ul>
+              <li><b>Kategorien mit eigenen Feldern</b>: 15 Feldtypen, u. a. Text, Zahl, Betrag, Datum, Auswahl, Person, Standort, Gerät und Link, mit Pflichtfeld, Standardwert und Prüfmuster.</li>
+              <li><b>Lebenszyklus</b> mit erlaubten Statusübergängen, zum Beispiel Bestellt → Auf Lager → In Benutzung → Ausgemustert.</li>
+              <li><b>Zugehörige Geräte</b>, etwa Dockingstation und Monitor am Notebook.</li>
+              <li><b>Defekt melden</b> legt direkt ein verknüpftes Ticket an.</li>
+            </ul>
+          </div>
+          <figure class="shot">
+            <a href="site/img/device.jpg"><img src="site/img/device.jpg" width="1440" height="900" alt="Gerätedetail eines Notebooks mit Allgemein, Zuordnung, Beschaffung und eigenen Feldern" loading="lazy"></a>
+            <figcaption>Gerätedetail mit Zuordnung zu Person und Büro</figcaption>
+          </figure>
+        </div>
+        <figure class="shot">
+          <a href="site/img/devices.jpg"><img src="site/img/devices.jpg" width="1440" height="900" alt="Geräteliste mit Suche, Filtern und Sammelbearbeitung" loading="lazy"></a>
+          <figcaption>Geräteliste mit Suche, Filtern nach Kategorie, Status, Standort, Person und Garantie, Sammelbearbeitung und Export.</figcaption>
+        </figure>
+      </section>
+
+      <section id="zuordnung">
+        <h2>Zuordnung zu Person und Büro</h2>
+        <p class="sub">Ein Gerät gehört einer Person, einem Raum oder beiden. Das Notebook gehört der Mitarbeiterin, der Drucker dem Büro.</p>
+        <div class="feature">
+          <div class="text">
+            <h3>Zuordnen in einem Schritt</h3>
+            <p>„Zuweisen“ fragt zuerst: Gehört das Gerät einer Person oder einem Büro? Für eine Person wird zusätzlich der Raum vorgeschlagen, in dem sie sitzt, und optional der Platz. Jede Änderung landet im Verlauf des Geräts.</p>
+            <p>Die Liste „Mitarbeitende“ zeigt, wem wie viele Geräte gehören, und führt zu allen Geräten der Person.</p>
+          </div>
+          <figure class="shot">
+            <a href="site/img/assign.jpg"><img src="site/img/assign.jpg" width="1440" height="900" alt="Dialog Zuordnen mit Auswahl Person oder Büro/Raum, Person, Büro und Platz" loading="lazy"></a>
+            <figcaption>Gerät einer Person oder einem Büro zuordnen</figcaption>
+          </figure>
+        </div>
+        <div class="feature flip">
+          <div class="text">
+            <h3>Im Ticket: die Geräte der Person</h3>
+            <p>Im Ticket öffnet ein Klick auf den Namen das Personenmenü mit „Geräte“. Der Dialog zeigt die persönlich zugewiesenen Geräte und die Geräte des Büros, jeweils mit Status und Platz. Ein Klick verknüpft das Gerät mit dem Ticket, ein weiterer öffnet es in der Geräteverwaltung.</p>
+          </div>
+          <figure class="shot">
+            <a href="site/img/persondev.jpg"><img src="site/img/persondev.jpg" width="1440" height="900" alt="Dialog Geräte von Tim Schulz mit zwei Geräten und Knopf Mit Ticket verknüpfen" loading="lazy"></a>
+            <figcaption>Geräte der meldenden Person aus dem Ticket</figcaption>
+          </figure>
+        </div>
+        <figure class="shot">
+          <a href="site/img/people.jpg"><img src="site/img/people.jpg" width="1440" height="900" alt="Liste der Mitarbeitenden mit Standort und Anzahl der Geräte" loading="lazy"></a>
+          <figcaption>Mitarbeitende mit Büro und Anzahl der Geräte</figcaption>
+        </figure>
+      </section>
+
+      <section id="plan">
+        <h2>Digitaler Gebäudeplan</h2>
+        <p class="sub">Etagen und Büros als Plan: wo steht welches Gerät, wer sitzt wo.</p>
+        <figure class="shot">
+          <a href="site/img/plan.jpg"><img src="site/img/plan.jpg" width="1440" height="900" alt="Gebäudeplan mit Räumen, Gerätesymbolen in Statusfarben und Kürzeln der Personen" loading="lazy"></a>
+          <figcaption>Erstes Obergeschoss mit Büros, Besprechungsraum, Serverraum, Druckerraum und Teeküche.</figcaption>
+        </figure>
+        <dl class="list">
+          <div><dt>Symbole und Farben</dt><dd>Jedes Gerät erscheint mit dem Symbol seiner Kategorie (Notebook, Monitor, Telefon, Drucker, Server, Netzwerk …) und der Farbe seines Status: in Betrieb, bestellt, in Wartung, defekt, auf Lager.</dd></div>
+          <div><dt>Wem es gehört</dt><dd>Das Kürzel der Person steht am Gerät; die Seitenleiste zeigt Räume, Geräte und Personen des Plans.</dd></div>
+          <div><dt>Per Ziehen zuordnen</dt><dd>Ein Gerät auf einen anderen Raum ziehen ändert seinen Standort, mit Eintrag im Verlauf. Noch nicht platzierte Geräte stehen in einer eigenen Liste und lassen sich auf den Plan ziehen.</dd></div>
+          <div><dt>Räume einzeichnen</dt><dd>Im Bearbeitungsmodus Räume verschieben und in der Größe ändern, neue Räume direkt auf dem Plan anlegen.</dd></div>
+          <div><dt>Eigener Grundriss</dt><dd>Optional einen Grundriss als PNG, JPEG oder WebP hochladen (bis 4 MB). Ohne Bild zeichnet der Plan die Räume selbst.</dd></div>
+          <div><dt>Suchen</dt><dd>Gerät, Person oder Raum suchen; der Treffer wird auf dem Plan markiert.</dd></div>
+        </dl>
+        <p class="small">Einen Plan anlegen und bearbeiten darf, wer die Einstellungen der Geräteverwaltung ändern darf. Ansehen können alle Admins mit Zugang zur Geräteverwaltung.</p>
+      </section>
+
+      <section id="etiketten">
+        <h2>Etiketten und Scannen</h2>
+        <div class="feature">
+          <div class="text">
+            <h3>Label-Designer in Millimetern</h3>
+            <p>Etiketten im Browser gestalten: Text, QR-Code, Barcode (Code 128), Bild, Rechteck, Ellipse und Linie, mit Raster, Einrasten, Ebenen, Gruppen, Ausrichten und Rückgängig.</p>
+            <ul>
+              <li><b>Platzhalter</b> wie <code>{{asset.inventory_id}}</code> werden beim Druck ersetzt.</li>
+              <li><b>Versionen</b>: Jede gespeicherte Vorlage bleibt nachvollziehbar.</li>
+              <li><b>Druck</b> einzeln oder als Sammeldruck, ein Etikett pro Seite oder als A4-Bogen, als PDF oder ZPL für Etikettendrucker.</li>
+              <li>Der QR-Code enthält nur eine dauerhafte Adresse, keine persönlichen Daten.</li>
+            </ul>
+          </div>
+          <figure class="shot">
+            <a href="site/img/label.jpg"><img src="site/img/label.jpg" width="1440" height="900" alt="Label-Designer mit Etikett 60 mal 30 Millimeter, QR-Code, Inventarnummer und Barcode" loading="lazy"></a>
+            <figcaption>Label-Designer mit Vorlage 60 × 30 mm</figcaption>
+          </figure>
+        </div>
+        <div class="feature flip">
+          <div class="text">
+            <h3>Scannen mit Smartphone oder Handscanner</h3>
+            <p>Den QR-Code mit dem Smartphone scannen öffnet das Gerät direkt. Von dort: zuweisen, Defekt melden, Inventur, Wartung. Handscanner tippen wie eine Tastatur und funktionieren in jedem Browser.</p>
+          </div>
+          <figure class="shot narrow">
+            <a href="site/img/mobile.jpg"><img src="site/img/mobile.jpg" width="500" height="900" alt="Scan-Seite auf einem schmalen Bildschirm" loading="lazy"></a>
+            <figcaption>Scannen auf einem schmalen Bildschirm</figcaption>
+          </figure>
+        </div>
+      </section>
+
+      <section id="pflege">
+        <h2>Inventur, Wartung und Verträge</h2>
+        <dl class="list">
+          <div><dt>Inventuren</dt><dd>Je Standort oder Kategorie: scannen, fehlende, unerwartete und umgezogene Geräte erkennen, abschließen, als CSV exportieren.</dd></div>
+          <div><dt>Wartung und Prüfungen</dt><dd>Pläne mit Intervall und Checkliste, etwa die Prüfung ortsveränderlicher Geräte. Ergebnis und Kosten erfassen, der nächste Termin folgt automatisch.</dd></div>
+          <div><dt>Verträge und Lizenzen</dt><dd>Leasing, Miete, Wartung, Support, Garantie und Lizenzen mit Laufzeit, Kündigungsfrist und Kosten, verknüpft mit Geräten.</dd></div>
+          <div><dt>Erinnerungen</dt><dd>Stündlich geprüft: ablaufende Garantien, fällige Wartungen und auslaufende Verträge, auch als Webhook.</dd></div>
+          <div><dt>Import und Export</dt><dd>CSV und Excel mit Spaltenzuordnung und Probelauf, Export als CSV, Excel oder PDF.</dd></div>
+          <div><dt>Aktivitätsprotokoll</dt><dd>Wer hat wann welches Gerät geändert, zugewiesen oder gedruckt.</dd></div>
+        </dl>
+      </section>
+
+      <section id="monitoring">
+        <h2>Monitoring</h2>
+        <p class="sub">Eine eigene Seite mit allen Zahlen, die für den Betrieb zählen. Sie aktualisiert sich jede Minute.</p>
+        <figure class="shot">
+          <a href="site/img/monitoring.jpg"><img src="site/img/monitoring.jpg" width="1440" height="900" alt="Monitoring mit Kennzahlen, offenen Tickets nach Status, Verlauf der letzten 14 Tage und Aufteilung nach Priorität, Kategorie und Gruppe" loading="lazy"></a>
+          <figcaption>Monitoring-Seite der Demo</figcaption>
+        </figure>
+        <dl class="list">
+          <div><dt>Kennzahlen</dt><dd>Offene Tickets (davon wartend), ohne Bearbeitung, Frist überschritten, heute neu und heute geschlossen.</dd></div>
+          <div><dt>Zeiten</dt><dd>Durchschnittliche erste Antwort, durchschnittliche Bearbeitungszeit und Anteil eingehaltener Fristen der letzten 30 Tage.</dd></div>
+          <div><dt>Verteilung</dt><dd>Offene Tickets nach Status, Priorität, Kategorie, Gruppe und Bearbeiter, dazu das Alter der offenen Tickets und das älteste offene Ticket.</dd></div>
+          <div><dt>Verlauf</dt><dd>Neue und geschlossene Tickets je Tag der letzten 14 Tage.</dd></div>
+          <div><dt>Geräte und Zufriedenheit</dt><dd>Geräte in Wartung oder defekt, überfällige Prüfungen und die durchschnittliche Bewertung, wenn die Module an sind.</dd></div>
+          <div><dt>Zustand des Systems</dt><dd>Laufzeit des Servers, E-Mails in der Warteschlange und fehlgeschlagen, Fehler in Hintergrundaufgaben, aktive und fehlerhafte Webhooks.</dd></div>
+        </dl>
+        <div class="note spaced-top"><b>Freigabelink für einen Bildschirm.</b> In den Systemeinstellungen lässt sich ein geheimer Link erzeugen, mit dem das Monitoring ohne Anmeldung angezeigt wird, zum Beispiel auf einem Bildschirm im Büro. Die freigegebene Ansicht zeigt nur Zahlen, keine Namen und keine Tickettexte. Ein neuer Link macht den alten ungültig, Zurückziehen sperrt ihn sofort.</div>
+      </section>
+
+      <section id="webhooks">
+        <h2>Webhooks</h2>
+        <p class="sub">Meldungen in Discord, Slack, Mattermost, Microsoft Teams oder ein eigenes System, eingerichtet in den Systemeinstellungen.</p>
+        <figure class="shot">
+          <a href="site/img/webhooks.jpg"><img src="site/img/webhooks.jpg" width="1440" height="900" alt="Systemeinstellungen mit den Abschnitten Monitoring, Freigabelink und Webhooks mit drei Zielen" loading="lazy"></a>
+          <figcaption>Systemeinstellungen › Webhooks &amp; Monitoring</figcaption>
+        </figure>
+        <div class="feature">
+          <div class="text">
+            <h3>Ereignisse wählen</h3>
+            <ul>
+              <li>Neues Ticket, Status geändert, Ticket zugewiesen, Ticket geschlossen</li>
+              <li>Frist überschritten</li>
+              <li>Erinnerungen der Geräteverwaltung</li>
+              <li>Fehler im System, etwa fehlgeschlagene E-Mails oder Hintergrundaufgaben</li>
+              <li>Tägliche Zusammenfassung zu einer festen Uhrzeit</li>
+            </ul>
+            <p>Je Ziel einstellbar: ab welcher Priorität gemeldet wird und in welcher Sprache. „Test senden“ prüft die Verbindung sofort, das Zustellprotokoll zeigt jede Meldung mit Ergebnis und erlaubt erneutes Senden.</p>
+          </div>
+          <figure class="shot">
+            <a href="site/img/whedit.jpg"><img src="site/img/whedit.jpg" width="1440" height="900" alt="Dialog zum Bearbeiten eines Webhooks mit Art, Adresse, Ereignissen und Optionen" loading="lazy"></a>
+            <figcaption>Webhook bearbeiten</figcaption>
+          </figure>
+        </div>
+        <dl class="list">
+          <div><dt>Sparsam mit Daten</dt><dd>Ohne „Details senden“ enthalten Meldungen nur Ticketnummer, Status, Priorität, Kategorie, Gruppe und einen Link. Titel, Standort und Namen gehen erst mit Details hinaus.</dd></div>
+          <div><dt>Signiert</dt><dd>Eigene Systeme erhalten JSON mit HMAC-Signatur (<code>X-Ticket-Signature: sha256=…</code>) und Zeitstempel und können die Herkunft prüfen.</dd></div>
+          <div><dt>Geschützt vor Fehlgriffen</dt><dd>Webhooks richtet ein Superadmin ein. Ziele im eigenen Netz und <code>http</code> sind nur nach ausdrücklicher Freigabe erlaubt; neue Ziele, Schlüssel, Details und interne Ziele verlangen erneut das Passwort.</dd></div>
+          <div><dt>Robust</dt><dd>Fehlgeschlagene Meldungen werden mit wachsendem Abstand erneut versucht; dauerhaft fehlerhafte Ziele zeigt das Monitoring.</dd></div>
+        </dl>
+      </section>
+
+      <section id="auswertungen">
+        <h2>Auswertungen</h2>
+        <div class="feature">
+          <div class="text">
+            <p>Zahlen nach Zeitraum, Status, Kategorie, Priorität und Gruppe, mit erster Antwort, Bearbeitungszeit und eingehaltenen Fristen. Werte je Person erscheinen nur nach ausdrücklicher Freigabe.</p>
+            <p>Die Geräteverwaltung hat eigene Berichte nach Status, Kategorie, Standort, Organisation, Kostenstelle, Zustand sowie Wartungs- und Vertragskosten, jeweils als CSV.</p>
+            <p>Mit der Zufriedenheitsumfrage: Durchschnitt, Verteilung, Rücklaufquote und die neuesten Bewertungen für 30, 90 oder 365 Tage.</p>
+          </div>
+          <figure class="shot">
+            <a href="site/img/reports.jpg"><img src="site/img/reports.jpg" width="1440" height="900" alt="Bericht der Geräteverwaltung nach Status mit Balken und Tabelle mit Anschaffungswerten" loading="lazy"></a>
+            <figcaption>Bericht der Geräteverwaltung nach Status</figcaption>
+          </figure>
+        </div>
+      </section>
+
+      <section id="module">
+        <h2>Module</h2>
+        <p class="sub">Ein Superadmin schaltet sie ein und aus. Abgeschaltete Module sind auch auf dem Server gesperrt.</p>
+        <div class="table">
+          <table class="first">
+            <thead><tr><th>Modul</th><th>Inhalt</th><th>Voreinstellung</th></tr></thead>
+            <tbody>
+              <tr><td>Lösungsfristen</td><td>Fristen nach Geschäftszeiten, Pausen und Feiertagen, mit eigener Zeitzone je Standort.</td><td class="sec">an</td></tr>
+              <tr><td>Genehmigungen</td><td>Freigabe-Workflow für Anfragen, die eine Entscheidung brauchen.</td><td class="sec">an</td></tr>
+              <tr><td>Geräteverwaltung</td><td>Inventar, Gebäudeplan, Etiketten, Scannen, Inventur, Wartung, Verträge und Berichte auf einer eigenen Seite.</td><td class="sec">aus</td></tr>
+              <tr><td>Zufriedenheitsumfrage</td><td>Bewertung mit einem bis fünf Sternen nach dem Abschluss, mit Auswertung.</td><td class="sec">aus</td></tr>
+              <tr><td>Ankündigungen</td><td>Hinweise zu Wartung und Störungen als Banner, mit Zeitraum, Zielgruppe und Standort.</td><td class="sec">aus</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="small">Monitoring und Webhooks gehören zum Grundsystem und stehen unter Systemeinstellungen › Webhooks &amp; Monitoring.</p>
+      </section>
+
+      <section id="sicherheit">
+        <h2>Sicherheit</h2>
+        <ul class="plain">
+          <li><b>Geprüfte Installation.</b> Installer und jede Datei werden gegen ein festgelegtes SHA-256-Manifest geprüft, Basisimages sind per Digest festgelegt.</li>
+          <li><b>Anmeldung.</b> Argon2id, widerrufbare Sitzungen, Zwei-Faktor mit TOTP und Passkeys, Wiederherstellungscodes, Schutz gegen CSRF und Rateversuche.</li>
+          <li><b>Feldverschlüsselung.</b> Ticketinhalte, Nachrichten, Notizen, Anhänge und persönliche Angaben liegen verschlüsselt in der Datenbank.</li>
+          <li><b>Getrennte Container.</b> Die Datenbank hat keine Netzverbindung, die laufende App darf das Schema nicht ändern. Die Office-Vorschau läuft abgeschottet.</li>
+          <li><b>Kein CDN.</b> Alle Bibliotheken liegen lokal, eine strikte Content-Security-Policy verbietet fremde Quellen. Nur HTTPS.</li>
+          <li><b>Virenscanner.</b> Zuschaltbar; dann wird jede hochgeladene Datei geprüft, ungeprüfte Dateien werden abgelehnt.</li>
+          <li><b>Sicherungen.</b> Täglich und vor jedem Update, verschlüsselt und signiert, mit Wiederherstellungs-Kit.</li>
+        </ul>
+        <p class="small">Mehr: <a href="doku.html?d=bedrohungsmodell">Bedrohungsmodell</a> · <a href="doku.html?d=kryptografie">Kryptografie</a> · <a href="doku.html?d=sicherheitsvorgaben">Sicherheitsvorgaben</a> · <a href="doku.html?d=sicherheitsluecke">Sicherheitslücke melden</a></p>
+      </section>
+
+      <section id="datenschutz">
+        <h2>Datenschutz</h2>
+        <dl class="list">
+          <div><dt>Löschregeln je Kategorie</dt><dd>Behalten, anonymisieren oder löschen, mit Vorschau, Bedenkzeit und Löschsperre für einzelne Tickets.</dd></div>
+          <div><dt>Datenexport je Person</dt><dd>Alle Daten einer Person als Datei, einschließlich Standorte, zugeordneter Geräte und Bewertungen.</dd></div>
+          <div><dt>Protokoll</dt><dd>Alle Verwaltungsaktionen werden protokolliert, auf Wunsch an ein SIEM übertragen.</dd></div>
+          <div><dt>Datensparsame Ausgänge</dt><dd>Webhooks ohne Details und der Freigabelink des Monitorings enthalten keine Namen und keine Tickettexte.</dd></div>
+        </dl>
+        <p class="small">Was verschlüsselt ist und welche Entscheidungen beim Betreiber liegen: <a href="doku.html?d=datenschutz">Datenschutz</a>.</p>
+      </section>
+
+      <section id="darstellung">
+        <h2>Sprache und Darstellung</h2>
+        <dl class="list">
+          <div><dt>Deutsch und Englisch</dt><dd>Oberfläche, Einrichtung, Benachrichtigungen und E-Mails, je Person wählbar.</dd></div>
+          <div><dt>Hell und dunkel</dt><dd>Design, Akzentfarbe und eigenes Hintergrundbild folgen dem Konto auf jedes Gerät.</dd></div>
+          <div><dt>Eigener Name</dt><dd>Portalname, Unternehmen und Kontaktdaten erscheinen in Oberfläche und E-Mails.</dd></div>
+          <div><dt>Barrierearm</dt><dd>Tastaturbedienung, sichtbarer Fokus und beschriftete Dialoge.</dd></div>
+        </dl>
+      </section>
+    </div>
+  </div>
+</main>
+
+<footer class="end">
+  <div class="wrap">
+    <div><h2>Ticket-System-web</h2><p>Selbst gehosteter Service Desk mit Geräteverwaltung.<br>© 2026 U:Bodigat · CPAL-1.0</p></div>
+    <div><h2>Webseite</h2><ul><li><a href="funktionen.html">Funktionen</a></li><li><a href="demo.html">Demo</a></li><li><a href="installation.html">Installation</a></li></ul></div>
+    <div><h2>Dokumentation</h2><ul><li><a href="doku.html?d=betrieb">Betrieb</a></li><li><a href="doku.html?d=datenschutz">Datenschutz</a></li><li><a href="doku.html?d=aenderungen">Änderungen</a></li></ul></div>
+    <div><h2>Projekt</h2><ul><li><a href="https://github.com/ubodigat/Ticket-System-web">Quellcode</a></li><li><a href="doku.html?d=sicherheitsluecke">Sicherheitslücke melden</a></li><li><a href="https://github.com/ubodigat/Ticket-System-web/blob/main/LICENSE">Lizenz</a></li></ul></div>
+  </div>
+</footer>
+<script src="site/js/site.js"></script>
+</body>
+</html>

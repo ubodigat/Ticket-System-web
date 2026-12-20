@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Seite nicht gefunden – Ticket-System</title>
+<script>
+// GitHub Pages liefert diese Seite fuer jeden unbekannten Pfad aus. Ein Aufruf innerhalb der Demo
+// (zum Beispiel ein Lesezeichen auf demo/admin.html) startet zuerst die Demo und springt dann dorthin.
+(function () {
+  var path = location.pathname;
+  var demoAt = path.indexOf('/demo/');
+  if (demoAt !== -1) {
+    var root = path.slice(0, demoAt + 1);
+    var rest = path.slice(demoAt + 6) + location.search + location.hash;
+    location.replace(root + 'demo.html' + (rest ? '?to=' + encodeURIComponent(rest) : ''));
+    return;
+  }
+  var root2 = /\.github\.io$/.test(location.hostname) ? '/' + (path.split('/')[1] || '') + '/' : '/';
+  var base = document.createElement('base');
+  base.href = root2.replace(/\/+$/, '/');
+  document.head.appendChild(base);
+})();
+</script>
+<link rel="icon" href="site/img/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="site/css/site.css">
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <a class="name" href="index.html">Ticket-System</a>
+    <nav class="main" aria-label="Hauptnavigation">
+      <a href="index.html">Start</a>
+      <a href="funktionen.html">Funktionen</a>
+      <a href="demo.html">Demo</a>
+      <a href="installation.html">Installation</a>
+      <a href="doku.html">Dokumentation</a>
+    </nav>
+  </div>
+</header>
+<main class="wrap intro">
+  <p class="kicker">Fehler 404</p>
+  <h1>Diese Seite gibt es nicht.</h1>
+  <p class="lead">Vielleicht wurde sie umbenannt. Von der Startseite aus geht es zu den Funktionen, zur Demo und zur Dokumentation.</p>
+  <div class="actions"><a class="button" href="index.html">Zur Startseite</a><a class="button plain" href="doku.html">Dokumentation</a></div>
+</main>
+</body>
+</html>

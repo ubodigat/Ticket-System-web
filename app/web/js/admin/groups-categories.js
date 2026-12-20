@@ -38,7 +38,7 @@ Object.assign(AdminBoard, {
                 <div id="cat-auto-group"></div>
             </div>
             <label class="check-row"><input type="checkbox" id="cat-show-portal"${category?.showInPortal === false ? '' : ' checked'}><span class="check-text"><strong>${Lang.t('showInServiceBar')}</strong><span>${Lang.t('showInServiceBarHint')}</span></span></label>
-            ${category ? `<div class="setting-row"><span class="hint">${Utils.esc(Lang.format('faqTipCount', { count: category.faq?.items?.length || 0 }))}</span>
+            ${category ? `<div class="setting-row"><span class="hint">${Utils.esc(Lang.format((category.faq?.items?.length || 0) === 1 ? 'faqTipCountOne' : 'faqTipCount', { count: category.faq?.items?.length || 0 }))}</span>
                 <button type="button" class="btn-secondary btn-sm" id="cat-edit-faq">${Icon('lightbulb', 15)}${Lang.t('faqEdit')}</button></div>` : ''}
             <div class="field field-wide">
                 <label>${Lang.t('customFieldsForCategory')}</label>
@@ -184,7 +184,7 @@ Object.assign(AdminBoard, {
                     <span class="cat-row-meta">
                         <span>${Icon('users-round', 12)}${Utils.esc(groupLabel(c.autoAssignGroupId) || Lang.t('noAutoAssignment'))}</span>
                         <span>${Icon('list', 12)}${Utils.esc(Lang.format('customFieldCount', { count: c.customFields.length }))}</span>
-                        <span>${Icon('lightbulb', 12)}${Utils.esc(Lang.format('faqTipCount', { count: c.faq.items.length }))}</span>
+                        <span>${Icon('lightbulb', 12)}${Utils.esc(Lang.format(c.faq.items.length === 1 ? 'faqTipCountOne' : 'faqTipCount', { count: c.faq.items.length }))}</span>
                     </span>
                 </div>
                 <label class="cat-row-switch" title="${Utils.esc(Lang.t('showInServiceBar'))}"><input type="checkbox" data-portal${c.showInPortal ? ' checked' : ''}><span class="module-switch" aria-hidden="true"></span><span class="cat-row-switch-label">${Utils.esc(Lang.t('serviceBarShort'))}</span></label>

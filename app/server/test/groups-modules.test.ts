@@ -23,14 +23,18 @@ describe('user subgroups', () => {
 });
 
 describe('modules', () => {
-  it('treats missing module settings as enabled', () => {
-    expect(modulesFromConfig({})).toEqual({ sla: true, approvals: true });
-    expect(modulesFromConfig({ modules: { sla: false } })).toEqual({ sla: false, approvals: true });
+  const off = { devices: false, satisfaction: false, announcements: false };
+  it('treats missing settings of the original modules as enabled', () => {
+    expect(modulesFromConfig({})).toEqual({ sla: true, approvals: true, ...off });
+    expect(modulesFromConfig({ modules: { sla: false } })).toEqual({ sla: false, approvals: true, ...off });
+  });
+  it('keeps later modules off until they are switched on', () => {
+    expect(modulesFromConfig({ modules: { devices: true, announcements: true } })).toEqual({ sla: true, approvals: true, devices: true, satisfaction: false, announcements: true });
   });
   it('removes fields of disabled modules from ticket responses', () => {
     const ticket = { id: 't', sla_due_at: 'x', custom_due_at: 'y', approval_status: 'pending', approval_reviewer_id: 'u', approval_text: 'z', approval_requested_by: 'a' };
-    expect(maskTicketModules(ticket, { sla: true, approvals: true })).toEqual(ticket);
-    expect(maskTicketModules(ticket, { sla: false, approvals: false })).toMatchObject({
+    expect(maskTicketModules(ticket, { sla: true, approvals: true, ...off })).toEqual(ticket);
+    expect(maskTicketModules(ticket, { sla: false, approvals: false, ...off })).toMatchObject({
       sla_due_at: null, custom_due_at: null, approval_status: null, approval_reviewer_id: null, approval_text: null, approval_requested_by: null });
   });
 });

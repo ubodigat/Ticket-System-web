@@ -23,6 +23,11 @@ set -euo pipefail
 
 REPO_URL="${REPO_URL:-https://github.com/ubodigat/Ticket-System-web.git}"
 INSTALL_MANIFEST_SHA256="${INSTALL_MANIFEST_SHA256:-}"
+# Vertrauensanker (Review 11/2026, Punkt 6): Installation eines signierten Release-Tags. Der
+# Fingerabdruck des Signaturschluessels wird an einer zweiten, vom Repository unabhaengigen Stelle
+# veroeffentlicht und hier uebergeben -- ein kompromittiertes Repository allein reicht dann nicht.
+INSTALL_REF="${INSTALL_REF:-}"
+INSTALL_SIGNER_FINGERPRINT="${INSTALL_SIGNER_FINGERPRINT:-}"
 INSTALL_DIR="${INSTALL_DIR:-/opt/ticket-system}"
 HTTPS_PORT_ARG=""
 RESET_ADDRESS=false
@@ -215,12 +220,40 @@ ensure_update_bridge() {
   run_root chmod 0700 "$UPDATE_BRIDGE_HOST_DIR/requests"
 }
 
+UPDATE_KEY_DIR=/etc/ticket-system-updater/keys
+stored_pgp_fingerprints() {
+  run_root env GNUPGHOME="$UPDATE_KEY_DIR" gpg --batch --with-colons --fingerprint 2>/dev/null | awk -F: '$1 == "pub" { want = 1 } $1 == "fpr" && want { print toupper($10); want = 0 }'
+}
+signing_key_stored() { run_root test -s "$UPDATE_KEY_DIR/release-signing-pq.pem" && [[ -n "$(stored_pgp_fingerprints)" ]]; }
+
+# Beide Schluessel des Herausgebers fuer alle spaeteren Updates festhalten. Einmal hinterlegt, tauscht sie keine neue
+# Version mehr aus (Schluesselwechsel: app/scripts/online-updates.sh enable --key=...). Fehlt nur der quantensichere, kommt er
+# dazu, wenn der OpenPGP-Schluessel daneben genau der schon hinterlegte ist.
+trust_release_key_for_updates() {
+  local key="$REPO_DIR/install/release-signing-key.asc" fpr stored
+  [[ -f "$key" && ! -L "$key" ]] || return 0
+  fpr="$(release_key_fingerprint "$key")"
+  if [[ -n "$INSTALL_REF" ]]; then
+    release_fingerprint_matches "$fpr" "$INSTALL_SIGNER_FINGERPRINT" || { echo "Release-Schluessel passt nicht zum Fingerabdruck -- nicht fuer Online-Updates hinterlegt." >&2; return 1; }
+  fi
+  if signing_key_stored; then return 0; fi
+  [[ -n "$fpr" ]] || { warn "install/release-signing-key.asc enthaelt nicht genau einen OpenPGP- und einen ML-DSA-87-Schluessel -- nicht hinterlegt."; return 0; }
+  stored="$(stored_pgp_fingerprints)"
+  [[ -z "$stored" || "$stored" == "${fpr%%:*}" ]] || { warn "Auf dem Server ist ein anderer Signaturschluessel hinterlegt als in dieser Version -- nichts geaendert."; return 0; }
+  # gpg meldet den angehaengten zweiten Schluessel als unbekannt; entscheidend ist, was danach hinterlegt ist.
+  run_root env GNUPGHOME="$UPDATE_KEY_DIR" gpg --batch --quiet --import "$key" >/dev/null 2>&1 || true
+  [[ "$(stored_pgp_fingerprints)" == "${fpr%%:*}" ]] || { echo "Signaturschluessel konnte nicht hinterlegt werden." >&2; return 1; }
+  release_pq_key "$key" | run_root tee "$UPDATE_KEY_DIR/release-signing-pq.pem" >/dev/null
+  log "Signaturschluessel des Herausgebers fuer Updates hinterlegt"
+}
+
 # Was der Update-Dienst einspielen darf (siehe app/scripts/updater). Neue Installation: "setup", die
 # Ersteinrichtung im Browser entscheidet einmal. Eine getroffene Wahl bleibt bestehen; sonst gilt die
 # strengere Einstellung "approve" (jedes Update einzeln auf dem Server freigeben).
 set_update_policy() {
   local file=/etc/ticket-system-updater/policy value=approve
-  if [[ "$ENABLE_UPDATES" == true ]]; then value=always
+  if [[ "$ENABLE_UPDATES" == true ]]; then
+    if signing_key_stored; then value=always; else warn "Dauerhafte Online-Updates brauchen signierte Versionen; dieser Version liegt kein Signaturschluessel bei. Jedes Update wird einzeln freigegeben."; fi
   elif run_root test -f "$file"; then return 0
   elif grep -q '^ONLINE_UPDATES=setup$' "$ENV_FILE"; then value=setup; fi
   printf '%s\n' "$value" | run_root tee "$file" >/dev/null
@@ -230,18 +263,19 @@ set_update_policy() {
 install_host_updater() {
   command -v systemctl >/dev/null 2>&1 || { warn "Kein systemd gefunden -- Online-Updates sind auf diesem Server nicht moeglich."; return 0; }
   ensure_update_bridge
-  run_root install -d -m 0700 /etc/ticket-system-updater
+  run_root install -d -m 0700 /etc/ticket-system-updater /etc/ticket-system-updater/keys
+  trust_release_key_for_updates
   run_root install -d -m 0755 /usr/local/libexec
   run_root install -m 0755 "$APP_DIR/scripts/updater/ticket-system-updater.sh" /usr/local/libexec/ticket-system-updater
   set_update_policy
-  printf 'REPO_DIR=%q\nBRIDGE_DIR=%q\nUPDATE_BRANCH=main\nARM_FILE=/etc/ticket-system-updater/armed\nPOLICY_FILE=/etc/ticket-system-updater/policy\n' \
+  printf 'REPO_DIR=%q\nBRIDGE_DIR=%q\nUPDATE_BRANCH=main\nKEY_DIR=/etc/ticket-system-updater/keys\nARM_FILE=/etc/ticket-system-updater/armed\nPOLICY_FILE=/etc/ticket-system-updater/policy\n' \
     "$REPO_DIR" "$UPDATE_BRIDGE_HOST_DIR" | run_root tee /etc/ticket-system-updater.conf >/dev/null
   run_root chmod 0600 /etc/ticket-system-updater.conf
   run_root install -m 0644 "$APP_DIR/scripts/updater/ticket-system-updater.service" /etc/systemd/system/ticket-system-updater.service
   run_root install -m 0644 "$APP_DIR/scripts/updater/ticket-system-updater.path" /etc/systemd/system/ticket-system-updater.path
   run_root systemctl daemon-reload
   run_root systemctl enable --now ticket-system-updater.path
-  printf 'enabled=1\n' | run_root tee "$UPDATE_BRIDGE_HOST_DIR/state/agent.env" >/dev/null
+  printf 'enabled=1\nsigning=%s\n' "$(signing_key_stored && echo 1 || echo 0)" | run_root tee "$UPDATE_BRIDGE_HOST_DIR/state/agent.env" >/dev/null
   set_env_var ONLINE_UPDATES true "$ENV_FILE"
 }
 
@@ -310,6 +344,93 @@ verify_installation() {
   )
 }
 
+# >>> Signatur einer Version -- gleichlautend in install/install.sh und app/scripts/updater/ticket-system-updater.sh
+# Eine Version ist signiert, wenn ein Release-Tag auf ihren Commit zeigt und BEIDE Signaturen darauf gueltig sind:
+# OpenPGP (Git) und ML-DSA-87 (FIPS 204, in der Nachricht des Tags). Wer eine Version unterschieben will, muesste beide
+# Verfahren brechen -- auch mit einem Quantencomputer genuegt das klassische allein nicht.
+# Beide Schluessel stehen in install/release-signing-key.asc: zuerst OpenPGP, dahinter "BEGIN PUBLIC KEY".
+release_pq_key() { tr -d '\r' < "$1" | sed -n '/^-----BEGIN PUBLIC KEY-----$/,/^-----END PUBLIC KEY-----$/p'; }
+
+# "<OpenPGP, 40 Hex>:<SHA-256 des ML-DSA-87-Schluessels, 64 Hex>"; leer, wenn einer fehlt oder mehrfach vorkommt.
+release_key_fingerprint() { # datei
+  local home pgp pq=""
+  home="$(mktemp -d)"; chmod 0700 "$home"
+  GNUPGHOME="$home" gpg --batch --quiet --import "$1" >/dev/null 2>&1 || true
+  pgp="$(GNUPGHOME="$home" gpg --batch --with-colons --fingerprint 2>/dev/null | awk -F: '$1 == "pub" { n++ } $1 == "fpr" && f == "" { f = $10 } END { if (n == 1) print toupper(f) }')" || pgp=""
+  if [[ "$(grep -c '^-----BEGIN PUBLIC KEY-----' "$1")" == 1 ]]; then
+    release_pq_key "$1" | sed '/^-----/d' | base64 -d > "$home/pq" 2>/dev/null || true
+    # 22 Byte Kennung und 2592 Byte Schluessel (SubjectPublicKeyInfo von ML-DSA-87).
+    if [[ "$(wc -c < "$home/pq" | tr -d ' ')" == 2614 ]]; then pq="$(sha256sum < "$home/pq" | cut -c1-64)"; fi
+  fi
+  rm -rf "$home"
+  if [[ "$pgp" =~ ^[0-9A-F]{40}$ && "$pq" =~ ^[0-9a-f]{64}$ ]]; then printf '%s:%s' "$pgp" "$pq"; fi
+}
+release_fingerprint_matches() { # fingerabdruck erwartet (Gross-/Kleinschreibung egal)
+  [[ "$2" =~ ^[A-Fa-f0-9]{40}:[A-Fa-f0-9]{64}$ && "${1^^}" == "${2^^}" ]]
+}
+
+release_statement() { # repo tag commit -> was mit ML-DSA-87 unterschrieben wird
+  local manifest
+  manifest="$(git -C "$1" -c safe.directory="$1" cat-file blob "$3:install/install-manifest.sha256" 2>/dev/null | sha256sum | cut -c1-64)" || return 1
+  printf 'ticket-system-release-v1 tag=%s commit=%s manifest=%s' "$2" "$3" "$manifest"
+}
+
+# Gerechnet wird mit OpenSSL ab 3.5, sonst mit Node.js in einem Container ohne Netz und ohne Rechte.
+pq_verify_release() { # repo tag commit schluesseldatei
+  local statement signature
+  signature="$(git -C "$1" -c safe.directory="$1" cat-file tag "refs/tags/$2" 2>/dev/null | tr -d '\r' \
+    | sed -n '/^-----BEGIN TICKET-SYSTEM ML-DSA-87 SIGNATURE-----$/,/^-----END TICKET-SYSTEM ML-DSA-87 SIGNATURE-----$/p' | sed '/^-----/d' | tr -d '\n')" || return 1
+  [[ ${#signature} == 6172 && "$signature" =~ ^[A-Za-z0-9+/]+=*$ ]] || return 1
+  statement="$(release_statement "$1" "$2" "$3")" || return 1
+  if [[ "$(openssl list -signature-algorithms 2>/dev/null)" == *ML-DSA-87* ]]; then
+    { printf '%s\n%s\n' "$statement" "$signature"; release_pq_key "$4"; } | sh -c 'set -eu; umask 077; d="$(mktemp -d)"; trap "rm -rf \"\$d\"" EXIT; cd "$d"
+      IFS= read -r m; printf "%s" "$m" > m; IFS= read -r s; printf "%s" "$s" | openssl base64 -d -A -out s; cat > p
+      openssl pkeyutl -verify -rawin -pubin -inkey p -in m -sigfile s' >/dev/null 2>&1
+  else
+    { printf '%s\n%s\n' "$statement" "$signature"; release_pq_key "$4"; } | release_docker run --rm -i --pull never --network none --read-only --cap-drop ALL \
+      --security-opt no-new-privileges --log-driver none --user 10001:10001 --entrypoint node "$RELEASE_VERIFY_IMAGE" -e 'const { createPublicKey, verify } = require("node:crypto");
+        const [statement, signature, ...pem] = require("node:fs").readFileSync(0, "utf8").split("\n"); const key = createPublicKey(pem.join("\n"));
+        process.exit(key.asymmetricKeyType === "ml-dsa-87" && verify(null, Buffer.from(statement), key, Buffer.from(signature, "base64")) ? 0 : 1);' >/dev/null 2>&1
+  fi
+}
+# <<< Signatur einer Version
+
+release_docker() { run_root docker "$@"; }
+# Auf einem neuen Server gibt es das Image des Ticketsystems noch nicht. Gebraucht wird nur Node.js, fest auf einen Digest.
+RELEASE_VERIFY_IMAGE=node:26-trixie-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818
+
+verify_release_tag() {
+  local dir="$1" home status commit rc=0
+  [[ -n "$INSTALL_REF" ]] || return 0
+  [[ "$INSTALL_REF" =~ ^(v|release-)[0-9A-Za-z._-]+$ ]] || { echo "INSTALL_REF muss ein Release-Tag sein, z. B. v2026.11.1." >&2; return 1; }
+  [[ "$INSTALL_SIGNER_FINGERPRINT" =~ ^[A-Fa-f0-9]{40}:[A-Fa-f0-9]{64}$ ]] || { echo "INSTALL_SIGNER_FINGERPRINT (40 Hex-Zeichen, Doppelpunkt, 64 Hex-Zeichen) fehlt -- ohne unabhaengig veroeffentlichten Fingerabdruck keine Tag-Installation." >&2; return 1; }
+  [[ -f "$dir/install/release-signing-key.asc" ]] || { echo "install/release-signing-key.asc fehlt im Release." >&2; return 1; }
+  if ! release_fingerprint_matches "$(release_key_fingerprint "$dir/install/release-signing-key.asc")" "$INSTALL_SIGNER_FINGERPRINT"; then
+    echo "Der Signaturschluessel im Repository passt NICHT zum veroeffentlichten Fingerabdruck (oder enthaelt weitere Schluessel). Abbruch." >&2
+    return 1
+  fi
+  home="$(mktemp -d)"; chmod 0700 "$home"
+  GNUPGHOME="$home" gpg --batch --quiet --import "$dir/install/release-signing-key.asc" >/dev/null 2>&1 || true
+  commit="$(git -C "$dir" -c safe.directory="$dir" rev-parse -q --verify "refs/tags/$INSTALL_REF^{commit}")" || { echo "Release-Tag $INSTALL_REF fehlt." >&2; rc=1; }
+  if [[ "$rc" == 0 ]]; then
+    status="$(GNUPGHOME="$home" git -C "$dir" -c safe.directory="$dir" verify-tag --raw "refs/tags/$INSTALL_REF" 2>&1 >/dev/null || true)"
+    if ! awk -v want="$(tr '[:lower:]' '[:upper:]' <<<"${INSTALL_SIGNER_FINGERPRINT%%:*}")" '$1 == "[GNUPG:]" && $2 == "VALIDSIG" && toupper($NF) == want { ok = 1 } END { exit !ok }' <<<"$status"; then
+      echo "Release-Tag $INSTALL_REF ist nicht mit dem veroeffentlichten Schluessel signiert. Abbruch." >&2; rc=1
+    fi
+  fi
+  if [[ "$rc" == 0 && "$(openssl list -signature-algorithms 2>/dev/null)" != *ML-DSA-87* ]]; then
+    release_docker pull --quiet "$RELEASE_VERIFY_IMAGE" >/dev/null || { echo "Das Image zum Pruefen der quantensicheren Signatur laesst sich nicht laden." >&2; rc=1; }
+  fi
+  if [[ "$rc" == 0 ]] && ! pq_verify_release "$dir" "$INSTALL_REF" "$commit" "$dir/install/release-signing-key.asc"; then
+    echo "Die quantensichere Signatur (ML-DSA-87) des Release-Tags $INSTALL_REF fehlt oder ist ungueltig. Abbruch." >&2; rc=1
+  fi
+  if [[ "$rc" == 0 && "$commit" != "$(git -C "$dir" -c safe.directory="$dir" rev-parse HEAD)" ]]; then
+    echo "Ausgecheckter Stand entspricht nicht dem Release-Tag $INSTALL_REF. Abbruch." >&2; rc=1
+  fi
+  rm -rf "$home"
+  return "$rc"
+}
+
 assert_clean_install_checkout() {
   local dir="$1" untracked
   untracked="$(run_root git -C "$dir" -c safe.directory="$dir" ls-files --others --exclude-standard)" || return 1
@@ -321,12 +442,33 @@ assert_clean_install_checkout() {
   fi
 }
 
+# Security-Audit R-47: Ein Wechsel der MariaDB-Reihe schreibt die Datenbankdateien um und laesst sich nicht zuruecknehmen.
+# Wie im Online-Updater nur mit einer Freigabe durch root fuer genau die Zielreihe.
+assert_db_series_allowed() { # repo ziel
+  local dir="$1" from to allow
+  series_of() { run_root git -C "$dir" -c safe.directory="$dir" show "$1:app/docker/mariadb/Dockerfile" 2>/dev/null \
+    | sed -n 's/^FROM mariadb:\([0-9][0-9]*\.[0-9][0-9]*\)[@:].*/\1/p' | head -n 1; }
+  from="$(series_of HEAD)"; to="$(series_of "$2")"
+  # Ohne lesbare Reihe auf einer Seite (z. B. kein Upstream) entscheidet der folgende git-Befehl.
+  [[ -z "$from" || -z "$to" || "$from" == "$to" ]] && return 0
+  allow="/etc/ticket-system-updater/allow-dbseries-$to"
+  if run_root test -f "$allow" && ! run_root test -L "$allow"; then log "MariaDB-Wechsel $from -> $to ist von root freigegeben"; return 0; fi
+  cat >&2 <<EOM
+Die neue Version wechselt MariaDB von $from auf ${to:-?}. Das ist nicht umkehrbar: Danach startet die bisherige Version
+nicht mehr auf dieser Datenbank. Nichts wurde geaendert.
+Vorher sichern (bash $dir/app/scripts/backup.sh), dann freigeben und den Befehl erneut ausfuehren:
+  sudo install -d -m 0700 /etc/ticket-system-updater && sudo touch $allow
+EOM
+  return 1
+}
+
 rerun_from_clone_if_needed() {
   if [[ -f "$COMPOSE_FILE" && -f "$APP_DIR/package.json" ]]; then
     if [[ -n "$INSTALL_MANIFEST_SHA256" ]]; then verify_installation "$REPO_DIR"; fi
     return
   fi
-  if [[ ! "$INSTALL_MANIFEST_SHA256" =~ ^[a-f0-9]{64}$ ]]; then
+  # Bei einem Release ist der Hash des Manifests Teil der Signatur und muss nicht angegeben werden.
+  if [[ ! "$INSTALL_MANIFEST_SHA256" =~ ^[a-f0-9]{64}$ ]] && [[ -n "$INSTALL_MANIFEST_SHA256" || -z "$INSTALL_REF" ]]; then
     echo 'Bitte den vollstaendigen Befehl aus dem README verwenden (mit INSTALL_MANIFEST_SHA256). Ungeprueftes "curl | bash" wird nicht unterstuetzt.' >&2
     exit 1
   fi
@@ -337,18 +479,35 @@ rerun_from_clone_if_needed() {
   log "Repository laden"
   if [[ -d "$INSTALL_DIR/.git" ]]; then
     assert_clean_install_checkout "$INSTALL_DIR" || exit 1
-    retry_root 5 git -C "$INSTALL_DIR" -c safe.directory="$INSTALL_DIR" pull --ff-only || { print_clone_help; exit 1; }
+    if [[ -n "$INSTALL_REF" ]]; then
+      retry_root 5 git -C "$INSTALL_DIR" -c safe.directory="$INSTALL_DIR" fetch --tags origin || { print_clone_help; exit 1; }
+      assert_db_series_allowed "$INSTALL_DIR" "refs/tags/$INSTALL_REF" || exit 1
+      retry_root 5 bash -c 'git -C "$1" -c safe.directory="$1" fetch --tags origin && git -C "$1" -c safe.directory="$1" switch --detach "$2"' _ "$INSTALL_DIR" "$INSTALL_REF" \
+        || { print_clone_help; exit 1; }
+    else
+      retry_root 5 git -C "$INSTALL_DIR" -c safe.directory="$INSTALL_DIR" fetch origin || { print_clone_help; exit 1; }
+      assert_db_series_allowed "$INSTALL_DIR" '@{upstream}' || exit 1
+      retry_root 5 git -C "$INSTALL_DIR" -c safe.directory="$INSTALL_DIR" pull --ff-only || { print_clone_help; exit 1; }
+    fi
   else
     run_root mkdir -p "$(dirname "$INSTALL_DIR")"
     if [[ -e "$INSTALL_DIR" ]] && [[ -n "$(ls -A "$INSTALL_DIR" 2>/dev/null)" ]]; then
       echo "Das Installationsverzeichnis ist nicht leer und kein Git-Repository: $INSTALL_DIR" >&2; exit 1
     fi
-    retry_root 5 git clone "$REPO_URL" "$INSTALL_DIR" || { print_clone_help; exit 1; }
+    if [[ -n "$INSTALL_REF" ]]; then
+      retry_root 5 git clone --branch "$INSTALL_REF" "$REPO_URL" "$INSTALL_DIR" || { print_clone_help; exit 1; }
+    else
+      retry_root 5 git clone "$REPO_URL" "$INSTALL_DIR" || { print_clone_help; exit 1; }
+    fi
   fi
 
   run_root chown -R "$(id -u):$(id -g)" "$INSTALL_DIR" 2>/dev/null || true
+  verify_release_tag "$INSTALL_DIR" || exit 1
+  if [[ -z "$INSTALL_MANIFEST_SHA256" ]]; then
+    INSTALL_MANIFEST_SHA256="$(git -C "$INSTALL_DIR" -c safe.directory="$INSTALL_DIR" cat-file blob HEAD:install/install-manifest.sha256 | sha256sum | cut -c1-64)"
+  fi
   verify_installation "$INSTALL_DIR"
-  export INSTALL_MANIFEST_SHA256
+  export INSTALL_MANIFEST_SHA256 INSTALL_REF INSTALL_SIGNER_FINGERPRINT
   log "Weiter mit $INSTALL_DIR"
   exec bash "$INSTALL_DIR/install/install.sh" "$@"
 }

@@ -9,7 +9,8 @@ Wer als normaler Benutzer angemeldet ist, stellt `sudo` voran.
 
 Bei der Ersteinrichtung wird gewählt, ob Updates aktiviert sind:
 
-- **Aktiviert:** Superadmins spielen Updates direkt in der Oberfläche ein.
+- **Aktiviert:** Superadmins spielen Updates direkt in der Oberfläche ein. Das gibt es nur für signierte
+  Versionen, also wenn die Signaturschlüssel des Herausgebers hinterlegt sind ([Signaturprüfung](#signaturprüfung)).
 - **Deaktiviert** (Voreinstellung): root gibt jedes Update auf dem Server frei. Die Freigabe gilt für genau
   einen Commit, einen Lauf und höchstens 24 Stunden.
 
@@ -17,8 +18,8 @@ Bei der Ersteinrichtung wird gewählt, ob Updates aktiviert sind:
 cd /opt/ticket-system
 bash app/scripts/online-updates.sh enable --always   # Updates dauerhaft aktivieren
 bash app/scripts/online-updates.sh enable            # nur das nächste Update freigeben; zeigt Version, Änderungen, Prüfsummen
-bash app/scripts/online-updates.sh status            # Dienst, Einstellung, Freigabe
-bash app/scripts/online-updates.sh disable           # Updates abschalten; Dienst und Konfiguration entfernen
+bash app/scripts/online-updates.sh status            # Dienst, Einstellung, Freigabe, Signaturprüfung
+bash app/scripts/online-updates.sh disable           # Updates abschalten; Dienst, Konfiguration und Schlüssel entfernen
 ```
 
 Danach Systemeinstellungen › Info & Updates › **Jetzt aktualisieren**. Eine einzelne Freigabe verbraucht der
@@ -26,7 +27,8 @@ Updater beim Start und ist danach wieder gesperrt. In der Oberfläche lassen sic
 ausschalten, aber nicht wieder einschalten; das geht nur auf dem Server. Ablauf eines Updates:
 
 1. **Prüfung**: Commit auf `origin/main` als Fast-Forward, alle Dateien per SHA-256
-   gegen `install/install-manifest.sha256`, keine lokalen Änderungen, freier Speicher.
+   gegen `install/install-manifest.sha256`, bei hinterlegten Schlüsseln beide Signaturen, dieselbe MariaDB-Reihe
+   ([MariaDB-Version](#mariadb-version)), keine lokalen Änderungen, freier Speicher.
 2. **Sicherung**: verschlüsselte Datensicherung der Datenbank.
 3. **Herunterladen**: Code auf den geprüften Stand bringen.
 4. **Installation**: neues App-Image bauen (die App bleibt bis dahin erreichbar).
@@ -39,8 +41,43 @@ zurück; die Daten bleiben erhalten. „Erneut ausrollen“ wiederholt den aktue
 Abbruch, „Zurücksetzen“ kehrt zur Version vor dem letzten Update zurück. Sind Updates deaktiviert,
 braucht beides ebenfalls eine Freigabe (`enable` ohne neue Version gibt dafür frei).
 
-Die Prüfsummen zeigen, dass nichts beschädigt oder am Manifest vorbei geändert wurde. Sie belegen nicht, wer eine Version
-veröffentlicht hat: Das stützt sich auf HTTPS und den Schutz des GitHub-Kontos.
+### Signaturprüfung
+
+Prüfsummen zeigen nur, dass nichts beschädigt wurde. Von wem eine Version stammt, zeigt erst die Signatur. Jede signierte
+Version trägt zwei, eine klassische (OpenPGP) und eine quantensichere (ML-DSA-87), beide am Release-Tag.
+
+- Liegt der installierten Version `install/release-signing-key.asc` bei, hinterlegen Installer und `online-updates.sh` beide
+  Schlüssel unter `/etc/ticket-system-updater/keys` (nur root). Ab dann nimmt der Server nur Versionen mit einem
+  Release-Tag an, der beide Signaturen trägt; ein Update kann die hinterlegten Schlüssel nicht austauschen.
+- Angeboten wird die neueste signierte Version. Spätere Änderungen ohne Tag, zum Beispiel von Dependabot, übergeht der
+  Updater, bis der Herausgeber sie als Version signiert.
+- Liegt auf dem Server nur einer der beiden Schlüssel, wird jede Version abgelehnt. `bash install/install.sh` ergänzt den
+  fehlenden, sofern der vorhandene zur installierten Version passt.
+- Den Fingerabdruck mit der Angabe auf der Website des Herausgebers vergleichen: `bash app/scripts/online-updates.sh status`.
+- **Ohne hinterlegte Schlüssel** gibt es keine dauerhaft aktivierten Updates: Jedes Update braucht eine Freigabe durch root
+  (`enable`), und die Oberfläche weist darauf hin. Eine früher ohne Schlüssel gewählte dauerhafte Erlaubnis gilt dann als
+  „Freigabe je Update“. Auch der Update-Dienst selbst ersetzt sich nur durch eine signierte Version; sonst meldet der Lauf,
+  dass `bash install/install.sh` nötig ist.
+- Von Hand hinterlegen, etwa nach einem Schlüsselwechsel des Herausgebers:
+  `bash app/scripts/online-updates.sh enable --key=<schluessel.asc> --fingerprint=<FPR>`. Der Fingerabdruck umfasst beide
+  Schlüssel: `<OpenPGP, 40 Zeichen>:<ML-DSA-87, 64 Zeichen>`.
+
+### MariaDB-Version
+
+Das Ticketsystem nutzt MariaDB 12.3 mit Langzeitpflege bis 06/2029. Ein Wechsel auf eine neue Reihe (zum Beispiel 12.3 auf
+13.1) baut die Datenbankdateien um und lässt sich nicht zurücknehmen: Die bisherige Version startet danach nicht mehr auf
+diesen Dateien, und auch „Zurücksetzen“ führt nicht zurück. Online-Updater, `verify-and-pull.sh` und der
+Installationsbefehl brechen deshalb vor jeder Änderung ab, wenn eine neue Version die Reihe wechselt. Freigeben kann nur
+root, für genau die Zielreihe:
+
+```bash
+bash app/scripts/backup.sh                                  # vorher sichern
+install -d -m 0700 /etc/ticket-system-updater
+touch /etc/ticket-system-updater/allow-dbseries-13.1        # Beispiel: Wechsel auf 13.1 erlauben
+```
+
+Die Datei darf danach liegen bleiben; sie gilt nur für diese eine Reihe. Ein Zurücksetzen über eine Reihe hinweg geht nur
+über eine Datensicherung (`app/scripts/restore.sh`).
 
 ### Systempakete
 
@@ -478,7 +515,8 @@ länger. Löschregeln halten das Archiv klein.
   (Passwort und TOTP).
 - Der Export ist eine JSON-Datei mit allen Daten der Person, entschlüsselt: Konto, Einstellungen,
   Gruppen, Abwesenheiten, Sitzungen, Benachrichtigungen, eigene Tickets mit Gesprächsverlauf, eigene
-  Nachrichten, Zeiten, persönliche Aufgaben und das eigene Aktivitätsprotokoll. Nicht enthalten sind
+  Nachrichten, Zeiten, persönliche Aufgaben, Standorte, zugeordnete Geräte, eigene Ticketbewertungen
+  und das eigene Aktivitätsprotokoll. Nicht enthalten sind
   Geheimnisse (Passwort-Hash, TOTP-Geheimnis, Tokens), interne Notizen und Tickets anderer Personen.
 - Jeder Export steht im Systemprotokoll (`privacy.export_self`, `privacy.export_subject`).
 
@@ -491,7 +529,7 @@ gibt es ein Sammel-Häkchen:
 | --- | --- |
 | Verwaltung | Konto-Anfragen, Benutzerverwaltung (nur Benutzer), 2FA zurücksetzen, System-Logs |
 | Funktionen | Textbausteine, Auswertung, wiederkehrende Tickets, Tipps (F&A) pflegen, Wissensdatenbank (keine/lesen/bearbeiten) |
-| Module | Genehmigungen entscheiden, Genehmigungsworkflow einstellen, Lösungsfristen einstellen |
+| Module | Genehmigungen entscheiden, Genehmigungsworkflow einstellen, Lösungsfristen einstellen, Geräte verwalten, Geräte: Lebenszyklus, Etiketten, Inventuren, Wartung, Verträge, Geräte-Grundeinstellungen, Ankündigungen, Zufriedenheit (Umfrage einstellen, Auswertung sehen) |
 | Systemeinstellungen | Allgemein, Ticketformular, Kategorien, Unternehmen & Branding, Ticketnummern, Benachrichtigungen |
 
 Ein Admin mit einem Einstellungsrecht sieht in den Systemeinstellungen nur diese Bereiche. Der Server
@@ -499,6 +537,108 @@ prüft jeden geänderten Schlüssel (`domain/adminPermissions.ts`); Sicherheit, 
 Update/Sicherung, Konto-Selbstverwaltung und die Sichtbarkeit von Kontaktdaten bleiben
 Superadmins vorbehalten. Jede Änderung steht mit den geänderten Schlüsseln im Systemprotokoll
 (`settings.updated`).
+
+Standorte pflegt, wer das Recht Benutzerverwaltung oder Geräte-Grundeinstellungen hat (Systemeinstellungen ›
+Standorte oder Inventar › Administration). Ein abgeschaltetes Modul ist auch auf dem Server gesperrt
+(`module_disabled`).
+
+### Geräteverwaltung
+
+Das Inventar (`inventar.html`) sehen alle Admins, sobald das Modul Geräteverwaltung an ist. Was sie dort tun
+dürfen, regeln die Rechte der Gruppe Module:
+
+| Recht | Erlaubt |
+| --- | --- |
+| Geräte verwalten | Geräte anlegen, ändern, archivieren, importieren, Dateien hochladen |
+| Geräte: Lebenszyklus | gesperrte Status (z. B. „Ausgemustert“) verlassen, erlaubte Übergänge übergehen, Geräte endgültig löschen |
+| Geräte: Etiketten | Etikettenvorlagen gestalten, Etiketten drucken |
+| Geräte: Inventuren | Inventuren anlegen, buchen und abschließen |
+| Geräte: Wartung | Wartungspläne anlegen, Wartungen und Prüfungen erfassen |
+| Geräte: Verträge | Verträge und Lizenzen verwalten |
+| Geräte-Grundeinstellungen | Systemeinstellungen › Geräteverwaltung, Kategorien und Felder, Status, Standorte, Organisationseinheiten, Gebäudepläne und Grundrisse |
+
+Superadmins haben alle Rechte. Der Server prüft jedes Recht selbst, die Oberfläche blendet nur aus.
+
+- **Etikettendruck:** Der Druck läuft über den Druckdialog des Browsers. Für eine PDF in exakter Größe dort
+  „Als PDF speichern“ wählen und die Skalierung auf 100 % lassen. Die Seitengröße liefert der Server als
+  Stylesheet (`/api/v2/labels/page.css`), weil die Sicherheitsrichtlinie keine Inline-Styles erlaubt. ZPL wird
+  als Datei heruntergeladen und an den Thermodrucker gesendet.
+- **QR-Codes** enthalten nur die dauerhafte Adresse `https://<Ihre Adresse>/a/<Geräte-ID>`. Wer sie aufruft,
+  muss angemeldet sein und landet beim Gerät; ändert sich die Adresse des Servers, müssen Etiketten neu
+  gedruckt werden.
+- **Kamera-Scan** braucht HTTPS und einen Browser mit `BarcodeDetector` (aktuelle Chromium-Browser wie Chrome
+  und Edge, Android). Die Permissions-Policy erlaubt die Kamera dafür nur der eigenen Seite (`camera=(self)`).
+  Handscanner arbeiten wie eine Tastatur und funktionieren überall.
+- **Erinnerungen** an ablaufende Garantien, fällige Wartungen und Prüfungen sowie auslaufende Verträge
+  verschickt der Wartungsjob stündlich (`system.asset_reminders`), je Termin genau einmal.
+- **Import:** CSV oder Excel (.xlsx), bis 5 000 Zeilen je Datei. Der Probelauf prüft alle Zeilen, ohne zu
+  speichern.
+- **Person oder Büro:** „Zuweisen“ am Gerät fragt, ob es einer Person (Notebook, Diensthandy) oder einem Raum
+  (Drucker, Besprechungsbildschirm) gehört. Bei einer Person wird der Raum vorgeschlagen, dem sie unter Standorte
+  zugeordnet ist; Platz oder Raumdetail sind optional. Im Ticket zeigt das Personenmenü der meldenden Person unter
+  **Geräte** ihre Geräte und die ihres Büros; von dort lässt sich ein Gerät mit dem Ticket verknüpfen.
+- **Gebäudeplan** (Inventar › Gebäudeplan): Für jedes Gebäude, jede Etage oder jeden Raum lässt sich ein Plan anlegen.
+  Räume werden als Flächen eingezeichnet, verschoben und in der Größe geändert; Geräte erscheinen mit dem Symbol ihrer
+  Kategorie und der Farbe ihres Status. Ein Gerät auf einen anderen Raum zu ziehen ändert seinen Standort und steht im
+  Geräteverlauf. Optional ein Grundriss als PNG, JPEG oder WebP bis 4 MB; der Server prüft die Dateisignatur. Pläne
+  anlegen, Räume einzeichnen und Grundrisse hochladen dürfen Konten mit **Geräte-Grundeinstellungen**, Geräte
+  verschieben Konten mit **Geräte verwalten**. Ansehen können alle Admins mit Zugang zum Inventar.
+
+## Webhooks und Monitoring
+
+Unter **Systemeinstellungen › Webhooks & Monitoring**.
+
+### Monitoring-Seite
+
+`monitoring.html` zeigt offene Tickets nach Status, Priorität, Kategorie, Gruppe und Alter, die Kennzahlen „ohne
+Bearbeitung“, „Frist überschritten“, „heute neu“ und „heute geschlossen“, durchschnittliche erste Antwort und
+Bearbeitungszeit sowie den Anteil eingehaltener Fristen der letzten 30 Tage, den Verlauf der letzten 14 Tage und, bei
+eingeschalteten Modulen, Geräte in Wartung oder defekt, überfällige Prüfungen und die Zufriedenheit. Die Seite
+aktualisiert sich jede Minute.
+
+- Sehen darf sie, wer das Recht **Auswertung** hat; gezählt werden nur Tickets, die das Konto sehen darf.
+  Zahlen je Bearbeiter erscheinen nur, wenn Zahlen je Person für Auswertungen freigegeben sind. Den Zustand des
+  Systems (Laufzeit, Mailwarteschlange, Fehler in Hintergrundaufgaben, Webhooks) sehen nur Superadmins.
+- **Freigabelink für einen Bildschirm:** Ein Superadmin erzeugt einen Link der Form
+  `https://<Adresse>/monitoring.html#key=…`. Er zeigt das Monitoring ohne Anmeldung, aber nur mit Zahlen über alle
+  Tickets, ohne Namen, Tickettexte, Bearbeiter und Systemzustand. Der Schlüssel steht im Fragment und wird deshalb nicht
+  in Server- oder Proxyprotokollen gespeichert; die Datenbank enthält nur seinen SHA-256-Hash. Ein neuer Link macht den
+  alten ungültig, „Link zurückziehen“ sperrt ihn sofort. Abrufe sind auf 30 je Minute begrenzt. Erzeugen und
+  Zurückziehen stehen im Systemprotokoll (`monitoring.share_created`, `monitoring.share_removed`).
+
+### Webhooks
+
+Webhooks richten nur Superadmins ein. Ziele: Discord, Slack (auch Mattermost mit Slack-kompatiblem Webhook), Microsoft
+Teams (Workflows bzw. Power Automate) oder ein eigenes System, das JSON erhält.
+
+| Ereignis | Wann |
+| --- | --- |
+| Neues Ticket, Status geändert, Ticket zugewiesen, Ticket geschlossen | sofort; ein Ticket, das beim Anlegen eine Genehmigung anfordert, meldet kein „Neues Ticket“ |
+| Frist überschritten | einmal je Frist, sobald sie abgelaufen ist (Prüfung jede Minute); eine neue Frist wird wieder gemeldet |
+| Erinnerungen der Geräteverwaltung | mit dem stündlichen Erinnerungslauf |
+| Fehler im System | fehlgeschlagene Hintergrundaufgaben und Protokollübertragung |
+| Tägliche Zusammenfassung | einmal täglich zur eingestellten Stunde (Zeitzone des Unternehmens) |
+
+- **Filter:** Ticketereignisse lassen sich auf eine Mindestpriorität beschränken. Sprache der Meldungen je Ziel.
+- **Inhalt:** Ohne **Details senden** nur Ticketnummer, Status, Priorität, Kategorie, Gruppe und ein Link ins
+  Ticketsystem. Mit Details zusätzlich Titel, Standort und Benutzername der bearbeitenden Person. Details nur für
+  Kanäle einschalten, in denen ausschließlich berechtigte Personen mitlesen.
+- **Signatur:** Eigene Systeme erhalten die Kopfzeilen `X-Ticket-Event`, `X-Ticket-Delivery`, `X-Ticket-Timestamp` und
+  `X-Ticket-Signature: sha256=<HMAC-SHA256>` über `<Zeitstempel>.<Body>` mit dem Signaturschlüssel. Der Schlüssel wird
+  beim Anlegen einmal angezeigt. Empfänger sollten Zeitstempel älter als fünf Minuten ablehnen.
+- **Schutz:** Zieladressen müssen `https` nutzen und öffentlich erreichbar sein. Private Adressen, `localhost` und
+  `http` sind nur mit **Ziel im eigenen Netz erlauben** zulässig. Die Adresse wird vor jedem Versand neu aufgelöst
+  und geprüft; Weiterleitungen werden nicht verfolgt. Neue Ziele, eine geänderte Adresse, ein neuer Schlüssel sowie das
+  Einschalten von Details oder internen Zielen verlangen erneut das Passwort.
+- **Zustellung:** Meldungen gehen zuerst in einen Ausgang und werden nach 30 Sekunden, 2 Minuten, 10 Minuten,
+  1 Stunde und 6 Stunden erneut versucht (insgesamt bis zu sechs Versuche, `Retry-After` wird beachtet). Antworten mit
+  4xx außer 408 und 429 gelten sofort als endgültig. Das Zustellprotokoll zeigt die letzten Meldungen je Ziel mit
+  Ergebnis und erlaubt erneutes Senden; Einträge werden nach 14 Tagen gelöscht.
+- **Test senden** schickt sofort eine Testmeldung. Anlegen, Ändern und Löschen stehen im Systemprotokoll
+  (`webhook.created`, `webhook.updated`, `webhook.deleted`).
+
+Zieladresse und Signaturschlüssel liegen feldverschlüsselt in der Datenbank und werden bei der Schlüsselrotation
+mitgeführt. Hinweise zu Anbietern außerhalb der EU: [Datenschutz](DATENSCHUTZ.md#verbindungen-nach-außen).
 
 ## Kontaktdaten und Konto-Selbstverwaltung
 
@@ -586,6 +726,11 @@ angelegt wurde, gibt es nicht mehr, auch nicht den Authenticator-Eintrag des neu
    Ticketsystem danach fragt, und den Authenticator neu einrichten. Danach neue Wiederherstellungscodes erzeugen. Der
    Vorgang steht im Systemprotokoll (`account.mfa_reset_via_cli`).
 
+   Der Code erscheint im Klartext auf der Konsole. Den Befehl deshalb nur in einer eigenen SSH-Sitzung ausführen, nicht
+   in einer aufgezeichneten Fernwartung oder mit Terminal-Mitschnitt (`script`, `tmux`-Log). Wer den Code sieht, kann
+   zusammen mit dem Passwort den zweiten Faktor neu einrichten. Er gilt nur einmal und höchstens 24 Stunden; ist er in
+   fremde Hände geraten, den Befehl einfach erneut ausführen, das macht den alten Code ungültig.
+
 Passkeys gelten nur unter derselben Adresse wie in der alten Installation. Ein vergessenes Passwort setzt ein anderer
 Superadmin zurück.
 
@@ -600,20 +745,55 @@ bash app/scripts/backup.sh --recovery-kit
 
 Details: [Kryptografie](CRYPTOGRAPHY.md).
 
-## Neue Version veröffentlichen (Maintainer)
+## Release erstellen (Maintainer)
 
-1. `APP_RELEASE` in `app/server/src/version.ts` und den Änderungsverlauf anpassen.
-2. `node app/scripts/create-install-manifest.mjs` ausführen. Das erneuert das Manifest und den Installationsbefehl im README.
-3. Alles gemeinsam nach `main` bringen und die CI abwarten.
+Vertrauensanker der Installation ist ein Signaturschlüssel, dessen Fingerabdruck an einer vom Repository unabhängigen Stelle
+veröffentlicht ist (z. B. eigene Website). Ohne ihn sehen Server zwar jeden neuen Stand von `main`, spielen ihn aber nur mit
+einer Freigabe durch root ein.
 
-Server sehen den neuen Stand von `main` danach als Update. **Wer nach `main` schreiben darf, bestimmt also, was die Server
-angeboten bekommen.** Deshalb das GitHub-Konto mit Zwei-Faktor-Anmeldung absichern und für `main` die Jobs der CI und CodeQL
-als Pflichtprüfungen einstellen.
+1. Einmalig: `bash app/scripts/create-release.sh init`. Unter Windows in der Git Bash ausführen, nicht in PowerShell; GnuPG
+   ist dort enthalten, dazu kommt nur Node.js ab 24.6. Das Skript erzeugt zwei Schlüssel, OpenPGP und ML-DSA-87, jeder mit
+   eigener Passphrase. Beide liegen unter `~/.ticket-system-release`, getrennt vom übrigen GnuPG-Schlüsselbund. Die
+   öffentlichen Teile schreibt es nach `install/release-signing-key.asc` und zeigt den gemeinsamen Fingerabdruck. Nach einem
+   Abbruch einfach neu starten. Einen vorhandenen OpenPGP-Schlüssel verwendet `GNUPGHOME=~/.gnupg … init <SCHLÜSSEL-ID>`
+   (dann auch bei `tag`). Danach:
+   - Alles committen. Die Prüfsummen hat das Skript schon erneuert.
+   - Fingerabdruck auf der eigenen Website veröffentlichen.
+   - **Den ganzen Ordner** sichern, getrennt von diesem Rechner und von den Passphrasen. Geht er verloren, muss jeder Server
+     neue Schlüssel von Hand hinterlegen. Er kann auch auf einem eigenen Datenträger liegen: `TICKET_SYSTEM_RELEASE_HOME`
+     nennt das Verzeichnis.
+2. Je Release: `APP_RELEASE` in `app/server/src/version.ts` und den Änderungsverlauf anpassen,
+   `bash app/scripts/create-release.sh manifest`, Commit, CI abwarten, dann `bash app/scripts/create-release.sh tag`. Das
+   Skript prüft sauberen Stand, Manifest und Schlüssel, legt den Tag zu `APP_RELEASE` mit beiden Signaturen an, prüft ihn wie
+   ein Server und erzeugt unter `release-assets/<version>/` die Dateien `install.sh`, `install.sh.asc` und
+   `install-manifest.sha256.txt`. Gepusht wird nichts.
+3. `git push origin main <version>`. Für Updates genügt das. Damit schon die Erstinstallation die Signatur prüft, zusätzlich
+   ein GitHub-Release anlegen, die drei Dateien anhängen und den ausgegebenen Installationsbefehl auf der eigenen Website
+   veröffentlichen.
+
+**Server mit hinterlegten Schlüsseln bekommen nur getaggte Versionen.** Commits allein genügen nicht, auch keine signierten.
+Deshalb auch nach übernommenen Dependabot-Updates ein Release anlegen, bei Sicherheitslücken sofort, sonst zum Beispiel
+einmal im Monat. Vor dem Tag die Änderungen seit dem letzten Release durchsehen (`git log --oneline <letzter-tag>..main`):
+Der Tag ist die Stelle, an der ein Mensch bestätigt, was auf die Server kommt.
+
+### Schutz von `main` (GitHub)
+
+Wer nach `main` schreiben darf, bestimmt, was die Server angeboten bekommen. Einmalig im Repository einstellen
+(Security-Audit I-23):
+
+- Zwei-Faktor-Anmeldung für alle Konten mit Schreibrecht.
+- **Settings › Rules › Rulesets** (oder Branches › Branch protection) für `main`: Änderungen nur per Pull Request, die Jobs
+  der CI und CodeQL als Pflichtprüfungen, kein Force-Push, kein Löschen. Bei mehreren Maintainern zusätzlich eine
+  Freigabe durch eine zweite Person verlangen.
+- Dependabot-Vorschläge einzeln durchsehen. Veraltete Vorschläge schließen statt übernehmen: Dependabot erzeugt danach
+  einen neuen auf dem aktuellen Stand. Mehrere Pull Requests nicht in wenigen Minuten nacheinander übernehmen, ohne die
+  Änderungen anzusehen; eine neue Haupt- oder Nebenversion von MariaDB, Node oder Caddy nie ungeprüft.
 
 ## Automatische Updates der Abhängigkeiten (Maintainer)
 
 Dependabot schlägt neue Versionen als Pull Request vor. Auf Wunsch übernimmt GitHub die kleinen davon selbst nach `main`.
-Server erkennen jeden neuen Stand von `main` als Update.
+Server mit hinterlegten Signaturschlüsseln bekommen sie mit dem nächsten [Release](#release-erstellen-maintainer). Server
+ohne Schlüssel erkennen jeden neuen Stand von `main` als Update, brauchen aber je Update eine Freigabe durch root.
 
 | Vorschlag | Was passiert |
 | --- | --- |
@@ -631,8 +811,9 @@ Einmalig einrichten, im Repository auf GitHub:
 1. **Settings › Secrets and variables › Actions › Variables:** `DEPENDABOT_AUTOMERGE` mit dem Wert `true` anlegen. Ohne
    diese Variable bleibt alles von Hand; mit einem anderen Wert schaltet man es wieder ab.
 2. **Settings › Advanced Security:** Dependabot alerts und Dependabot security updates einschalten.
-3. Branch-Schutz für `main`: Verlangt er eine Freigabe durch eine Person, kann die Automatik nichts übernehmen. Die Jobs der
-   CI als Pflichtprüfung sind dagegen sinnvoll.
+3. Branch-Schutz für `main` ([Schutz von `main`](#schutz-von-main-github)): Verlangt er eine Freigabe durch eine Person,
+   kann die Automatik nichts übernehmen; dann `DEPENDABOT_AUTOMERGE` weglassen. Die Jobs der CI als Pflichtprüfung sind in
+   jedem Fall sinnvoll.
 
 **Auf den Servern installiert sich dadurch nichts von selbst.** Dort startet ein Superadmin jedes
 Update; ist die dauerhafte Erlaubnis aus, gibt root es vorher frei ([Update](#update)). Die App darf ihre eigenen Pakete

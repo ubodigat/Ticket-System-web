@@ -30,10 +30,10 @@ Alle Tokens stehen in `:root` (dunkel) und `:root.light` (hell) in `web/css/01-t
 | Token | Dunkel | Hell | Verwendung |
 |---|---|---|---|
 | `--bg1` / `--bg2` | `#0b0f1a` / `#131a2a` | `#f6f7fb` / `#eef1f8` | Seitenverlauf; `--bg2` auch Modal- und Listenhintergrund |
-| `--glass` | `rgba(20,25,40,.75)` | `rgba(255,255,255,.85)` | Panels (Karten, Spalten, Topbar) |
-| `--card-bg` | `rgba(255,255,255,.05)` | `#fff` | Kacheln auf Panels, Modal-Fußbereich |
-| `--card-hover` | `rgba(255,255,255,.08)` | `#f8fafc` | Hover von Zeilen, Info-Flächen, Badges |
-| `--field-bg` | = `--card-bg` | = `--card-bg` | **Alle** Eingabefelder, Auswahlfelder, Auswahlzeilen |
+| `--glass` | `rgba(17,22,35,.95)` | `rgba(255,255,255,.96)` | Panels (Karten, Spalten, Topbar) |
+| `--card-bg` | `rgba(27,33,51,.96)` | `#fff` | Kacheln auf Panels, Modal-Fußbereich |
+| `--card-hover` | `rgba(36,43,64,.97)` | `#f8fafc` | Hover von Zeilen, Info-Flächen, Badges |
+| `--field-bg` | `rgba(31,38,58,.97)` | `#fff` | **Alle** Eingabefelder, Auswahlfelder, Auswahlzeilen |
 | `--border` | `rgba(255,255,255,.1)` | `#e2e8f0` | Alle Rahmen und Trennlinien |
 | `--text` / `--text-sec` | `#e8ecf1` / `#a7b0c4` | `#0f172a` / `#475569` | Inhalt / Labels und Metadaten |
 

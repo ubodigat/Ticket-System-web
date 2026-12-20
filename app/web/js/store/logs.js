@@ -230,12 +230,24 @@ Object.assign(Store, {
         'system.recurring_todos_created': ['Wiederkehrende Aufgaben automatisch angelegt', 'Recurring tasks created automatically'],
         'system.waiting_processed': ['Erinnerungen gesendet / Tickets automatisch geschlossen', 'Reminders sent / tickets closed automatically'],
         'system.retention_applied': ['Aufbewahrungsfristen angewendet', 'Retention periods applied'],
+        'system.asset_reminders': ['Erinnerungen der Geräteverwaltung gesendet', 'Asset management reminders sent'],
+        'webhook.created': ['Webhook angelegt', 'Webhook created'],
+        'webhook.updated': ['Webhook geändert', 'Webhook updated'],
+        'webhook.deleted': ['Webhook gelöscht', 'Webhook deleted'],
+        'monitoring.share_created': ['Freigabelink für das Monitoring erzeugt', 'Monitoring share link created'],
+        'monitoring.share_removed': ['Freigabelink für das Monitoring zurückgezogen', 'Monitoring share link withdrawn'],
         'retention.updated': ['Aufbewahrungsregeln geändert', 'Retention rules changed'],
         'retention.tickets_deleted': ['Tickets nach Frist gelöscht', 'Tickets deleted after retention period'],
         'retention.tickets_anonymized': ['Tickets nach Frist anonymisiert', 'Tickets anonymised after retention period'],
         'retention.attachments_deleted': ['Anhänge nach Frist gelöscht', 'Attachments deleted after retention period'],
         'retention.accounts_deleted': ['Archivierte Konten nach Frist gelöscht', 'Archived accounts deleted after retention period'],
         'system.job_failed': ['Wartungsjob fehlgeschlagen', 'Maintenance job failed']
+    },
+    // Aktionen der Geraeteverwaltung (device.created, contract.updated, ...) stehen in den Sprachdateien.
+    assetLogLabel: (key) => {
+        const name = `assetAction_${String(key).replace(/\./g, '_')}`;
+        const text = Lang.t(name);
+        return text === name ? '' : text;
     },
     mapGlobalLog: (l) => {
         let detail = null;
@@ -277,7 +289,7 @@ Object.assign(Store, {
         return {
             id: l.id, raw: l, icon, failed: failedEntry, area, kind,
             user: l.actor_username === '-' ? (en ? 'Not signed in' : 'Nicht angemeldet') : l.actor_username,
-            action: Store.logLabels[key]?.[en ? 1 : 0] || key,
+            action: Store.logLabels[key]?.[en ? 1 : 0] || Store.assetLogLabel(key) || key,
             details,
             date: l.created_at
         };

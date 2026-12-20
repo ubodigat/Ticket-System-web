@@ -60,6 +60,7 @@ Object.assign(AdminBoard, {
                 UI.renderCustomFieldsDisplay(q('#m-custom-fields-display'), Store.getCustomFieldsForCategories(t.category, fieldsSettings), t.customFieldValues || {});
             }
             await AdminBoard.renderTicketAttachments(t, '#m-ticket-attachments', { manage: true });
+            AdminBoard.renderTicketOrganisation(t).catch(error => console.error(error));
             AdminBoard.renderIncidentLinkedTickets(t, tickets);
 
             const pendingApproval = (t.approvals || []).find(a => a.status === 'pending');
@@ -254,7 +255,7 @@ Object.assign(AdminBoard, {
             if (chatSend) chatSend.disabled = t.archived || !!t.authorArchived;
 
             // Metadata: Name mit Menue (Kontaktdaten oder Ticket-Historie), Einschaetzung der Person.
-            AdminBoard.renderPersonMenu(q('#m-author'), { userId: t.authorUserId, name: t.authorName || t.author, username: t.author, ticketId: t.id });
+            AdminBoard.renderPersonMenu(q('#m-author'), { userId: t.authorUserId, name: t.authorName || t.author, username: t.author, ticketId: t.id, ticket: t });
             AdminBoard.renderRequestAssessment(t, '#m-assessment');
             if (q('#m-date')) q('#m-date').textContent = Utils.fmtDate(t.createdAt);
 
@@ -444,7 +445,7 @@ Object.assign(AdminBoard, {
     // Name einer Person mit Ausklappmenue (Hover oder Klick): Kontaktdaten oder Ticket-Historie.
     // Die Liste wird beim Oeffnen neu an <body> erzeugt (liegt so ueber jedem Dialog) und beim
     // Schliessen entfernt -- sie wird nie zwischen Containern verschoben, damit kein Klick verloren geht.
-    renderPersonMenu: (el, { userId, name, username, ticketId }) => {
+    renderPersonMenu: (el, { userId, name, username, ticketId, ticket = null }) => {
         if (!el) return;
         el._closePersonMenu?.();
         el.classList.remove('link');
@@ -454,7 +455,8 @@ Object.assign(AdminBoard, {
         const trigger = el.querySelector('.person-menu-trigger');
         let list = null;
         let leaveTimer = null;
-        const actions = { contact: () => AdminBoard.openContactCard(userId, { username, ticketId }), history: () => AdminBoard.renderHistory(username, ticketId) };
+        const actions = { contact: () => AdminBoard.openContactCard(userId, { username, ticketId, ticket }), history: () => AdminBoard.renderHistory(username, ticketId),
+            devices: () => AdminBoard.openPersonDevices(userId, { name: name || username, ticket }) };
         const outside = event => { if (!list?.contains(event.target) && !trigger.contains(event.target)) close(); };
         const onKey = event => { if (event.key === 'Escape') { close(); trigger.focus(); } };
         const close = () => {
@@ -476,7 +478,8 @@ Object.assign(AdminBoard, {
             list.className = 'person-menu-float';
             list.setAttribute('role', 'menu');
             list.innerHTML = `${userId ? `<button type="button" role="menuitem" data-act="contact">${Icon('contact-round', 15)}<span>${Utils.esc(Lang.t('showContactDetails'))}</span></button>` : ''}
-                <button type="button" role="menuitem" data-act="history">${Icon('history', 15)}<span>${Utils.esc(Lang.t('showTicketHistory'))}</span></button>`;
+                <button type="button" role="menuitem" data-act="history">${Icon('history', 15)}<span>${Utils.esc(Lang.t('showTicketHistory'))}</span></button>
+                ${userId && Store.modules.devices ? `<button type="button" role="menuitem" data-act="devices">${Icon('monitor-smartphone', 15)}<span>${Utils.esc(Lang.t('showPersonDevices'))}</span></button>` : ''}`;
             list.querySelectorAll('[data-act]').forEach(button => button.addEventListener('click', event => {
                 event.stopPropagation();
                 const act = actions[button.dataset.act];
@@ -506,7 +509,7 @@ Object.assign(AdminBoard, {
     },
 
     // Kontaktkarte: nur die Angaben, die Systemeinstellungen > Kontaktdaten fuer die eigene Person freigeben.
-    openContactCard: async (userId, { username = '', ticketId = null } = {}) => {
+    openContactCard: async (userId, { username = '', ticketId = null, ticket = null } = {}) => {
         const card = await Store.getContactCard(userId);
         if (!card) return UI.toast(Lang.t('contactCardFailed'));
         const f = card.fields || {};
@@ -538,6 +541,7 @@ Object.assign(AdminBoard, {
         });
         modal.querySelector('#cc-history').onclick = () => { modal.remove(); AdminBoard.renderHistory(username || card.username, ticketId); };
         if (window.lucide) lucide.createIcons();
+        AdminBoard.appendPersonDevices?.(modal, userId, card.name || card.username, ticket);
     },
 
     renderHistory: async (username, currentId) => {

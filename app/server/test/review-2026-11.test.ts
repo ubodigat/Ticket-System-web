@@ -129,7 +129,7 @@ describe('Punkt 2: Zwei-Faktor-Pflicht fuer Admins ab der Einrichtung', () => {
     const run = async (onlineUpdates: string | undefined, reply: string | null, antivirus?: string, possible: 'yes' | 'no_memory' | 'unavailable' = 'yes') => {
       const dir = mkdtempSync(join(tmpdir(), 'setup-bridge-'));
       for (const name of ['requests', 'state']) mkdirSync(join(dir, name));
-      if (reply) writeFileSync(join(dir, 'state', 'agent.env'), 'enabled=1\n');
+      if (reply) writeFileSync(join(dir, 'state', 'agent.env'), 'enabled=1\nsigning=1\n');
       const switched: boolean[] = [];
       const requests: string[] = [];
       const timer = setInterval(() => {
@@ -146,6 +146,7 @@ describe('Punkt 2: Zwei-Faktor-Pflicht fuer Admins ab der Einrichtung', () => {
         server: { antivirusPossible: async () => possible, setAntivirus: async enabled => { switched.push(enabled); } } });
       try {
         const before = (await app.inject({ method: 'GET', url: '/api/v1/setup/status' })).json();
+        expect(before.updatesSigned).toBe(reply !== null);
         expect(before.antivirus).toBe(possible);
         const available = before.updatesAvailable;
         const response = await app.inject({ method: 'POST', url: '/api/v1/setup/complete', payload: {
@@ -164,6 +165,7 @@ describe('Punkt 2: Zwei-Faktor-Pflicht fuer Admins ab der Einrichtung', () => {
     expect(await run(undefined, 'approve')).toMatchObject({ status: 201, result: 'off', requests: ['restrict'] });
     expect(await run('on', 'policy_locked')).toEqual({ status: 201, result: 'failed', requests: ['allow'], available: true, audited: false });
     expect(await run('on', null)).toEqual({ status: 201, result: 'unavailable', requests: [], available: false, audited: false });
+    expect(await run('on', 'signing_key_missing')).toMatchObject({ status: 201, result: 'failed', audited: false });
     expect((await run('vielleicht', 'always')).status).toBe(400);
     // Security-Audit I-5: der Virenscanner ist ohne ausdrueckliche Abwahl an -- ausser der Speicher reicht nicht.
     await run('off', 'approve'); expect(scanner).toEqual({ result: 'on', switched: [true] });

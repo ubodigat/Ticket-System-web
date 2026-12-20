@@ -14,6 +14,7 @@ import { UI } from '../ui.js';
 import { SlaSettings, timeZones } from '../sla-settings.js';
 import { ticketCategoryCode } from '../ticket-helpers.js';
 import { AdminBoard } from './core.js';
+import { fillModuleSettings } from './module-settings.js';
 
 // Allgemein, Warten auf Antwort, Fristen und Arbeitszeiten
 async function fillGeneral({ settings, general, companyBranding }) {
@@ -241,6 +242,7 @@ async function fillAccess({ settings, general, isSuper, modal }) {
 async function fillModules({ settings, modal }) {
     q('#sys-module-sla').checked = settings.modules?.sla !== false;
     q('#sys-module-approvals').checked = settings.modules?.approvals !== false;
+    fillModuleSettings(modal, settings);
     q('#sys-module-search').oninput = () => {
         const term = q('#sys-module-search').value.trim().toLocaleLowerCase();
         let visible = 0;

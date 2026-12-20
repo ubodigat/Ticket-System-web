@@ -42,6 +42,7 @@ Contributors: see CONTRIBUTORS.md and CHANGES.md.
     </header>
 
     <main class="container">
+        <div id="announcement-banners" class="announcement-banners" hidden></div>
         <!-- Archiv -->
         <div id="archive-view" class="archive-view">
             <div class="archive-header">
@@ -193,6 +194,10 @@ Contributors: see CONTRIBUTORS.md and CHANGES.md.
                                 <strong>Kategorie</strong>
                                 <div id="m-cat-container"></div>
                             </div>
+                            <div class="meta-item" id="m-location-item" hidden>
+                                <strong data-i18n="location">Standort</strong>
+                                <select id="m-location-edit" data-i18n-aria-label="location" aria-label="Standort"></select>
+                            </div>
                         </div>
 
                         <div id="m-assessment" class="request-assessment" hidden></div>
@@ -211,6 +216,8 @@ Contributors: see CONTRIBUTORS.md and CHANGES.md.
                         <p id="m-desc" class="desc-text"></p>
                         <div id="m-custom-fields-display" class="custom-fields-display" hidden></div>
                         <div id="m-ticket-attachments" class="ticket-attachments"></div>
+                        <div id="m-devices" class="ticket-devices" hidden></div>
+                        <div id="m-feedback" class="ticket-feedback" hidden></div>
                         <div class="kb-linked-solutions" id="m-kb-links" hidden>
                             <div class="kb-linked-head">
                                 <span><i data-lucide="book-open-check"></i><span data-i18n="kbLinkedSolutions">Zugeordnete Lösungen aus der Wissensdatenbank</span></span>

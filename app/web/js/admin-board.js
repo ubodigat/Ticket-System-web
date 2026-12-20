@@ -27,6 +27,7 @@ import './admin/users.js';
 import './admin/user-editor.js';
 import './admin/groups-categories.js';
 import './admin/system-settings.js';
+import './admin/ticket-organisation.js';
 import './admin/updates.js';
 import './admin/backup.js';
 import './admin/backup-target.js';

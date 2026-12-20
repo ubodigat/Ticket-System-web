@@ -8,3 +8,11 @@ Type=oneshot
 ExecStart=/usr/bin/env bash @REPO_DIR@/app/scripts/backup.sh
 Nice=10
 IOSchedulingClass=idle
+# Security-Audit I-25: Haertung wie beim Update-Dienst. Ohne RestrictSUIDSGID, weil die externe Kopie bei Bedarf smbclient
+# per apt nachinstalliert. Ohne ProtectHome: Das Installationsverzeichnis darf unter
+# /home liegen, und Docker liest Plugins und Anmeldedaten aus /root/.docker.
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true

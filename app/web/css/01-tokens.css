@@ -24,12 +24,13 @@ Contributors: see CONTRIBUTORS.md and CHANGES.md.
     --bg2: #131a2a;
     --text: #e8ecf1;
     --text-sec: #a7b0c4;
-    --card-bg: rgba(255, 255, 255, 0.05);
-    --card-hover: rgba(255, 255, 255, 0.08);
+    /* Flaechen sind fast deckend: Der Hintergrund (Sterne, Verlauf) bleibt nur an den Raendern sichtbar. */
+    --card-bg: rgba(27, 33, 51, 0.96);
+    --card-hover: rgba(36, 43, 64, 0.97);
     --border: rgba(255, 255, 255, 0.1);
-    --glass: rgba(20, 25, 40, 0.75);
-    --topbar-admin-bg: rgba(13, 20, 34, 0.94);
-    --field-bg: var(--card-bg);
+    --glass: rgba(17, 22, 35, 0.95);
+    --topbar-admin-bg: rgba(13, 20, 34, 0.97);
+    --field-bg: rgba(31, 38, 58, 0.97);
     --shadow: rgba(0, 0, 0, 0.4);
 
     /* Akzent (wird von Settings.apply() aus der gewählten Farbe gesetzt) */
@@ -142,8 +143,9 @@ Contributors: see CONTRIBUTORS.md and CHANGES.md.
     --card-bg: #ffffff;
     --card-hover: #f8fafc;
     --border: #e2e8f0;
-    --glass: rgba(255, 255, 255, 0.85);
-    --topbar-admin-bg: rgba(255, 255, 255, 0.94);
+    --glass: rgba(255, 255, 255, 0.96);
+    --topbar-admin-bg: rgba(255, 255, 255, 0.97);
+    --field-bg: #ffffff;
     --shadow: rgba(15, 23, 42, 0.12);
     --primary-grad: linear-gradient(135deg, #7c3aed, #4338ca);
 

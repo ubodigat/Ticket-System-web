@@ -102,6 +102,7 @@ Object.assign(Store, {
         anonymizedAt: t.anonymized_at || null,
         customFieldValues: t.custom_fields_json ? JSON.parse(t.custom_fields_json) : {},
         impact: Number(t.impact) || null,
+        locationId: t.location_id || null,
         urgency: Number(t.urgency) || null,
         approvals: t.approval_status ? [{
             status: t.approval_status,
@@ -250,13 +251,16 @@ Object.assign(Store, {
                 type: t.isMajorIncident ? 'incident' : 'ticket',
                 incident_notice: t.isMajorIncident && t.incidentNotice ? t.incidentNotice : undefined,
                 custom_fields: t.customFieldValues && Object.keys(t.customFieldValues).length ? t.customFieldValues : undefined,
-                on_behalf_of_user_id: t.onBehalfOfUserId || undefined
+                on_behalf_of_user_id: t.onBehalfOfUserId || undefined,
+                location_id: t.locationId || undefined,
+                device_id: t.deviceId || undefined
             })
         }).catch(() => null);
         if (!res || !res.ok) {
             const problem = await res?.json().catch(() => null);
             Store.lastError = ['custom_field_required', 'custom_field_invalid'].includes(problem?.error) && typeof problem.field === 'string'
                 ? Lang.format(problem.error === 'custom_field_required' ? 'customFieldRequiredNamed' : 'customFieldInvalidNamed', { field: problem.field })
+                : ['location_required', 'invalid_location', 'invalid_device'].includes(problem?.error) ? Store.moduleErrorMessage(problem.error)
                 : Lang.t(res?.status === 429 ? 'tooManyRequestsWait' : 'ticketCreateFailed');
             return null;
         }

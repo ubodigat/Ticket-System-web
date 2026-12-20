@@ -36,7 +36,7 @@ Arbeitsspeicher der App lesen und damit entschlüsselte Daten sehen.
 | 3 | Nur Superadmins vergeben Rollen und Zusatzrechte; Admins mit „Benutzerverwaltung“ verwalten nur Konten der Rolle „Benutzer“ (`users.ts`, `grantsPrivileges`); Step-up (Passwort + zweiter Faktor) vor Update, Rollback, Sicherung, Wiederherstellung, Änderung der Erreichbarkeit und der Löschregeln; Zahlen je Person in Auswertungen nur nach Freigabe durch einen Superadmin |
 | 4 | Widerrufbare, serverseitige Sitzungen mit Leerlauf- und Gesamtablauf, Zwei-Faktor-Pflicht wählbar für alle Konten (Voreinstellung im Setup), nur für Admins oder gar nicht, Step-up für folgenreiche Aktionen, Hinweis per E-Mail bei Anmeldung in einem neuen Browser; geänderte Löschregeln greifen erst nach 24 Stunden, Protokolle haben Mindestfristen |
 | 5 | Feldverschlüsselung (AES-256-GCM, siehe [Kryptografie](CRYPTOGRAPHY.md)), Dateiverschlüsselung von MariaDB (Tabellen, Logs, temporäre Dateien), asymmetrisch und quantensicher verschlüsselte Datensicherungen ohne Schlüsselmaterial, Signatur jeder Datensicherung (ML-DSA-87) gegen Austausch am Ablageort, KEK nur im Wiederherstellungs-Kit |
-| 6 | Auf Digest gepinnte Images, tägliche Sicherheitsupdates der Systempakete (`refresh-packages.sh`, nur für den schon laufenden Code), auf Commit-SHA gepinnte Actions, Installationsmanifest mit Hash, Online-Update in der Voreinstellung nur nach Freigabe durch root je Update (genau ein Commit, einmalig, höchstens 24 h), bei dauerhaft aktivierten Updates nach Bestätigung durch einen Superadmin mit Passwort und zweitem Faktor, immer mit SHA-256-Prüfung aller Dateien gegen das Manifest, Build-Kontext als Positivliste (`.dockerignore`), Laufzeit-Image ohne Dev-Abhängigkeiten, keine Installationsskripte von npm-Paketen beim Bauen, `npm audit`, OSV-Scan und Scan des fertigen Images in der CI, Stücklisten (SBOM) und Herkunftsnachweis |
+| 6 | Auf Digest gepinnte Images, tägliche Sicherheitsupdates der Systempakete (`refresh-packages.sh`, nur für den schon laufenden Code), auf Commit-SHA gepinnte Actions, Installationsmanifest mit Hash, Online-Update in der Voreinstellung nur nach Freigabe durch root je Update (genau ein Commit, einmalig, höchstens 24 h), dauerhaft aktivierte Updates nur mit hinterlegten Schlüsseln des Herausgebers und zwei Signaturen je Version (OpenPGP und ML-DSA-87 am Release-Tag) nach Bestätigung durch einen Superadmin mit Passwort und zweitem Faktor, kein Wechsel der MariaDB-Reihe ohne Freigabe durch root, immer mit SHA-256-Prüfung aller Dateien gegen das Manifest, Build-Kontext als Positivliste (`.dockerignore`), Laufzeit-Image ohne Dev-Abhängigkeiten, keine Installationsskripte von npm-Paketen beim Bauen, `npm audit`, OSV-Scan und Scan des fertigen Images in der CI, Stücklisten (SBOM) und Herkunftsnachweis |
 | 7 | Sicherungen zusätzlich mit ML-KEM-1024, TLS 1.3 mit X25519MLKEM768, sonst AES-256; was sich noch nicht umstellen lässt, steht unter [Kryptografie](CRYPTOGRAPHY.md#schutz-vor-quantencomputern) |
 
 ## 4. Annahmen
@@ -74,14 +74,20 @@ Arbeitsspeicher der App lesen und damit entschlüsselte Daten sehen.
   Internet betreibt, setzt dafür einen Anbieter oder eine Firewall davor.
 - Sind Online-Updates dauerhaft aktiviert, entfällt die Freigabe durch root. Wer ein Superadmin-Konto samt
   zweitem Faktor übernimmt, kann dann ein Update auf einen neueren Stand von `origin/main` auslösen, aber
-  keinen anderen Code angeben. Wer das nicht möchte, lässt Updates deaktiviert.
-- Versionen sind nicht signiert. Die Echtheit eines Updates stützt sich auf GitHub, HTTPS und die Freigabe (Version und
-  Commit werden vorher angezeigt). Die Manifestprüfung erkennt Übertragungsfehler und am Manifest vorbei geänderte Dateien,
-  nicht ein übernommenes GitHub-Konto: Wer nach `main` schreiben kann, kann auch das Manifest anpassen und damit Code auf
-  jeden Server bringen, der das Update einspielt. Dagegen helfen Zwei-Faktor-Anmeldung und Branch-Schutz auf GitHub sowie
-  deaktivierte Online-Updates mit eigener Prüfung der Änderungen vor jeder Freigabe.
-- Auch der Installationsbefehl im README stammt aus demselben Repository wie der Code. Er schützt vor Übertragungsfehlern,
-  nicht vor einem verfälschten Repository.
+  keinen anderen Code angeben; auch dieser Stand muss vom Herausgeber signiert sein. Wer das nicht möchte, lässt Updates
+  deaktiviert.
+- Ohne hinterlegte Signaturschlüssel stützt sich die Echtheit eines Updates auf die Freigabe durch root (Version und Commit
+  werden vorher angezeigt) sowie auf GitHub und HTTPS. Die Manifestprüfung erkennt Übertragungsfehler und am Manifest
+  vorbei geänderte Dateien, nicht ein übernommenes GitHub-Konto. Dauerhaft aktivierte Updates gibt es deshalb nur mit
+  Schlüsseln (Security-Audit R-38); die Oberfläche weist auf fehlende Schlüssel hin.
+- Die Schlüssel des Herausgebers kommen bei einer Installation über den README-Befehl aus demselben Repository wie der Code.
+  Davor, dass schon die erste Installation verfälscht ist, schützt nur der Vergleich des Fingerabdrucks mit einer
+  unabhängigen Stelle oder ein Installationsbefehl für ein signiertes Release von dort
+  ([Release erstellen](OPERATIONS.md#release-erstellen-maintainer)).
+- Die Signaturen belegen, dass der Herausgeber eine Version freigegeben hat, nicht dass sie fehlerfrei ist. Wer den Rechner
+  des Herausgebers samt beiden Passphrasen übernimmt, kann gültige Versionen veröffentlichen.
+- Ein Wechsel der MariaDB-Reihe lässt sich nicht zurücknehmen. Updater, `verify-and-pull.sh` und Installer verlangen dafür
+  eine Freigabedatei von root; wer den Wechsel freigibt, sollte vorher sichern ([MariaDB-Version](OPERATIONS.md#mariadb-version)).
 - Ein Host-Dienst (systemd), der Updater, nimmt Aufträge der App über ein Austauschverzeichnis an.
   Er prüft jeden Wert erneut und akzeptiert keine Pfade, Befehle oder freien Text. Ob Updates aktiviert
   sind, steht in `/etc/ticket-system-updater/policy` (nur root schreibt). Die App darf diese Einstellung
@@ -122,8 +128,8 @@ Arbeitsspeicher der App lesen und damit entschlüsselte Daten sehen.
 - TOTP schützt nicht vor einer nachgebauten Anmeldeseite, die den Code sofort weiterreicht. Dagegen helfen nur Passkeys.
 - Ist die automatische Übernahme von Dependabot-Updates eingeschaltet, gelangen kleine Updates ohne menschliche Prüfung
   nach `main`. Davor stehen eine Wartezeit von 7 Tagen (npm, außer bei Sicherheitslücken), die komplette CI und feste
-  Regeln. Ein unauffällig manipuliertes Paket kann das überstehen. Auf einen Server kommt es, sobald dort jemand das Update
-  startet oder freigibt.
+  Regeln. Ein unauffällig manipuliertes Paket kann das überstehen. Auf Server mit hinterlegten Schlüsseln kommt es erst,
+  wenn der Herausgeber den Stand prüft und als Release signiert; ohne Schlüssel erst mit der Freigabe durch root.
 - Mehrmandantenfähigkeit mit strikter Trennung ist nicht vorgesehen.
 
 ## 6. Prüfungen

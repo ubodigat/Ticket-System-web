@@ -237,6 +237,7 @@ export const SETUP_JS = `const TEXT = {
     updatesOnText: 'Neue Versionen spielst du direkt in der Oberfläche ein. Vorher werden alle Dateien geprüft und die Datenbank gesichert.',
     updatesOffTitle: 'Online-Updates ausgeschaltet lassen',
     updatesOffText: 'Jedes Update muss zuerst als root auf dem Server freigegeben werden. Das ist die strengere Wahl.',
+    updatesUnsigned: 'Nicht möglich: Auf diesem Server ist kein Signaturschlüssel des Herausgebers hinterlegt. Neue Versionen lassen sich deshalb nicht auf ihre Herkunft prüfen, und jedes Update braucht eine Freigabe durch root.',
     submit: 'Einrichtung abschließen',
     otherLanguage: 'English',
     passwordsDiffer: 'Die Passwörter stimmen nicht überein.',
@@ -303,6 +304,7 @@ export const SETUP_JS = `const TEXT = {
     updatesOnText: 'You install new versions directly in the interface. All files are verified and the database is backed up first.',
     updatesOffTitle: 'Leave online updates off',
     updatesOffText: 'Every update must first be approved as root on the server. This is the stricter choice.',
+    updatesUnsigned: 'Not possible: no publisher signing key is stored on this server. New versions cannot be checked for their origin, so every update needs approval by root.',
     submit: 'Complete setup',
     otherLanguage: 'Deutsch',
     passwordsDiffer: 'The passwords do not match.',
@@ -336,6 +338,7 @@ const browserLang = String((navigator.languages && navigator.languages[0]) || na
 let lang = browserLang.startsWith('de') ? 'de' : 'en';
 const t = key => TEXT[lang][key] || TEXT.de[key] || key;
 let antivirusState = null;
+let updatesUnsigned = false;
 
 const password = document.getElementById('adminPassword');
 const passwordRequirements = document.getElementById('setup-password-requirements');
@@ -355,6 +358,7 @@ const applyLanguage = () => {
   document.querySelectorAll('[data-t]').forEach(node => { node.textContent = t(node.dataset.t); });
   document.querySelectorAll('[data-t-title]').forEach(node => { node.title = t(node.dataset.tTitle); });
   if (antivirusState === 'no_memory') document.getElementById('setup-antivirus-text').textContent = t('antivirusNoMemory');
+  if (updatesUnsigned) document.getElementById('setup-updates-text').textContent = t('updatesUnsigned');
   const toggle = document.getElementById('setup-lang');
   toggle.textContent = t('otherLanguage');
   toggle.lang = lang === 'de' ? 'en' : 'de';
@@ -377,6 +381,13 @@ const el = (tag, text, className) => { const node = document.createElement(tag);
 fetch('/api/v1/setup/status').then(res => res.json()).then(status => {
   const updates = document.getElementById('setup-updates');
   updates.hidden = updates.disabled = !status.updatesAvailable;
+  // Dauerhafte Online-Updates nur mit Signaturschluessel des Herausgebers (Security-Audit R-38).
+  if (status.updatesAvailable && !status.updatesSigned) {
+    const [on, off] = updates.querySelectorAll('input');
+    on.disabled = off.checked = true;
+    updatesUnsigned = true;
+    document.getElementById('setup-updates-text').textContent = t('updatesUnsigned');
+  }
   const antivirus = form.elements.antivirus;
   antivirusState = status.antivirus;
   if (status.antivirus === 'unavailable') document.getElementById('setup-antivirus').hidden = true;

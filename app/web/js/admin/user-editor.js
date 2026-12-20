@@ -28,7 +28,13 @@ Object.assign(AdminBoard, {
             ['categoryFaq', 'permCategoryFaq', 'permCategoryFaqHint']] },
         { key: 'modules', icon: 'blocks', label: 'permGroupModules', items: [
             ['approvals', 'decideApprovals', null, 'approvals'], ['settingsApprovals', 'permSettingsApprovals', 'permSettingsApprovalsHint', 'approvals'],
-            ['settingsSla', 'permSettingsSla', 'permSettingsSlaHint', 'sla']] },
+            ['settingsSla', 'permSettingsSla', 'permSettingsSlaHint', 'sla'],
+            ['devices', 'permDevices', 'permDevicesHint', 'devices'],
+            ['devicesLifecycle', 'permDevicesLifecycle', 'permDevicesLifecycleHint', 'devices'], ['deviceLabels', 'permDeviceLabels', 'permDeviceLabelsHint', 'devices'],
+            ['deviceAudits', 'permDeviceAudits', 'permDeviceAuditsHint', 'devices'], ['deviceMaintenance', 'permDeviceMaintenance', 'permDeviceMaintenanceHint', 'devices'],
+            ['deviceContracts', 'permDeviceContracts', 'permDeviceContractsHint', 'devices'], ['settingsDevices', 'permSettingsDevices', 'permSettingsDevicesHint', 'devices'],
+            ['announcements', 'permAnnouncements', 'permAnnouncementsHint', 'announcements'],
+            ['satisfactionReports', 'permSatisfaction', 'permSatisfactionHint', 'satisfaction']] },
         { key: 'settings', icon: 'sliders', label: 'permGroupSettings', items: [
             ['settingsGeneral', 'permSettingsGeneral', 'permSettingsGeneralHint'], ['settingsTicketForm', 'permSettingsTicketForm', 'permSettingsTicketFormHint'],
             ['settingsCategories', 'permSettingsCategories', 'permSettingsCategoriesHint'], ['settingsCompany', 'permSettingsCompany', 'permSettingsCompanyHint'],
@@ -92,7 +98,9 @@ Object.assign(AdminBoard, {
         const currentUser = await Store.currentUser();
         const isSuper = currentUser?.role === 'superadmin';
         const canSetValidity = isSuper || !!currentUser?.canManageUsers;
-        const [allUsers, groups] = await Promise.all([Store.getUsers(), Store.getGroups()]);
+        const [allUsers, groups, allLocations] = await Promise.all([Store.getUsers(), Store.getGroups(), Store.getLocations(true)]);
+        // Archivierte Standorte nur, wenn die Person ihnen noch angehoert.
+        const locations = allLocations.filter(location => !location.archived || (user?.locationIds || []).includes(location.id));
         const profile = user?.profile || {};
         const workDays = profile.work_days || {};
         const DAYS = [1, 2, 3, 4, 5, 6, 0];
@@ -162,6 +170,7 @@ Object.assign(AdminBoard, {
                     </div>
                     <div class="field"><label>${Utils.esc(Lang.t('supervisor'))}</label><div id="uw-supervisor"></div><p class="hint">${Utils.esc(Lang.t('uwSupervisorHint'))}</p></div>
                     <div class="field"><label>${Utils.esc(Lang.t('userGroupsLabel'))}</label><div id="uw-groups"></div></div>
+                    <div class="field"><label>${Utils.esc(Lang.t('locationsTab'))}</label><div id="uw-locations"></div><p class="hint">${Utils.esc(Lang.t(locations.length ? 'uwLocationsHint' : 'uwLocationsNone'))}</p></div>
                 </section>
                 <section class="wizard-page" data-page="contact" hidden>
                     <div class="form-grid">
@@ -215,6 +224,8 @@ Object.assign(AdminBoard, {
             allUsers.filter(u => u.id !== user?.id && !u.accountArchived).map(u => ({ value: u.id, label: u.name || u.username })),
             user?.supervisorUserId || '', null, { single: true, emptyLabel: Lang.t('none') });
         const groupPicker = UI.createMultiSelect($('#uw-groups'), groups.map(g => ({ value: g.id, label: g.label || g.name })), user?.groupIds || [], null, { emptyLabel: Lang.t('none') });
+        const locationPicker = UI.createMultiSelect($('#uw-locations'), locations.map(location => ({ value: location.id, label: location.archived ? `${location.name} (${Lang.t('archived')})` : location.name })),
+            user?.locationIds || [], null, { emptyLabel: Lang.t('none') });
 
         // Passwort: erzeugen (sichtbar, damit es weitergegeben werden kann) und ein-/ausblenden.
         $('#uw-pass-generate').onclick = async () => {
@@ -292,7 +303,7 @@ Object.assign(AdminBoard, {
                 role: role(), validityText: canSetValidity ? $('#uw-valid-until').value.trim() : '', ldap: isSuper && role() !== 'superadmin' ? !!$('#uw-ldap')?.checked : !!user?.ldapLoginEnabled,
                 department: $('#uw-department').value.trim(), jobTitle: $('#uw-job-title').value.trim(), officeLocation: $('#uw-office').value.trim(),
                 phone: $('#uw-phone').value.trim(), mobile: $('#uw-mobile').value.trim(),
-                supervisorUserId: supervisorPicker.getValue() || null, groupIds: groupPicker.getValue() || [],
+                supervisorUserId: supervisorPicker.getValue() || null, groupIds: groupPicker.getValue() || [], locationIds: locationPicker.getValue() || [],
                 entryDateText: $('#uw-entry-date').value.trim(),
                 profile: {
                     building: $('#uw-building').value.trim(), room: $('#uw-room').value.trim(),
@@ -333,6 +344,7 @@ Object.assign(AdminBoard, {
             const data = collect();
             const nameOf = id => { const u = allUsers.find(x => x.id === id); return u ? (u.name || u.username) : ''; };
             const groupNames = data.groupIds.map(id => groups.find(g => g.id === id)).filter(Boolean).map(g => g.label || g.name).join(', ');
+            const locationNames = data.locationIds.map(id => Store.locationName(locations, id)).filter(Boolean).join(', ');
             const schedule = DAYS.filter(day => data.profile.work_days[day]).map(day => `${dayName(day)} ${data.profile.work_days[day].start}–${data.profile.work_days[day].end}`).join(', ');
             const rights = data.role === 'admin' && isSuper ? AdminBoard.PERMISSION_GROUPS.map(group => {
                 const granted = group.items.filter(([key]) => AdminBoard.ADMIN_FLAGS.includes(key) ? data[key] : data.permissions[key]).map(([, label]) => Lang.t(label));
@@ -356,7 +368,7 @@ Object.assign(AdminBoard, {
                 ${section('org', 'uwStepOrg', [
                     ['uwDepartment', data.department], ['jobTitle', data.jobTitle], ['uwOffice', data.officeLocation],
                     ['uwBuilding', data.profile.building], ['uwRoom', data.profile.room], ['uwEmployeeNumber', data.profile.employee_number],
-                    ['uwCostCenter', data.profile.cost_center], ['uwEntryDate', data.entryDateText], ['supervisor', nameOf(data.supervisorUserId)], ['userGroupsLabel', groupNames]
+                    ['uwCostCenter', data.profile.cost_center], ['uwEntryDate', data.entryDateText], ['supervisor', nameOf(data.supervisorUserId)], ['userGroupsLabel', groupNames], ['locationsTab', locationNames]
                 ])}
                 ${section('contact', 'uwStepContact', [
                     ['phone', data.phone], ['mobile', data.mobile], ['uwWorkDays', schedule], ['uwAvailability', data.profile.availability_note]
@@ -416,7 +428,7 @@ Object.assign(AdminBoard, {
             const validityVal = parseDate(data.validityText);
             const users = await Store.getUsers();
             const fields = {
-                name: data.name, email: data.email, groupIds: data.groupIds, supervisorUserId: data.supervisorUserId,
+                name: data.name, email: data.email, groupIds: data.groupIds, locationIds: data.locationIds, supervisorUserId: data.supervisorUserId,
                 department: data.department, phone: data.phone, mobile: data.mobile, jobTitle: data.jobTitle, officeLocation: data.officeLocation,
                 profile: data.profile
             };

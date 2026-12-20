@@ -183,6 +183,9 @@ async function processTickets(deps: RetentionDeps, rule: TicketRule, now: Date):
     } else {
       for (const table of TICKET_CONTENT) await trx.deleteFrom(table).where('ticket_id', 'in', ids).execute();
       await trx.updateTable('ticket_kb_links').set({ linked_by_user_id: null }).where('ticket_id', 'in', ids).execute();
+      // Die Bewertung bleibt fuer die Auswertung, Person und Kommentar nicht.
+      await trx.updateTable('ticket_feedback').set({ user_id: null, comment_enc: null }).where('ticket_id', 'in', ids).execute();
+      await trx.updateTable('ticket_devices').set({ linked_by_user_id: null }).where('ticket_id', 'in', ids).execute();
       for (const id of ids) {
         await trx.updateTable('tickets').set({
           title: fieldCipher.encryptField('Anonymisiert', titleDek!, context(id, 'title')),

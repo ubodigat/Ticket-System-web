@@ -18,6 +18,7 @@ import './store/knowledge.js';
 import './store/logs.js';
 import './store/notifications.js';
 import './store/attachments.js';
+import './store/organisation.js';
 import { Store } from './store/core.js';
 
 export { Store };

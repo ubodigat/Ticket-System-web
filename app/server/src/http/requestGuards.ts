@@ -59,12 +59,13 @@ export function invalidRouteParam(params: unknown): string | null {
 
 // --- Antwort-Header ---
 // Geraetefunktionen, die die Oberflaeche nicht braucht, sind aus -- auch fuer eingeschleusten Code. Passkeys,
-// Vollbild und "In die Zwischenablage kopieren" bleiben der eigenen Seite erlaubt.
+// Vollbild, "In die Zwischenablage kopieren" und die Kamera (Code-Scan in der Geraeteverwaltung) bleiben der
+// eigenen Seite erlaubt.
 export const PERMISSIONS_POLICY = [
-  ...['accelerometer', 'autoplay', 'bluetooth', 'browsing-topics', 'camera', 'display-capture', 'encrypted-media', 'gamepad', 'geolocation',
+  ...['accelerometer', 'autoplay', 'bluetooth', 'browsing-topics', 'display-capture', 'encrypted-media', 'gamepad', 'geolocation',
     'gyroscope', 'hid', 'idle-detection', 'local-fonts', 'magnetometer', 'microphone', 'midi', 'otp-credentials', 'payment',
     'picture-in-picture', 'screen-wake-lock', 'serial', 'storage-access', 'usb', 'window-management', 'xr-spatial-tracking'].map(name => `${name}=()`),
-  ...['clipboard-write', 'fullscreen', 'publickey-credentials-create', 'publickey-credentials-get'].map(name => `${name}=(self)`)
+  ...['camera', 'clipboard-write', 'fullscreen', 'publickey-credentials-create', 'publickey-credentials-get'].map(name => `${name}=(self)`)
 ].join(', ');
 
 // Antworten der API enthalten personenbezogene Daten: nirgends zwischenspeichern, ausser eine Route erlaubt es

@@ -18,13 +18,15 @@ Object.assign(Store, {
     // bleibt ein reines Browser-/Geräte-Setting ohne DB-Bezug.
     // Systemeinstellungen > Module (Server: domain/modules.ts). Deaktivierte Module sind in der
     // Oberflaeche nicht vorhanden; Elemente mit data-module blendet style.css ueber diese Klassen aus.
-    modules: { sla: true, approvals: true },
+    // Spaeter hinzugekommene Module (Geraete, Umfrage, Ankuendigungen) sind erst nach dem Einschalten aktiv.
+    modules: { sla: true, approvals: true, devices: false, satisfaction: false, announcements: false },
     // Felder der Konto-Selbstverwaltung (Server: domain/adminPermissions.ts SELF_SERVICE_FIELDS).
     SELF_SERVICE_FIELDS: ['name', 'email', 'department', 'phone', 'mobile', 'jobTitle', 'officeLocation',
         'building', 'room', 'employeeNumber', 'costCenter', 'entryDate', 'workDays', 'availability'],
     applyModules: (raw = {}) => {
         // Der Server liefert den aufgeloesten Stand.
-        Store.modules = { sla: raw?.sla !== false, approvals: raw?.approvals !== false };
+        Store.modules = { sla: raw?.sla !== false, approvals: raw?.approvals !== false,
+            devices: raw?.devices === true, satisfaction: raw?.satisfaction === true, announcements: raw?.announcements === true };
         Object.entries(Store.modules).forEach(([key, on]) => document.documentElement.classList.toggle(`module-off-${key}`, !on));
         return Store.modules;
     },
@@ -127,6 +129,8 @@ Object.assign(Store, {
                 ...(cfg.securityConfig || {})
             };
             settings.timeTrackingConfig = cfg.timeTrackingConfig || {};
+            settings.deviceConfig = cfg.deviceConfig || {};
+            settings.satisfactionConfig = cfg.satisfactionConfig || {};
             settings.notificationConfig = {
                 ...(settings.notificationConfig || {}),
                 ...(cfg.notificationConfig || {})

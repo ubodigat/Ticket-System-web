@@ -19,7 +19,7 @@ Wer verantwortungsvoll meldet, wird auf Wunsch in [CONTRIBUTORS.md](../app/docs/
 
 ## Unterstützte Versionen
 
-Sicherheitskorrekturen gibt es für den neuesten Stand von `main`.
+Sicherheitskorrekturen gibt es für den jeweils neuesten signierten Release-Tag und für `main`.
 Installationen sollten über das Online-Update oder den Installer aktuell gehalten werden.
 
 ## Weiterführende Dokumente

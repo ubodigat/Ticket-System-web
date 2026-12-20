@@ -22,6 +22,7 @@ import { isAccountExpired, isValidAccountDate } from '../../../domain/accountVal
 import { hashPassword } from '../../../domain/passwordHash.js';
 import { newPasswordFailures } from '../../../domain/passwordBlocklist.js';
 import { SELF_SERVICE_PROFILE_KEYS, userPermissionsSchema } from '../../../domain/adminPermissions.js';
+import { locationIdsExist, replaceUserLocations } from '../../../domain/locations.js';
 import { type UsersRouteDeps, loadContactDeks, encryptContactField, parseJsonObject, type UserHelpers } from './shared.js';
 import { bilingual, localize, userLanguage } from '../../../domain/userLanguage.js';
 
@@ -38,6 +39,8 @@ const createUserSchema = z.object({
   role: z.enum(['user', 'admin', 'superadmin']),
   // Gruppenzugehoerigkeiten (beliebig viele, siehe Tabelle user_groups).
   group_ids: z.array(z.string().trim().min(1).max(36)).max(100).optional(),
+  // Standorte (beliebig viele, siehe Tabelle user_locations).
+  location_ids: z.array(z.string().trim().min(1).max(36)).max(100).optional(),
   department: z.string().trim().max(255).nullable().optional(),
   // Weitere, typischerweise aus einem AD synchronisierbare Kontakt-/Organisationsfelder
   // (telephoneNumber/mobile/title/physicalDeliveryOfficeName) -- gleiches Muster wie department:
@@ -61,6 +64,8 @@ const updateUserSchema = z.object({
   role: z.enum(['user', 'admin']).optional(),
   // Gruppenzugehoerigkeiten (beliebig viele, siehe Tabelle user_groups).
   group_ids: z.array(z.string().trim().min(1).max(36)).max(100).optional(),
+  // Standorte (beliebig viele, siehe Tabelle user_locations).
+  location_ids: z.array(z.string().trim().min(1).max(36)).max(100).optional(),
   // Freitext-Einrichtung/Abteilung (nicht zu verwechseln mit group_ids, der
   // Gruppenzugehörigkeit) -- die UI-seitige Sichtbarkeit beim Selbst-Bearbeiten regelt
   // accountConfig.editable.department (Systemeinstellungen), nicht diese Schema-Prüfung hier;
@@ -177,6 +182,7 @@ export function registerUserAccountRoutes(app: FastifyInstance, deps: UsersRoute
       const office_location_enc = parsed.data.office_location ? encryptContactField(parsed.data.office_location, contactDeks.officeLocation, deps, newId, 'office_location') : null;
 
       if (parsed.data.group_ids && !(await groupIdsExist(parsed.data.group_ids))) return reply.code(400).send({ error: 'invalid_group' });
+      if (parsed.data.location_ids && !(await locationIdsExist(app.db, parsed.data.location_ids))) return reply.code(400).send({ error: 'invalid_location' });
 
       await app.db.insertInto('users').values({
         id: newId,
@@ -206,6 +212,7 @@ export function registerUserAccountRoutes(app: FastifyInstance, deps: UsersRoute
         installation_id: deps.env.INSTALLATION_ID
       }).execute();
       if (parsed.data.group_ids?.length) await replaceUserGroups(newId, parsed.data.group_ids);
+      if (parsed.data.location_ids?.length) await replaceUserLocations(app.db, newId, parsed.data.location_ids);
 
       // Global Audit-Log
       await app.db.insertInto('global_audit_log').values({
@@ -250,6 +257,7 @@ export function registerUserAccountRoutes(app: FastifyInstance, deps: UsersRoute
         if (
           parsed.data.role !== undefined ||
           parsed.data.group_ids !== undefined ||
+          parsed.data.location_ids !== undefined ||
           parsed.data.supervisor_user_id !== undefined ||
           parsed.data.account_archived !== undefined ||
           parsed.data.locked_permanent !== undefined ||
@@ -277,6 +285,7 @@ export function registerUserAccountRoutes(app: FastifyInstance, deps: UsersRoute
       }
 
       if (parsed.data.group_ids !== undefined && !(await groupIdsExist(parsed.data.group_ids))) return reply.code(400).send({ error: 'invalid_group' });
+      if (parsed.data.location_ids !== undefined && !(await locationIdsExist(app.db, parsed.data.location_ids))) return reply.code(400).send({ error: 'invalid_location' });
       const updates: Record<string, unknown> = { updated_at: mysqlTimestamp() };
       let previousEmail: string | null = null;
       if (parsed.data.name !== undefined) {
@@ -385,6 +394,7 @@ export function registerUserAccountRoutes(app: FastifyInstance, deps: UsersRoute
 
       await app.db.updateTable('users').set(updates).where('id', '=', id).execute();
       if (canManageUsers && parsed.data.group_ids !== undefined) await replaceUserGroups(id, parsed.data.group_ids);
+      if (canManageUsers && parsed.data.location_ids !== undefined) await replaceUserLocations(app.db, id, parsed.data.location_ids);
 
       if (previousEmail) {
         await app.db.insertInto('global_audit_log').values({

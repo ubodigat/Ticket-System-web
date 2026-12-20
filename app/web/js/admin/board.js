@@ -21,7 +21,7 @@ Object.assign(AdminBoard, {
     orderTopbar: () => {
         const nav = q('.topbar-right');
         if (!nav) return;
-        ['btn-to-dash', 'btn-archive', 'btn-global-logs', 'btn-manage-users', 'btn-sys-settings', 'btn-todos', 'btn-notifications', 'theme-toggle', 'btn-settings', 'logout'].forEach(id => {
+        ['btn-to-dash', 'btn-archive', 'btn-inventory', 'btn-global-logs', 'btn-manage-users', 'btn-sys-settings', 'btn-todos', 'btn-notifications', 'theme-toggle', 'btn-settings', 'logout'].forEach(id => {
             const el = q(`#${id}`);
             if (el && el.parentElement === nav) nav.appendChild(el);
         });
@@ -194,7 +194,9 @@ Object.assign(AdminBoard, {
                 btnLogs.onclick = AdminBoard.openGlobalLogsModal;
             }
         }
+        AdminBoard.applyModuleNavigation();
         AdminBoard.orderTopbar();
+        AdminBoard.renderAnnouncementBanners().catch(error => console.error(error));
         if (window.lucide) lucide.createIcons();
 
         const reqBoard = q('#requests-board');
@@ -997,6 +999,7 @@ Object.assign(AdminBoard, {
         const extras = [
             ['btn-textblocks', 'message-square-plus', Lang.t('textBlocks'), 'textBlocks', () => AdminBoard.openTextBlocks()],
             ['btn-reports', 'chart-column', Lang.t('reportsTitle'), 'reports', () => AdminBoard.openReports()],
+            ['btn-monitoring', 'activity', Lang.t('monitoringTitle'), 'reports', () => { window.location.href = 'monitoring.html'; }],
             ['btn-kb', 'book-open', Lang.t('knowledgeBase'), 'kb', () => AdminBoard.openKnowledgeBase()],
             ['btn-recurring', 'repeat', Lang.t('recurringTickets'), 'recurring', () => AdminBoard.openRecurring()]
         ];

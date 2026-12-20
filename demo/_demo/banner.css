@@ -1,0 +1,18 @@
+/* Hinweisleiste der Demo (nur unter demo/ eingeblendet). */
+.demo-bar {
+    position: fixed; left: 12px; bottom: 12px; z-index: 9000; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px;
+    max-width: calc(100vw - 24px); padding: 7px 12px; border: 1px solid #4b5563; border-radius: 6px;
+    background: #111827; color: #e5e7eb; font: 12.5px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+.demo-bar strong { color: #fbbf24; letter-spacing: .04em; text-transform: uppercase; font-size: 11px; }
+.demo-bar a { color: #e5e7eb; text-decoration: underline; text-underline-offset: 2px; }
+.demo-bar a:hover { color: #fff; }
+.demo-bar-note { color: #9ca3af; }
+.demo-bar-roles { display: inline-flex; gap: 10px; padding: 0 10px; border-left: 1px solid #374151; border-right: 1px solid #374151; }
+.demo-login { margin-top: 18px; padding: 14px 16px; border: 1px solid var(--border, #d1d5db); border-radius: 8px; text-align: left; font-size: 14px; }
+.demo-login h2 { margin: 0 0 4px; font-size: 15px; }
+.demo-login p { margin: 0 0 8px; }
+.demo-login ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; }
+.demo-login a { color: inherit; }
+.demo-login b { display: inline-block; min-width: 56px; font-family: ui-monospace, monospace; }
+@media print { .demo-bar { display: none; } }
