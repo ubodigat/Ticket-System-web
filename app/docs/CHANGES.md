@@ -2,6 +2,19 @@
 
 ## 20.12.2026 – Manuelles Update übergeht hinterlegte Signaturschlüssel nicht mehr
 
+**Startseite ohne Dateinamen**
+
+- Die Anmeldeseite liegt jetzt direkt unter der Adresse selbst (`https://<adresse>/`). `/index.html` und `/login`
+  leiten dorthin um; Parameter wie `?next=` bleiben erhalten.
+- Installer und Containertest prüfen die Erreichbarkeit jetzt über `/dashboard.html`, weil `/index.html` umleitet.
+
+**Zwei-Faktor-Anmeldung für neue Konten**
+
+- Nach dem Anlegen eines Kontos bietet die Benutzerverwaltung direkt den einmaligen Einrichtungscode für die
+  Zwei-Faktor-Anmeldung an (24 Stunden gültig). Bisher gab es ihn nur über das Schlüssel-Symbol in der Benutzerliste.
+  Ohne Mailversand konnte eine neue Person den zweiten Faktor bei der ersten Anmeldung sonst nicht einrichten.
+- Die Anmeldeseite nennt das Format (`XXXX-XXXX-XXXX`) und wo die Admin-Person den Code erzeugt.
+
 **Sicherheit**
 
 - `verify-and-pull.sh` prüfte mit `gpg --list-keys | grep -q '^pub:'`, ob Schlüssel des Herausgebers hinterlegt

@@ -69,7 +69,7 @@ curl() {
   local url="${!#}"
   printf '%s\n' "$url" >> "$fixture/web-requests"
   if [[ "$url" == */health ]]; then return 1; fi
-  if [[ "$url" == */index.html ]]; then
+  if [[ "$url" == */dashboard.html ]]; then
     if [[ "$PROBE_CASE" == 'starting' && ! -f "$fixture/started" ]]; then
       touch "$fixture/started"; return 7
     fi

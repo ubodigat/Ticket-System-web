@@ -273,16 +273,4 @@ export function registerSetupRoutes(app: FastifyInstance, deps: SetupRouteDeps):
     }
     }
   );
-
-  app.get('/', async (_req, reply) => {
-    const row = await app.db
-      .selectFrom('app_settings')
-      .select('setup_completed_at')
-      .where('id', '=', 1)
-      .executeTakeFirst();
-    if (!row?.setup_completed_at) {
-      return reply.redirect('/setup', 302);
-    }
-    return reply.redirect('/app', 302);
-  });
 }

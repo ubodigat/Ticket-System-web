@@ -472,6 +472,11 @@ Object.assign(AdminBoard, {
             if (request) await AdminBoard.renderRequests();
             else if (q('#user-man-modal.open')) AdminBoard.renderUserManager(viewContext);
             UI.toast(Lang.t(request ? 'uwRequestApprovedToast' : isNew ? 'uwCreatedToast' : 'savedToast'));
+            // Neues Konto: gleich den Einrichtungscode fuer die Zwei-Faktor-Anmeldung anbieten -- ohne ihn (und ohne
+            // Mailversand) kann die Person ihren zweiten Faktor bei der ersten Anmeldung nicht einrichten.
+            const created = (Store.lastCreatedUsers || [])[0];
+            const mayCreateCode = isSuper || (!!currentUser?.canManage2FA && created?.role === 'user');
+            if (created && mayCreateCode) AdminBoard.offerMfaEnrollCode(created);
         };
         $('#uw-next').onclick = () => {
             if (current === 'review') return save();

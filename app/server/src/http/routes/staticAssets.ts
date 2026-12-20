@@ -69,17 +69,35 @@ export function loadWebAssets(root = webRoot()): Map<string, Asset> {
   return assets;
 }
 
+// Immer nachfragen (no-cache), aber nur uebertragen, was sich geaendert hat: nach einem Update passen alle
+// Module sofort zusammen.
+function sendAsset(req: FastifyRequest, reply: FastifyReply, file: Asset) {
+  reply.header('etag', file.etag).header('cache-control', 'no-cache');
+  const known = String(req.headers['if-none-match'] ?? '').split(',').map(tag => tag.trim().replace(/^W\//, ''));
+  if (known.includes(file.etag)) return reply.code(304).send();
+  return reply.type(file.type).send(file.body);
+}
+
+// Die Anmeldeseite liegt unter "/" (ohne Dateinamen in der Adresszeile); siehe Route "/" in auth.ts.
+let loginPage: Asset | undefined;
+export function sendLoginPage(req: FastifyRequest, reply: FastifyReply) {
+  if (!loginPage) return reply.code(404).send({ error: 'not_found' });
+  return sendAsset(req, reply, loginPage);
+}
+
 export function registerStaticAssetRoutes(app: FastifyInstance): void {
   const assets = loadWebAssets();
   if (!assets.has('/dashboard.html')) app.log.error('Oberflaechen-Dateien nicht gefunden');
+  loginPage = assets.get('/index.html');
   for (const [path, file] of assets) {
-    // Immer nachfragen (no-cache), aber nur uebertragen, was sich geaendert hat: nach einem Update passen alle
-    // Module sofort zusammen.
-    app.get(path, async (req: FastifyRequest, reply: FastifyReply) => {
-      reply.header('etag', file.etag).header('cache-control', 'no-cache');
-      const known = String(req.headers['if-none-match'] ?? '').split(',').map(tag => tag.trim().replace(/^W\//, ''));
-      if (known.includes(file.etag)) return reply.code(304).send();
-      return reply.type(file.type).send(file.body);
-    });
+    if (path === '/index.html') continue;
+    app.get(path, async (req: FastifyRequest, reply: FastifyReply) => sendAsset(req, reply, file));
   }
+  // Alte Adresse /index.html dauerhaft auf "/" umleiten; die Abfrage (z. B. ?next=...) bleibt erhalten. Ziel ist
+  // immer derselbe Ursprung -- kein offener Redirect.
+  app.get('/index.html', async (req, reply) => {
+    const url = req.raw.url ?? '';
+    const query = url.includes('?') ? url.slice(url.indexOf('?')) : '';
+    return reply.redirect(`/${query}`, 301);
+  });
 }

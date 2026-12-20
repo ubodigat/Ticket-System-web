@@ -15,6 +15,24 @@ import { Settings } from '../settings.js';
 import { AdminBoard } from './core.js';
 
 Object.assign(AdminBoard, {
+    // Einmaliger Einrichtungscode fuer die Zwei-Faktor-Anmeldung (Schluessel-Symbol in der Benutzerliste und direkt
+    // nach dem Anlegen eines Kontos). Der Server prueft die Berechtigung; der Code wird nur hier einmal angezeigt.
+    offerMfaEnrollCode: (u) => UI.confirm(Lang.format('mfaEnrollCodeConfirm', { username: u.username }), async () => {
+        const res = await fetch(`/api/v2/users/${encodeURIComponent(u.id)}/mfa-enroll-code`, { method: 'POST', credentials: 'same-origin' }).catch(() => null);
+        const payload = await res?.json().catch(() => ({})) || {};
+        if (!res || !res.ok || !payload.code) return UI.toast(Lang.t('mfaEnrollCodeFailed'));
+        const modal = AdminBoard.openDialog({
+            id: 'mfa-enroll-code-modal',
+            title: Lang.t('mfaEnrollCodeTitle'),
+            icon: 'key-round',
+            size: 'sm',
+            body: `<p>${Utils.esc(Lang.format('mfaEnrollCodeIntro', { username: u.username, date: Utils.fmtDate(payload.expires_at) }))}</p>
+                <div class="code-copy"><pre class="update-guide-code backup-hash"><code>${Utils.esc(payload.code)}</code></pre>${AdminBoard.copyButton()}</div>
+                <p class="hint">${Lang.t('mfaEnrollCodeHint')}</p>`
+        });
+        modal.addEventListener('click', AdminBoard.handleCopyClick);
+    }),
+
     // User Manager Logic
     // view: 'users' | 'admins' | 'groups'. Kategorien liegen in den Systemeinstellungen (Querverweis per Symbol).
     openUserManager: async (view = 'users') => {
@@ -258,21 +276,7 @@ Object.assign(AdminBoard, {
             });
 
             const enrollBtn = el.querySelector('.enroll-2fa');
-            if (enrollBtn) enrollBtn.onclick = () => UI.confirm(Lang.format('mfaEnrollCodeConfirm', { username: u.username }), async () => {
-                const res = await fetch(`/api/v2/users/${encodeURIComponent(u.id)}/mfa-enroll-code`, { method: 'POST', credentials: 'same-origin' }).catch(() => null);
-                const payload = await res?.json().catch(() => ({})) || {};
-                if (!res || !res.ok || !payload.code) return UI.toast(Lang.t('mfaEnrollCodeFailed'));
-                const modal = AdminBoard.openDialog({
-                    id: 'mfa-enroll-code-modal',
-                    title: Lang.t('mfaEnrollCodeTitle'),
-                    icon: 'key-round',
-                    size: 'sm',
-                    body: `<p>${Utils.esc(Lang.format('mfaEnrollCodeIntro', { username: u.username, date: Utils.fmtDate(payload.expires_at) }))}</p>
-                        <div class="code-copy"><pre class="update-guide-code backup-hash"><code>${Utils.esc(payload.code)}</code></pre>${AdminBoard.copyButton()}</div>
-                        <p class="hint">${Lang.t('mfaEnrollCodeHint')}</p>`
-                });
-                modal.addEventListener('click', AdminBoard.handleCopyClick);
-            });
+            if (enrollBtn) enrollBtn.onclick = () => AdminBoard.offerMfaEnrollCode(u);
 
             if (el.querySelector('.reset-2fa')) {
                 el.querySelector('.reset-2fa').onclick = () => {

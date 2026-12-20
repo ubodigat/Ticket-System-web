@@ -286,7 +286,7 @@ export function registerDeviceExtraRoutes(app: FastifyInstance, deps: TicketsRou
     const { id } = req.params as { id: string };
     if (!/^[0-9a-f-]{36}$/i.test(id)) return reply.code(404).send({ error: 'not_found' });
     const session = getSession(req);
-    if (!session) return reply.redirect(`/index.html?next=${encodeURIComponent(`/a/${id.toLowerCase()}`)}`, 302);
+    if (!session) return reply.redirect(`/?next=${encodeURIComponent(`/a/${id.toLowerCase()}`)}`, 302);
     const isAdmin = session.role === 'admin' || session.role === 'superadmin';
     return reply.redirect(isAdmin ? `/inventar.html#device/${id.toLowerCase()}` : `/dashboard.html?device=${id.toLowerCase()}`, 302);
   });

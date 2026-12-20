@@ -577,8 +577,8 @@ probe_public_asset() { # url erwarteter_inhaltstyp
 verify_public_web() { # basis-url
   local base_url="$1" attempt file
   for ((attempt = 1; attempt <= 20; attempt++)); do
-    if probe_public_asset "$base_url/index.html" 'text/html'; then break; fi
-    if [[ "$attempt" -eq 20 ]]; then echo "Die Anmeldeseite antwortet nicht: $base_url/index.html" >&2; return 1; fi
+    if probe_public_asset "$base_url/dashboard.html" 'text/html'; then break; fi
+    if [[ "$attempt" -eq 20 ]]; then echo "Die Oberflaeche antwortet nicht: $base_url/dashboard.html" >&2; return 1; fi
     sleep 3
   done
   while IFS= read -r -d '' file; do

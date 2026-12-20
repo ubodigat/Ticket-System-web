@@ -99,7 +99,7 @@ export const Auth = {
         const guard = document.body.dataset.guard;
         if (!guard) return; // Public page
         if (!user) {
-            window.location.href = location.protocol.startsWith('http') ? '/login' : 'index.html';
+            window.location.href = location.protocol.startsWith('http') ? '/' : 'index.html';
             return;
         }
         // Admin page accessible by admin AND superadmin

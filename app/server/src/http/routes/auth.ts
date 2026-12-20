@@ -28,6 +28,7 @@ import { hashPassword } from '../../domain/passwordHash.js';
 import { legalLinksFromConfig } from '../../domain/legalLinks.js';
 import { notifyNewDevice } from '../../domain/signInNotice.js';
 import { secondFactorWait, noteSecondFactorFailure, clearSecondFactorFailures } from '../../domain/secondFactorThrottle.js';
+import { sendLoginPage } from './staticAssets.js';
 
 const loginSchema = z.object({
   username: z.string().trim().min(1).max(64),
@@ -307,11 +308,19 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRouteDeps): v
     await issueSession({ db }, deps, req, reply, user, await loadSecurityPolicy(db));
     return { success: true, user: await decryptUser(app, deps, user) };
   });
+  // Startseite: vor der Einrichtung das Setup, angemeldet die eigene Oberflaeche, sonst direkt die Anmeldeseite --
+  // ohne Dateinamen in der Adresszeile (/index.html leitet hierher um, siehe staticAssets.ts).
+  app.get('/', async (req, reply) => {
+    if (!(await setupCompleted(app))) return reply.redirect('/setup', 302);
+    const user = await currentUser(req, app, deps);
+    if (user) return reply.redirect('/app', 302);
+    return sendLoginPage(req, reply);
+  });
   app.get('/login', async (req, reply) => {
     if (!(await setupCompleted(app))) return reply.redirect('/setup', 302);
     const user = await currentUser(req, app, deps);
     if (user) return reply.redirect('/app', 302);
-    return reply.redirect('/index.html', 302);
+    return reply.redirect('/', 302);
   });
 
   // Security-Audit R-11: Nach 10 Fehlversuchen antworteten bisher nur existierende Konten mit 429 --

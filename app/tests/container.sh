@@ -38,7 +38,7 @@ status() { # url [weitere curl-optionen]
 }
 wait_for_app() {
   for _ in $(seq 1 60); do
-    [[ "$(status "https://localhost:$PORT/index.html")" == 200 ]] && return 0
+    [[ "$(status "https://localhost:$PORT/dashboard.html")" == 200 ]] && return 0
     sleep 2
   done
   fail "Die Oberflaeche antwortet nicht mehr"
@@ -71,7 +71,7 @@ step "TLS nur ab 1.3 und mit quantensicherem Schluesselaustausch"
 tls_client() { compose exec -T --user 10002:10002 app openssl s_client -connect 127.0.0.1:8443 -servername localhost "$@" </dev/null 2>&1 || true; }
 tls_client -tls1_3 -groups X25519MLKEM768 > "$WORK/tls.txt"
 grep -q 'Negotiated TLS1.3 group: X25519MLKEM768' "$WORK/tls.txt" || { cat "$WORK/tls.txt" >&2; fail "Kein quantensicherer Schluesselaustausch (X25519MLKEM768)"; }
-[[ "$(status "https://localhost:$PORT/index.html" --tls-max 1.2)" == 000 ]] || fail "TLS 1.2 wird noch angenommen"
+[[ "$(status "https://localhost:$PORT/dashboard.html" --tls-max 1.2)" == 000 ]] || fail "TLS 1.2 wird noch angenommen"
 
 step "Quantensichere Datensicherung: erstellen und mit dem Kit lesen"
 export BACKUP_KIT_PASSPHRASE=ci-passphrase-fuer-das-testkit
@@ -205,10 +205,10 @@ done
 
 step "Eigener Name mit eigenem Zertifikat; die IP-Adresse bleibt erreichbar"
 store_settings '{"web":{"certificate":"custom","address":"helpdesk.example.test"}}'
-[[ "$(curl --silent --output /dev/null --write-out '%{http_code}' --cacert "$WORK/cert.pem" --resolve "helpdesk.example.test:$PORT:127.0.0.1" "https://helpdesk.example.test:$PORT/index.html")" == 200 ]] \
+[[ "$(curl --silent --output /dev/null --write-out '%{http_code}' --cacert "$WORK/cert.pem" --resolve "helpdesk.example.test:$PORT:127.0.0.1" "https://helpdesk.example.test:$PORT/dashboard.html")" == 200 ]] \
   || fail "Eigenes Zertifikat wird nicht ausgeliefert"
 address="$(sed -n 's/^SERVER_ADDRESSES=\([0-9.]*\).*/\1/p' "$APP/config/.env")"
-[[ -n "$address" && "$(status "https://$address:$PORT/index.html")" == 200 ]] || fail "Ueber die IP-Adresse $address nicht erreichbar"
+[[ -n "$address" && "$(status "https://$address:$PORT/dashboard.html")" == 200 ]] || fail "Ueber die IP-Adresse $address nicht erreichbar"
 
 step "Auf Wunsch nur quantensichere Verbindungen"
 store_settings '{"web":{"certificate":"custom","address":"helpdesk.example.test","pqOnly":true}}'
@@ -224,7 +224,7 @@ done
 store_settings '{"web":{"certificate":"custom","address":"helpdesk.example.test"}}'
 
 step "Zertifikat direkt vom Server uebernehmen, ohne Hochladen und ohne Neustart"
-served_with() { curl --silent --output /dev/null --write-out '%{http_code}' --cacert "$1" --resolve "helpdesk.example.test:$PORT:127.0.0.1" "https://helpdesk.example.test:$PORT/index.html" || true; }
+served_with() { curl --silent --output /dev/null --write-out '%{http_code}' --cacert "$1" --resolve "helpdesk.example.test:$PORT:127.0.0.1" "https://helpdesk.example.test:$PORT/dashboard.html" || true; }
 mkdir -p "$WORK/live/first" "$WORK/live/second" "$WORK/live/foreign"
 cp "$WORK/cert.pem" "$WORK/live/first/fullchain.pem"; cp "$WORK/key.pem" "$WORK/live/first/privkey.pem"
 cp "$WORK/cert2.pem" "$WORK/live/second/fullchain.pem"; cp "$WORK/key2.pem" "$WORK/live/second/privkey.pem"
@@ -330,7 +330,7 @@ step "Virenscanner einschalten: die Oberflaeche bleibt dabei durchgehend erreich
 store_settings '{"web":{"certificate":"internal"},"antivirus":{"enabled":true,"activated":false}}'
 ready=false
 for _ in $(seq 1 60); do
-  [[ "$(status "https://localhost:$PORT/index.html")" == 200 ]] || fail "Oberflaeche faellt waehrend des Einschaltens aus"
+  [[ "$(status "https://localhost:$PORT/dashboard.html")" == 200 ]] || fail "Oberflaeche faellt waehrend des Einschaltens aus"
   if compose exec -T --user 10001:10001 app grep -q '"activated": true' /data/server/server.json; then ready=true; break; fi
   sleep 10
 done

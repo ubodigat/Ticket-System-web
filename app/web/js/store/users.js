@@ -177,6 +177,8 @@ Object.assign(Store, {
         const before = Store._usersSnapshot || Store.cloneUserList(await Store.getUsers());
         const beforeById = new Map(before.map(u => [u.id, u]));
         let ok = true;
+        // IDs der hier neu angelegten Konten (z. B. um direkt einen 2FA-Einrichtungscode anzubieten).
+        Store.lastCreatedUsers = [];
         for (const u of users) {
             const prev = u.id ? beforeById.get(u.id) : null;
             if (!prev) {
@@ -209,6 +211,9 @@ Object.assign(Store, {
                     Store.lastError = await Store.readResponseError(res, Lang.format('userCreateFailedName', { name: u.username || '' }));
                     console.error('Benutzer erstellen fehlgeschlagen:', Store.lastError, { username: u.username, role: u.role });
                     ok = false;
+                } else {
+                    const created = await res.json().catch(() => null);
+                    if (created?.id) Store.lastCreatedUsers.push({ id: created.id, username: created.username || u.username, role: u.role });
                 }
                 continue;
             }

@@ -70,7 +70,7 @@ export const MFA = {
     // Security-Audit R-25: vor der Ersteinrichtung ein Bestaetigungscode per E-Mail oder ein
     // Einrichtungscode der Admin-Person -- das Passwort allein reicht nicht.
     async verifyEnrollment(token, status) {
-        let label = text('Zur Sicherheit brauchst du einen Einrichtungscode. Du erhältst ihn von deiner Admin-Person.', 'For security you need an enrollment code. Your administrator can give you one.');
+        let label = text('Zur Sicherheit brauchst du einen Einrichtungscode (Format XXXX-XXXX-XXXX). Deine Admin-Person erzeugt ihn unter Benutzerverwaltung über das Schlüssel-Symbol bei deinem Konto.', 'For security you need an enrollment code (format XXXX-XXXX-XXXX). Your administrator creates it in user management with the key icon next to your account.');
         if (status.enrollMailAvailable) {
             try {
                 await api('login/enroll-code', { token });
@@ -80,7 +80,7 @@ export const MFA = {
                 label = text('Ein Bestätigungscode wurde bereits per E-Mail verschickt. Alternativ funktioniert auch ein Einrichtungscode deiner Admin-Person.', 'A confirmation code has already been emailed. An enrollment code from your administrator works as well.');
             }
         }
-        const code = await UI.promptText({ title: text('Einrichtung bestätigen', 'Confirm setup'), label, placeholder: '12345678' });
+        const code = await UI.promptText({ title: text('Einrichtung bestätigen', 'Confirm setup'), label, placeholder: status.enrollMailAvailable ? '12345678 / XXXX-XXXX-XXXX' : 'XXXX-XXXX-XXXX' });
         if (!code) throw new Error(text('Abgebrochen.', 'Cancelled.'));
         await api('login/enroll-verify', { token, code: code.trim() });
     },
@@ -202,7 +202,7 @@ export const MFA = {
             const remove = document.createElement('button'); remove.type = 'button'; remove.className = 'btn-ghost btn-icon btn-sm btn-danger';
             remove.title = removeLabel; remove.setAttribute('aria-label', `${removeLabel}: ${key.label}`); remove.innerHTML = Icon('trash-2', 15);
             remove.onclick = () => UI.confirm(text('Passkey entfernen? Danach erneut anmelden.', 'Remove passkey? Sign in again afterwards.'), async () => {
-                try { await api('passkeys/remove', { token, id: key.id }); location.href = '/index.html'; }
+                try { await api('passkeys/remove', { token, id: key.id }); location.href = '/'; }
                 catch (error) { overlay.querySelector('[role="alert"]').textContent = error.message; }
             });
             row.append(label, remove); overlay.querySelector('[data-list]').appendChild(row);
