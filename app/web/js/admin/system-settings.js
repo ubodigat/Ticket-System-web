@@ -119,6 +119,7 @@ async function bindSystemSettings(modal, { isSuper, allowedTabs, can }) {
             if (btn.dataset.tab === 'sys-categories') AdminBoard.renderCategorySettings();
             if (btn.dataset.tab === 'sys-locations') AdminBoard.renderLocationSettings();
             if (btn.dataset.tab === 'sys-announcements') AdminBoard.renderAnnouncementSettings();
+            if (btn.dataset.tab === 'sys-secrets') AdminBoard.renderSecretManager(q('#sys-secrets-body'));
             if (btn.dataset.tab === 'sys-satisfaction') AdminBoard.renderSatisfactionSummary();
             if (btn.dataset.tab === 'sys-retention') { RetentionSettings.open(AdminBoard.confirmStepUp); AuditForwardSettings.open(AdminBoard.confirmStepUp); }
             if (btn.dataset.tab === 'sys-webhooks') WebhookSettings.open(AdminBoard.confirmStepUp, AdminBoard.openDialog);
@@ -331,18 +332,20 @@ Object.assign(AdminBoard, {
         'sys-general': ['settingsGeneral'], 'sys-ticketform': ['settingsTicketForm'], 'sys-categories': ['settingsCategories'],
         'sys-sla': ['settingsSla'], 'sys-approvals': ['settingsApprovals'], 'sys-notifications': ['settingsNotifications'],
         'sys-company': ['settingsCompany', 'settingsTicketNumbers'], 'sys-locations': ['canManageUsers'],
-        'sys-devices': ['settingsDevices'], 'sys-satisfaction': ['satisfactionReports'], 'sys-announcements': ['announcements']
+        'sys-devices': ['settingsDevices'], 'sys-satisfaction': ['satisfactionReports'], 'sys-announcements': ['announcements'],
+        'sys-secrets': ['secrets']
     },
     // Reiter der Systemeinstellungen, die eine Person oeffnen darf (Superadmin: alle).
     settingsTabs: (user) => {
         const all = ['sys-general', 'sys-ticketform', 'sys-categories', 'sys-locations', 'sys-modules', 'sys-sla', 'sys-approvals',
-            'sys-devices', 'sys-satisfaction', 'sys-announcements', 'sys-security',
+            'sys-devices', 'sys-satisfaction', 'sys-announcements', 'sys-secrets', 'sys-security',
             'sys-profiles', 'sys-notifications', 'sys-email', 'sys-ldap', 'sys-company', 'sys-retention', 'sys-webhooks', 'sys-domain', 'sys-backup', 'sys-update'];
         if (user?.role === 'superadmin') return all;
         if (user?.role !== 'admin') return [];
         // Reiter abgeschalteter Module gibt es fuer Admins nicht (nur Superadmins schalten Module um).
         const moduleOff = { 'sys-sla': Store.modules.sla === false, 'sys-approvals': Store.modules.approvals === false,
-            'sys-devices': !Store.modules.devices, 'sys-satisfaction': !Store.modules.satisfaction, 'sys-announcements': !Store.modules.announcements };
+            'sys-devices': !Store.modules.devices, 'sys-satisfaction': !Store.modules.satisfaction, 'sys-announcements': !Store.modules.announcements,
+            'sys-secrets': !Store.modules.secrets };
         const has = perm => (perm === 'canManageUsers' ? user.canManageUsers === true : user.permissions?.[perm] === true);
         return all.filter(tab => !moduleOff[tab] && (AdminBoard.SETTINGS_TAB_PERMISSIONS[tab] || []).some(has));
     },

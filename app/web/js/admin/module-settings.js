@@ -19,7 +19,8 @@ import { AdminBoard } from './core.js';
 export const NEW_MODULES = [
     ['devices', 'monitor-smartphone', 'moduleDevices', 'moduleDevicesHint'],
     ['satisfaction', 'smile-plus', 'moduleSatisfaction', 'moduleSatisfactionHint'],
-    ['announcements', 'megaphone', 'moduleAnnouncements', 'moduleAnnouncementsHint']
+    ['announcements', 'megaphone', 'moduleAnnouncements', 'moduleAnnouncementsHint'],
+    ['secrets', 'lock', 'moduleSecrets', 'moduleSecretsHint']
 ];
 const ANNOUNCEMENT_LEVELS = ['info', 'success', 'warning', 'maintenance'];
 const LEVEL_ICONS = { info: 'info', success: 'circle-check', warning: 'triangle-alert', maintenance: 'wrench' };
@@ -94,6 +95,10 @@ export const modulePanelsMarkup = () => `
                                 <button type="button" class="btn-primary btn-sm" id="sys-ann-add">${Icon('plus', 15)}${Lang.t('newAnnouncement')}</button>
                             </div>
                             <div id="sys-ann-list" class="cat-settings-list"></div>
+                        </div>
+                        <div id="sys-secrets" class="tab-content">
+                            <div class="settings-section-title">${Lang.t('moduleSecrets')}</div>
+                            <div id="sys-secrets-body"></div>
                         </div>`;
 
 function renderNumberPreview() {

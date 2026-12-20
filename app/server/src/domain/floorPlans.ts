@@ -10,6 +10,7 @@ Contributors: see CONTRIBUTORS.md and CHANGES.md.
 // untergeordneten Standorte (Raeume, Bueros, Lager) liegen darin als Rechtecke in Plan-Einheiten; Geraete stehen als
 // Anteil (0..1) innerhalb der Flaeche ihres Standorts -- verschiebt oder vergroessert man einen Raum, wandern sie mit.
 import { z } from 'zod';
+import { iconRefSchema } from './assetIcons.js';
 
 export const PLAN_MIN = 100;
 export const PLAN_MAX = 10_000;
@@ -34,13 +35,31 @@ export const placementSchema = z.object({
   plan_y: z.number().finite().min(0).max(1).nullable()
 }).strict();
 
+// Moebel und Ausstattung im Plan. Die Oberflaeche ordnet jeder Art Symbol, Form und Standardgroesse zu.
+export const PLAN_ITEM_KINDS = [
+  'desk', 'chair', 'table', 'meeting_table', 'cabinet', 'shelf', 'sofa', 'plant', 'whiteboard', 'kitchen', 'sink', 'toilet',
+  'wall', 'door', 'window', 'stairs', 'elevator', 'column',
+  'printer', 'rack', 'access_point', 'projector', 'screen', 'camera', 'network_socket', 'power_socket', 'fire_extinguisher',
+  'first_aid', 'other'
+] as const;
+export const MAX_PLAN_ITEMS = 1000;
+const itemFields = {
+  kind: z.enum(PLAN_ITEM_KINDS),
+  label: z.string().trim().max(64).regex(/^[^\u0000-\u001f\u007f]*$/).nullable().optional(),
+  icon: iconRefSchema.nullable().optional(),
+  x: coordinate, y: coordinate, w: coordinate, h: coordinate,
+  rotation: z.number().int().min(0).max(359).optional()
+};
+export const planItemSchema = z.object(itemFields).strict();
+export const planItemUpdateSchema = z.object(itemFields).partial().strict();
+
 export interface Area { x: number; y: number; w: number; h: number }
 const round = (value: number) => Math.round(value * 100) / 100;
 
 // Flaeche in den Plan einpassen: Mindestgroesse, nicht ueber den Rand hinaus.
-export function clampArea(area: Area, plan: { width: number; height: number }): Area {
-  const w = Math.min(Math.max(area.w, AREA_MIN), plan.width);
-  const h = Math.min(Math.max(area.h, AREA_MIN), plan.height);
+export function clampArea(area: Area, plan: { width: number; height: number }, min = AREA_MIN): Area {
+  const w = Math.min(Math.max(area.w, min), plan.width);
+  const h = Math.min(Math.max(area.h, min), plan.height);
   const x = Math.min(Math.max(area.x, 0), plan.width - w);
   const y = Math.min(Math.max(area.y, 0), plan.height - h);
   return { x: round(x), y: round(y), w: round(w), h: round(h) };

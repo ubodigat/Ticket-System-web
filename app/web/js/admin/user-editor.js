@@ -34,6 +34,7 @@ Object.assign(AdminBoard, {
             ['deviceAudits', 'permDeviceAudits', 'permDeviceAuditsHint', 'devices'], ['deviceMaintenance', 'permDeviceMaintenance', 'permDeviceMaintenanceHint', 'devices'],
             ['deviceContracts', 'permDeviceContracts', 'permDeviceContractsHint', 'devices'], ['settingsDevices', 'permSettingsDevices', 'permSettingsDevicesHint', 'devices'],
             ['announcements', 'permAnnouncements', 'permAnnouncementsHint', 'announcements'],
+            ['secrets', 'permSecrets', 'permSecretsHint', 'secrets'],
             ['satisfactionReports', 'permSatisfaction', 'permSatisfactionHint', 'satisfaction']] },
         { key: 'settings', icon: 'sliders', label: 'permGroupSettings', items: [
             ['settingsGeneral', 'permSettingsGeneral', 'permSettingsGeneralHint'], ['settingsTicketForm', 'permSettingsTicketForm', 'permSettingsTicketFormHint'],

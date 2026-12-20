@@ -94,6 +94,29 @@ async function loadEmailAdvancedConfig(deps: MailDeps): Promise<EmailAdvancedCon
     ...await readMailSecrets(deps, row.mail_secrets_enc) };
 }
 
+// Verstaendlicher Grund eines fehlgeschlagenen Versands (fuer Test-Rueckmeldung und Systemprotokoll). Enthaelt
+// nie Adressen, Inhalte oder Zugangsdaten.
+export function mailErrorCode(err: unknown): string {
+  const code = String((err as { code?: unknown })?.code ?? '');
+  const text = String((err as { message?: unknown })?.message ?? '');
+  if (text === 'smtp_not_configured') return 'smtp_not_configured';
+  if (code === 'EAUTH' || /auth/i.test(text) && /fail|invalid|535/i.test(text)) return 'smtp_auth_failed';
+  if (/certificate|self[- ]signed|CERT_|unable to verify|altnames/i.test(text)) return 'smtp_certificate';
+  if (/wrong version number|STARTTLS|ssl3_|tls/i.test(text) || code === 'ETLS') return 'smtp_tls';
+  if (code === 'EDNS' || /ENOTFOUND|EAI_AGAIN/.test(text)) return 'smtp_host_not_found';
+  if (code === 'EENVELOPE' || code === 'EMESSAGE') return 'smtp_rejected';
+  if (['ECONNECTION', 'ETIMEDOUT', 'ESOCKET', 'ECONNREFUSED', 'ECONNRESET'].includes(code) || /ECONNREFUSED|timeout|ETIMEDOUT/i.test(text)) return 'smtp_connection';
+  return 'smtp_failed';
+}
+
+// Port 465 spricht von Anfang an TLS, 587 und 25 beginnen unverschluesselt und wechseln per STARTTLS (hier
+// Pflicht). Die falsche Wahl laesst jeden Versand scheitern -- bei diesen Standardports gilt deshalb immer das Passende.
+export function implicitTls(port: number, chosen: boolean): boolean {
+  if (port === 465) return true;
+  if (port === 587 || port === 25) return false;
+  return chosen;
+}
+
 // Immediate transport for the queue worker and explicit SMTP connection tests only.
 export function renderMailTemplate(template: string, values: Record<string, string>): string {
   return template.replace(/\{\{([a-zA-Z][a-zA-Z0-9]*)\}\}/g, (original, key: string) => Object.hasOwn(values, key) ? values[key]! : original);
@@ -119,7 +142,8 @@ export async function sendMail(deps: MailDeps, to: string, subject: string, text
   // nodemailer still auf Klartext zurueck, ohne Zertifikatspruefung sind SMTP-Passwort und
   // Mailinhalte per Man-in-the-Middle mitlesbar. Gespeicherte Altwerte ("opportunistic",
   // "allow-self-signed", "disabled") werden ignoriert.
-  const requireTLS = !loaded.config.secure;
+  const secure = implicitTls(loaded.config.port, loaded.config.secure);
+  const requireTLS = !secure;
   const rejectUnauthorized = true;
 
   const dkim = emailConfig.dkimDomain && emailConfig.dkimSelector && emailConfig.dkimPrivateKeyPem
@@ -129,7 +153,7 @@ export async function sendMail(deps: MailDeps, to: string, subject: string, text
   const transport = nodemailer.createTransport({
     host: loaded.config.host,
     port: loaded.config.port,
-    secure: loaded.config.secure,
+    secure,
     connectionTimeout: 15000,
     greetingTimeout: 15000,
     socketTimeout: 30000,

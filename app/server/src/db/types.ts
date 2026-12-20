@@ -586,6 +586,7 @@ export interface Database {
     currency: Nullable<string>; warranty_until: NullableTimestamp; warranty_reminded_for: NullableTimestamp; parent_device_id: Nullable<string>;
     custom_json: Nullable<string>; notes_enc: Nullable<Buffer>; archived_at: NullableTimestamp; created_at: CreatedAt; updated_at: UpdatedAt;
     plan_x: ColumnType<string | null, string | number | null | undefined, string | number | null>; plan_y: ColumnType<string | null, string | number | null | undefined, string | number | null>;
+    icon: Nullable<string>;
   };
   device_files: {
     id: string; device_id: string; kind: Generated<string>; uploaded_by_user_id: Nullable<string>; uploaded_by_username: string;
@@ -628,8 +629,16 @@ export interface Database {
     id: string; template_id: Nullable<string>; template_name: string; template_version: number; target_type: string; item_count: number;
     output: string; items_json: Nullable<string>; printed_by_user_id: Nullable<string>; printed_by_username: string; created_at: CreatedAt;
   };
+  label_printers: { id: string; name: string; language: string; dpi: number; host: string; port: number; created_at: CreatedAt };
   ticket_devices: { ticket_id: string; device_id: string; linked_by_user_id: Nullable<string>; created_at: CreatedAt };
   location_plan_images: { location_id: string; mime_type: string; data: Buffer; updated_at: UpdatedAt };
+  asset_icons: { id: string; name: string; mime_type: string; data: Buffer; created_at: CreatedAt };
+  location_plan_items: {
+    id: string; location_id: string; kind: string; label: Nullable<string>; icon: Nullable<string>;
+    x: ColumnType<string, string | number, string | number>; y: ColumnType<string, string | number, string | number>;
+    w: ColumnType<string, string | number, string | number>; h: ColumnType<string, string | number, string | number>;
+    rotation: Generated<number>; created_at: CreatedAt;
+  };
   webhooks: {
     id: string; name: string; kind: Generated<string>; url_enc: Buffer; url_hint: Generated<string>; secret_enc: Nullable<Buffer>; events_json: string;
     min_priority: Nullable<string>; include_details: ColumnType<boolean, boolean | undefined, boolean>; language: Generated<string>; allow_internal: ColumnType<boolean, boolean | undefined, boolean>;
@@ -648,6 +657,11 @@ export interface Database {
     id: string; title: string; body: string; level: Generated<string>; audience: Generated<string>; location_id: Nullable<string>;
     starts_at: NullableTimestamp; ends_at: NullableTimestamp; created_by_user_id: Nullable<string>; created_by_username: string;
     created_at: CreatedAt; updated_at: UpdatedAt;
+  };
+  // Modul PassLink (nur Chiffretext, siehe schema.ts).
+  secrets: {
+    id: string; ciphertext: string; iv: string; salt: string; auth_hash: Nullable<string>; failed_attempts: Generated<number>;
+    expiry: string; expires_at: ColumnType<Date, Date | string, Date | string>; created_by_user_id: Nullable<string>; created_at: CreatedAt;
   };
   // Wissensdatenbank-Loesungen, die einem Ticket zugeordnet sind (Migration 0060).
   ticket_kb_links: { ticket_id: string; article_id: string; linked_by_user_id: Nullable<string>; created_at: CreatedAt };

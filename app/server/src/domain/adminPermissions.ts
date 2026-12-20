@@ -11,7 +11,7 @@ export const PERMISSION_GROUPS = {
   administration: ['canManageRequests', 'canManageUsers', 'canManage2FA', 'canViewLogs'],
   features: ['textBlocks', 'reports', 'recurring', 'categoryFaq'],
   modules: ['approvals', 'settingsSla', 'settingsApprovals', 'devices', 'devicesLifecycle', 'deviceLabels', 'deviceAudits', 'deviceMaintenance', 'deviceContracts', 'settingsDevices',
-    'announcements', 'satisfactionReports'],
+    'announcements', 'satisfactionReports', 'secrets'],
   settings: ['settingsGeneral', 'settingsTicketForm', 'settingsCategories', 'settingsCompany', 'settingsTicketNumbers', 'settingsNotifications']
 } as const;
 

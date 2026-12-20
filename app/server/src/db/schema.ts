@@ -1045,7 +1045,9 @@ export const TABLES: readonly TableDefinition[] = [
       ['updated_at', 'timestamp NOT NULL DEFAULT current_timestamp()'],
       // Lage im Raumplan als Anteil (0..1) der Flaeche seines Standorts; leer = automatisch angeordnet.
       ['plan_x', 'decimal(6,4) DEFAULT NULL'],
-      ['plan_y', 'decimal(6,4) DEFAULT NULL']
+      ['plan_y', 'decimal(6,4) DEFAULT NULL'],
+      // Eigenes Symbol des Geraets (domain/assetIcons.ts): Symbolname oder "img:<id>" aus asset_icons; leer = Symbol der Kategorie.
+      ['icon', 'varchar(64) DEFAULT NULL']
     ],
     primaryKey: ['id'],
     indexes: [
@@ -1311,6 +1313,21 @@ export const TABLES: readonly TableDefinition[] = [
     ]
   },
   {
+    // Etikettendrucker im Netzwerk (RAW/JetDirect, Port 9100-9109). Nur Superadmins legen sie an.
+    name: 'label_printers',
+    columns: [
+      ['id', 'char(36) NOT NULL'],
+      ['name', 'varchar(64) NOT NULL'],
+      ['language', 'varchar(8) NOT NULL'],
+      ['dpi', 'smallint(6) NOT NULL'],
+      ['host', 'varchar(253) NOT NULL'],
+      ['port', 'int(11) NOT NULL'],
+      ['created_at', 'timestamp NOT NULL DEFAULT current_timestamp()']
+    ],
+    primaryKey: ['id'],
+    indexes: []
+  },
+  {
     // Betroffene Geraete eines Tickets.
     name: 'ticket_devices',
     columns: [
@@ -1327,6 +1344,43 @@ export const TABLES: readonly TableDefinition[] = [
       { columns: ['ticket_id'], references: 'tickets', referencedColumns: ['id'], onDelete: 'CASCADE' },
       { columns: ['device_id'], references: 'devices', referencedColumns: ['id'], onDelete: 'CASCADE' },
       { columns: ['linked_by_user_id'], references: 'users', referencedColumns: ['id'], onDelete: 'SET NULL' }
+    ]
+  },
+  {
+    // Eigene Symbole (Bilder) fuer Geraete und Plan-Objekte: PNG, JPEG oder WebP, Signatur geprueft, hoechstens 256 KB.
+    name: 'asset_icons',
+    columns: [
+      ['id', 'char(36) NOT NULL'],
+      ['name', 'varchar(64) NOT NULL'],
+      ['mime_type', 'varchar(32) NOT NULL'],
+      ['data', 'mediumblob NOT NULL'],
+      ['created_at', 'timestamp NOT NULL DEFAULT current_timestamp()']
+    ],
+    primaryKey: ['id'],
+    indexes: []
+  },
+  {
+    // Moebel und Ausstattung im Raumplan (Schreibtisch, Schrank, Tuer, Drucker ...): Rechteck in Plan-Einheiten mit Drehung.
+    name: 'location_plan_items',
+    columns: [
+      ['id', 'char(36) NOT NULL'],
+      ['location_id', 'char(36) NOT NULL'],
+      ['kind', 'varchar(24) NOT NULL'],
+      ['label', 'varchar(64) DEFAULT NULL'],
+      ['icon', 'varchar(64) DEFAULT NULL'],
+      ['x', 'decimal(8,2) NOT NULL'],
+      ['y', 'decimal(8,2) NOT NULL'],
+      ['w', 'decimal(8,2) NOT NULL'],
+      ['h', 'decimal(8,2) NOT NULL'],
+      ['rotation', 'smallint(6) NOT NULL DEFAULT 0'],
+      ['created_at', 'timestamp NOT NULL DEFAULT current_timestamp()']
+    ],
+    primaryKey: ['id'],
+    indexes: [
+      { name: 'idx_location_plan_items_location', columns: ['location_id'] }
+    ],
+    foreignKeys: [
+      { columns: ['location_id'], references: 'locations', referencedColumns: ['id'], onDelete: 'CASCADE' }
     ]
   },
   {
@@ -1443,6 +1497,31 @@ export const TABLES: readonly TableDefinition[] = [
     foreignKeys: [
       { columns: ['location_id'], references: 'locations', referencedColumns: ['id'], onDelete: 'CASCADE' },
       { columns: ['created_by_user_id'], references: 'users', referencedColumns: ['id'], onDelete: 'SET NULL' }
+    ]
+  },
+  {
+    // Modul "PassLink": nur Chiffretext (AES-256-GCM im Browser). Schluessel und Passwort kennt der Server nie;
+    // auth_hash ist SHA-256 eines aus dem Passwort abgeleiteten Nachweises. Kennungen sind base64url (Gross-/Kleinschreibung).
+    name: 'secrets',
+    columns: [
+      ['id', 'char(22) CHARACTER SET ascii COLLATE ascii_bin NOT NULL'],
+      ['ciphertext', 'mediumtext CHARACTER SET ascii COLLATE ascii_bin NOT NULL'],
+      ['iv', 'char(16) CHARACTER SET ascii COLLATE ascii_bin NOT NULL'],
+      ['salt', 'char(22) CHARACTER SET ascii COLLATE ascii_bin NOT NULL'],
+      ['auth_hash', 'char(64) CHARACTER SET ascii COLLATE ascii_bin DEFAULT NULL'],
+      ['failed_attempts', 'tinyint unsigned NOT NULL DEFAULT 0'],
+      ['expiry', 'varchar(4) NOT NULL'],
+      ['expires_at', 'datetime NOT NULL'],
+      ['created_by_user_id', 'char(36) DEFAULT NULL'],
+      ['created_at', 'timestamp NOT NULL DEFAULT current_timestamp()']
+    ],
+    primaryKey: ['id'],
+    indexes: [
+      { name: 'idx_secrets_expires', columns: ['expires_at'] },
+      { name: 'idx_secrets_creator', columns: ['created_by_user_id', 'expires_at'] }
+    ],
+    foreignKeys: [
+      { columns: ['created_by_user_id'], references: 'users', referencedColumns: ['id'], onDelete: 'CASCADE' }
     ]
   },
   {

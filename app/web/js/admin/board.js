@@ -1001,9 +1001,10 @@ Object.assign(AdminBoard, {
             ['btn-reports', 'chart-column', Lang.t('reportsTitle'), 'reports', () => AdminBoard.openReports()],
             ['btn-monitoring', 'activity', Lang.t('monitoringTitle'), 'reports', () => { window.location.href = 'monitoring.html'; }],
             ['btn-kb', 'book-open', Lang.t('knowledgeBase'), 'kb', () => AdminBoard.openKnowledgeBase()],
-            ['btn-recurring', 'repeat', Lang.t('recurringTickets'), 'recurring', () => AdminBoard.openRecurring()]
+            ['btn-recurring', 'repeat', Lang.t('recurringTickets'), 'recurring', () => AdminBoard.openRecurring()],
+            ['btn-secrets', 'lock', Lang.t('moduleSecrets'), 'secrets', () => AdminBoard.openSecretManager()]
         ];
-        extras.filter(([, , , perm]) => AdminBoard.can(user, perm)).forEach(([id, icon, label, perm, handler]) => {
+        extras.filter(([, , , perm]) => AdminBoard.can(user, perm) && (perm !== 'secrets' || !!Store.modules.secrets)).forEach(([id, icon, label, perm, handler]) => {
             const btn = document.createElement('button');
             btn.id = id;
             btn.type = 'button';
@@ -1015,6 +1016,7 @@ Object.assign(AdminBoard, {
         });
         body.addEventListener('click', e => { if (e.target.closest('button')) menu.open = false; });
         AdminBoard.bindTextBlockButton();
+        AdminBoard.bindSecretButton();
         if (window.lucide) lucide.createIcons();
     },
 

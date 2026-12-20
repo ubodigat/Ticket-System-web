@@ -322,3 +322,11 @@ button.todo-chip:hover { border-color: var(--primary-solid); }
 #ret-preview { margin: 14px 0; }
 .report-more, .archive-more { display: flex; margin: 12px auto; }
 .siem-ca { grid-column: 1 / -1; }
+
+/* PassLink (Leseseite /s/<kennung> und Verwaltung im Board) */
+.secret-page { max-width: 760px; }
+.secret-text { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 60vh; overflow: auto; margin: 0 0 12px; padding: 12px;
+  border: 1px solid var(--border, rgba(127, 127, 127, .3)); border-radius: 8px; font-family: ui-monospace, monospace; user-select: text; }
+.secret-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.secret-link { display: flex; gap: 8px; align-items: center; margin-top: 12px; }
+.secret-link input { flex: 1; font-family: ui-monospace, monospace; }

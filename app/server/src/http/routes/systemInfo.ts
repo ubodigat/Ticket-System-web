@@ -13,7 +13,7 @@ import { isSmtpConfigured } from '../../mail/mailer.js';
 import { isLdapEnabled } from '../../auth/ldap.js';
 import { createUpdateBridge } from './update.js';
 
-const SERVER_PACKAGES = ['fastify', 'kysely', 'mysql2', 'argon2', 'zod', 'nodemailer', 'sanitize-html', '@simplewebauthn/server', 'ldapts', 'pdfjs-dist'];
+const SERVER_PACKAGES = ['fastify', 'kysely', 'mysql2', 'argon2', 'zod', 'nodemailer', 'sanitize-html', '@simplewebauthn/server', 'ldapts', 'pdfjs-dist', 'jsqr'];
 
 // Container: /app (package.json, node_modules, public/vendor). Entwicklung: app/server, app und app/web.
 const roots = () => [process.cwd(), join(process.cwd(), '..'), join(process.cwd(), '..', 'web'), join(process.cwd(), 'public')];

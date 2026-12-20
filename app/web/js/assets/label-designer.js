@@ -16,7 +16,12 @@ import { A, Api, confirmAction, dialog, emptyState, esc, fail, fmtDateTime, head
 import { FONTS, LABEL_KINDS, PLACEHOLDERS, deviceData, labelSvg, loadQr, openLabelPrint, prepareQr, sampleData } from './label-render.js';
 
 const MM = 3.7795; // Bildschirmpixel je mm bei 100 %
-const PRESETS = [[50, 25], [57, 32], [60, 30], [62, 29], [70, 36], [89, 36], [100, 50], [101.6, 152.4]];
+// Gaengige Etikettengroessen [Breite, Hoehe, Bezeichnung] -- Rollen fuer Thermo- und Etikettendrucker sowie A4-Boegen.
+const PRESETS = [[50, 25, ''], [57, 32, 'DYMO 11354'], [60, 30, ''], [62, 29, 'Brother DK-11209'], [70, 36, ''], [89, 28, 'DYMO 99010'],
+    [89, 36, 'DYMO 99012'], [90, 29, 'Brother DK-11201'], [90, 38, 'Brother DK-11208'], [54, 17, 'Brother DK-11204'], [100, 50, ''],
+    [50.8, 25.4, 'Zebra 2" × 1"'], [76.2, 50.8, 'Zebra 3" × 2"'], [101.6, 50.8, 'Zebra 4" × 2"'], [101.6, 152.4, 'Zebra 4" × 6"'],
+    [63.5, 38.1, 'Avery Zweckform L7160 (A4)'], [99.1, 38.1, 'Avery Zweckform L7163 (A4)'], [38.1, 21.2, 'Avery Zweckform L7651 (A4)'],
+    [70, 37, 'Avery Zweckform 3474 (A4)'], [70, 41, 'Avery Zweckform 3481 (A4)'], [105, 48, 'Avery Zweckform 3424 (A4)']];
 const uid = () => Utils.uid().slice(0, 8);
 
 export function defaultDesign(kind = 'asset', width = 60, height = 30) {
@@ -115,7 +120,7 @@ function openNewTemplate() {
         body: `<div class="form-grid">
             <div class="field field-wide"><label for="tn-name">${esc(Lang.t('name'))}</label><input type="text" id="tn-name" maxlength="128" value="${esc(Lang.t('assetDefaultTemplateName'))}"></div>
             <div class="field"><label for="tn-kind">${esc(Lang.t('assetLabelKind'))}</label><select id="tn-kind">${LABEL_KINDS.map(kind => `<option value="${kind}">${esc(label('assetLabelKind_', kind))}</option>`).join('')}</select></div>
-            <div class="field"><label for="tn-preset">${esc(Lang.t('assetLabelSize'))}</label><select id="tn-preset">${PRESETS.map(([w, h], i) => `<option value="${i}"${w === 60 && h === 30 ? ' selected' : ''}>${w} × ${h} mm</option>`).join('')}<option value="custom">${esc(Lang.t('assetCustomSize'))}</option></select></div>
+            <div class="field"><label for="tn-preset">${esc(Lang.t('assetLabelSize'))}</label><select id="tn-preset">${PRESETS.map(([w, h, name], i) => `<option value="${i}"${w === 60 && h === 30 ? ' selected' : ''}>${name ? `${esc(name)} – ` : ''}${w} × ${h} mm</option>`).join('')}<option value="custom">${esc(Lang.t('assetCustomSize'))}</option></select></div>
             <div class="field" data-custom hidden><label for="tn-w">${esc(Lang.t('assetWidthMm'))}</label><input type="number" id="tn-w" min="5" max="300" step="0.1" value="60"></div>
             <div class="field" data-custom hidden><label for="tn-h">${esc(Lang.t('assetHeightMm'))}</label><input type="number" id="tn-h" min="5" max="300" step="0.1" value="30"></div>
         </div>

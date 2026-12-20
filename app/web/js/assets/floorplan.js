@@ -15,12 +15,35 @@ import { Lang } from '../lang.js';
 import { Store } from '../store.js';
 import { UI } from '../ui.js';
 import {
-    A, Api, confirmAction, dialog, emptyState, enumOptions, errorText, esc, fail, head, icons, pathOf, reloadLocations, statusBadge,
+    A, Api, confirmAction, dialog, emptyState, enumOptions, errorText, esc, fail, head, iconHtml, known, icons, pathOf, reloadLocations, statusBadge,
     statusOf, treeOptions, userName, val
 } from './core.js';
 import { openAssignDialog } from './assign.js';
+import { bindIconField, iconFieldHtml } from './icon-picker.js';
+import { importPlanFile, PLAN_ACCEPT } from './plan-import.js';
 
 const AREA_KINDS = ['room', 'storage', 'floor', 'building', 'shelf', 'site'];
+// Moebel und Ausstattung (domain/floorPlans.ts PLAN_ITEM_KINDS): Symbol und Standardgroesse bei 1200 Plan-Einheiten.
+const ITEM_KINDS = {
+    desk: { icon: 'lamp-desk', w: 70, h: 35, group: 'furniture' }, chair: { icon: 'armchair', w: 22, h: 22, group: 'furniture' },
+    table: { icon: 'table-2', w: 60, h: 40, group: 'furniture' }, meeting_table: { icon: 'presentation', w: 120, h: 50, group: 'furniture' },
+    cabinet: { icon: 'archive', w: 45, h: 22, group: 'furniture' }, shelf: { icon: 'book-open', w: 60, h: 16, group: 'furniture' },
+    sofa: { icon: 'sofa', w: 70, h: 30, group: 'furniture' }, plant: { icon: 'sprout', w: 16, h: 16, group: 'furniture' },
+    whiteboard: { icon: 'presentation', w: 60, h: 8, group: 'furniture' }, kitchen: { icon: 'cooking-pot', w: 100, h: 30, group: 'furniture' },
+    sink: { icon: 'droplet', w: 24, h: 20, group: 'furniture' }, toilet: { icon: 'toilet', w: 20, h: 26, group: 'furniture' },
+    wall: { icon: '', w: 120, h: 6, group: 'building' }, door: { icon: 'door-open', w: 36, h: 8, group: 'building' },
+    window: { icon: 'app-window', w: 50, h: 6, group: 'building' }, stairs: { icon: 'stairwell', w: 50, h: 80, group: 'building' },
+    elevator: { icon: 'arrow-up-down', w: 36, h: 36, group: 'building' }, column: { icon: 'circle-dot', w: 14, h: 14, group: 'building' },
+    printer: { icon: 'printer', w: 26, h: 22, group: 'equipment' }, rack: { icon: 'server', w: 28, h: 40, group: 'equipment' },
+    access_point: { icon: 'wifi', w: 16, h: 16, group: 'equipment' }, projector: { icon: 'projector', w: 18, h: 18, group: 'equipment' },
+    screen: { icon: 'tv', w: 50, h: 8, group: 'equipment' }, camera: { icon: 'cctv', w: 16, h: 16, group: 'equipment' },
+    network_socket: { icon: 'ethernet-port', w: 12, h: 12, group: 'equipment' }, power_socket: { icon: 'plug', w: 12, h: 12, group: 'equipment' },
+    fire_extinguisher: { icon: 'fire-extinguisher', w: 14, h: 14, group: 'equipment' }, first_aid: { icon: 'briefcase-medical', w: 16, h: 16, group: 'equipment' },
+    other: { icon: 'box', w: 24, h: 24, group: 'equipment' }
+};
+const ITEM_GROUPS = ['furniture', 'building', 'equipment'];
+const kindOf = item => ITEM_KINDS[item.kind] || ITEM_KINDS.other;
+const itemName = item => item.label || Lang.t(`assetPlanItem_${item.kind}`);
 const MARKER = 0.022; // Abstand der automatisch angeordneten Symbole als Anteil der Planbreite
 let state = null;
 
@@ -56,7 +79,8 @@ function renderNoPlan(body) {
         ${Icon('map', 28)}<h2>${esc(Lang.format('assetPlanMissing', { name: state.location.name }))}</h2>
         <p class="hint">${esc(Lang.t(can ? 'assetPlanMissingHint' : 'assetPlanMissingReadOnly'))}</p>
         ${can ? `<div class="asset-inline"><button type="button" class="btn-primary" id="fp-create">${Icon('square-plus', 15)}<span>${esc(Lang.t('assetPlanCreate'))}</span></button>
-            <label class="btn-secondary">${Icon('image-up', 15)}<span>${esc(Lang.t('assetPlanUpload'))}</span><input type="file" id="fp-upload" accept="image/png,image/jpeg,image/webp" hidden></label></div>` : ''}
+            <label class="btn-secondary">${Icon('image-up', 15)}<span>${esc(Lang.t('assetPlanUpload'))}</span><input type="file" id="fp-upload" accept="${esc(PLAN_ACCEPT)}" hidden></label></div>
+            <p class="hint">${esc(Lang.t('assetPlanFormatsHint'))}</p>` : ''}
     </section>`;
     body.querySelector('#fp-create')?.addEventListener('click', async () => {
         const saved = await Api.savePlan(state.planId, { width: 1200, height: 800 });
@@ -74,16 +98,44 @@ function bindUpload(input) {
         const file = input.files?.[0];
         input.value = '';
         if (!file) return;
-        if (file.size > 4 * 1024 * 1024) return UI.toast(Lang.t('assetPlanImageTooLarge'));
-        const url = await new Promise(resolve => { const reader = new FileReader(); reader.onload = () => resolve(String(reader.result)); reader.onerror = () => resolve(''); reader.readAsDataURL(file); });
-        const size = await new Promise(resolve => { const img = new Image(); img.onload = () => resolve({ width: img.naturalWidth, height: img.naturalHeight }); img.onerror = () => resolve(null); img.src = url; });
-        if (!url || !size) return UI.toast(Lang.t('assetPlanImageInvalid'));
-        const saved = await Api.uploadPlanImage(state.planId, { data: url.slice(url.indexOf(',') + 1), width: size.width, height: size.height });
+        UI.toast(Lang.t('assetPlanImporting'));
+        let image;
+        try {
+            image = await importPlanFile(file, { choosePage });
+        } catch (error) {
+            if (error?.code === 'cancelled') return;
+            const key = `assetPlanImport_${error?.code || 'invalid'}`;
+            return UI.toast(Lang.t(known(key) ? key : 'assetPlanImport_invalid'));
+        }
+        const saved = await Api.uploadPlanImage(state.planId, image);
         if (!saved.ok) return fail(saved);
         await reloadLocations();
         UI.toast(Lang.t('assetPlanImageSaved'));
         location.hash = `plan/${state.planId}?edit=1&v=${Date.now()}`;
     };
+}
+
+// Mehrseitiges PDF: Seite waehlen (Abbrechen = keine Seite).
+function choosePage(pages) {
+    return new Promise(resolve => {
+        const modal = dialog({
+            id: 'fp-pdf-page', icon: 'file-text', size: 'sm', title: Lang.t('assetPlanPdfPage'),
+            body: `<form class="asset-form" id="fp-page-form" novalidate>
+                <div class="field"><label for="fp-page">${esc(Lang.format('assetPlanPdfPageHint', { pages }))}</label><input type="number" id="fp-page" min="1" max="${Number(pages)}" value="1" required></div>
+                <div class="modal-footer modal-footer-visible"><button type="submit" class="btn-primary">${Icon('check', 15)}<span>${esc(Lang.t('assetPlanPdfUsePage'))}</span></button></div></form>`
+        });
+        let done = false;
+        const finish = value => { if (done) return; done = true; resolve(value); };
+        new MutationObserver((_, observer) => { if (!modal.isConnected) { observer.disconnect(); finish(0); } }).observe(document.body, { childList: true, subtree: true });
+        modal.querySelector('#fp-page-form').onsubmit = event => {
+            event.preventDefault();
+            const page = Number(modal.querySelector('#fp-page').value);
+            if (!Number.isInteger(page) || page < 1 || page > pages) return UI.toast(Lang.t('assetPlanPdfPageInvalid'));
+            finish(page);
+            modal.remove();
+        };
+        modal.querySelector('#fp-page').focus();
+    });
 }
 
 // --- Geometrie -----------------------------------------------------------------------------------------------------
@@ -155,6 +207,7 @@ function renderPlan(body) {
                             ${area.has_plan ? `<a class="fp-area-open" href="#plan/${esc(area.id)}" title="${esc(Lang.t('assetPlanOpenRoom'))}" aria-label="${esc(Lang.t('assetPlanOpenRoom'))}">${Icon('zoom-in', 13)}</a>` : ''}
                             ${editing ? `<span class="fp-resize" data-resize="${esc(area.id)}" aria-hidden="true"></span>` : ''}
                         </div>`).join('')}
+                    ${(state.items || []).map(item => itemHtml(item)).join('')}
                     ${state.devices.filter(device => positions.has(device.id)).map(device => markerHtml(device)).join('')}
                 </div>
             </div>
@@ -162,7 +215,7 @@ function renderPlan(body) {
                 <section class="card asset-card" id="fp-detail">${detailHtml(null)}</section>
                 ${loose.length ? `<section class="card asset-card"><h2 class="asset-card-title">${esc(Lang.t('assetPlanLoose'))}</h2>
                     <p class="hint">${esc(Lang.t(can.edit ? 'assetPlanLooseHint' : 'assetPlanLooseReadOnly'))}</p>
-                    <ul class="fp-list">${loose.map(device => `<li><button type="button" class="fp-chip" data-chip="${esc(device.id)}">${Icon(device.icon || 'box', 14)}<span>${esc(device.inventory_number)} · ${esc(device.name)}</span></button></li>`).join('')}</ul></section>` : ''}
+                    <ul class="fp-list">${loose.map(device => `<li><button type="button" class="fp-chip" data-chip="${esc(device.id)}">${iconHtml(device.icon, 14)}<span>${esc(device.inventory_number)} · ${esc(device.name)}</span></button></li>`).join('')}</ul></section>` : ''}
                 ${can.edit ? `<section class="card asset-card"><h2 class="asset-card-title">${esc(Lang.t('assetPlanAddDevice'))}</h2>
                     <input type="search" id="fp-find" placeholder="${esc(Lang.t('assetPlanFindDevice'))}" aria-label="${esc(Lang.t('assetPlanFindDevice'))}">
                     <ul class="fp-list" id="fp-found"></ul></section>` : ''}
@@ -171,27 +224,48 @@ function renderPlan(body) {
                         <button type="button" class="btn-ghost btn-sm" data-draw="${esc(area.id)}">${esc(Lang.t('assetPlanDraw'))}</button></li>`).join('')}</ul>` : `<p class="hint">${esc(Lang.t('assetPlanAllDrawn'))}</p>`}
                     <button type="button" class="btn-secondary btn-sm" id="fp-new-room">${Icon('plus', 14)}<span>${esc(Lang.t('assetPlanNewRoom'))}</span></button>
                     <div class="fp-side-actions">
-                        <label class="btn-ghost btn-sm">${Icon('image-up', 14)}<span>${esc(Lang.t(plan.image ? 'assetPlanReplaceImage' : 'assetPlanUpload'))}</span><input type="file" id="fp-upload" accept="image/png,image/jpeg,image/webp" hidden></label>
+                        <label class="btn-ghost btn-sm">${Icon('image-up', 14)}<span>${esc(Lang.t(plan.image ? 'assetPlanReplaceImage' : 'assetPlanUpload'))}</span><input type="file" id="fp-upload" accept="${esc(PLAN_ACCEPT)}" hidden></label>
                         ${plan.image ? `<button type="button" class="btn-ghost btn-sm" id="fp-image-remove">${Icon('image-off', 14)}<span>${esc(Lang.t('assetPlanRemoveImage'))}</span></button>` : ''}
                         <button type="button" class="btn-ghost btn-sm is-danger" id="fp-remove">${Icon('trash-2', 14)}<span>${esc(Lang.t('assetPlanRemove'))}</span></button>
                     </div>
-                    <p class="hint">${esc(Lang.t('assetPlanEditHint'))}</p></section>` : ''}
+                    <p class="hint">${esc(Lang.t('assetPlanEditHint'))}</p></section>
+                    <section class="card asset-card"><h2 class="asset-card-title">${esc(Lang.t('assetPlanItems'))}</h2>
+                    <p class="hint">${esc(Lang.t('assetPlanItemsHint'))}</p>
+                    ${ITEM_GROUPS.map(group => `<h3 class="fp-palette-title">${esc(Lang.t(`assetPlanItemGroup_${group}`))}</h3>
+                        <div class="fp-palette">${Object.entries(ITEM_KINDS).filter(([, kind]) => kind.group === group).map(([key, kind]) => `<button type="button" class="fp-palette-item" data-add-item="${esc(key)}" title="${esc(Lang.t(`assetPlanItem_${key}`))}">${kind.icon ? Icon(kind.icon, 15) : '<span class="fp-wall-swatch" aria-hidden="true"></span>'}<span>${esc(Lang.t(`assetPlanItem_${key}`))}</span></button>`).join('')}</div>`).join('')}
+                    </section>` : ''}
             </aside>
         </div>`;
     const stage = body.querySelector('#fp-stage');
     stage.style.aspectRatio = `${plan.width} / ${plan.height}`;
     stage.querySelectorAll('[data-area]').forEach(el => place(el, areaById(el.dataset.area).rect));
     stage.querySelectorAll('[data-device]').forEach(el => { const p = positions.get(el.dataset.device); place(el, p); });
+    stage.querySelectorAll('[data-item]').forEach(el => placeItem(el, itemById(el.dataset.item)));
     bindPlan(body, stage);
     icons();
     if (state.focus) select(state.focus, true);
+}
+
+const itemById = id => (state.items || []).find(item => item.id === id);
+function placeItem(el, item, rect = item.rect, rotation = item.rotation) {
+    place(el, rect);
+    el.style.transform = rotation ? `rotate(${Number(rotation)}deg)` : '';
+}
+function itemHtml(item) {
+    const kind = kindOf(item);
+    const icon = item.icon || kind.icon;
+    const name = itemName(item);
+    const editing = state.editing;
+    return `<div class="fp-item group-${esc(kind.group)} kind-${esc(item.kind)}" data-item="${esc(item.id)}" title="${esc(name)}"${editing ? ` tabindex="0" role="button" aria-label="${esc(name)}"` : ''}>
+        ${icon ? `<span class="fp-item-icon">${iconHtml(icon, 14)}</span>` : ''}${item.label ? `<span class="fp-item-label">${esc(item.label)}</span>` : ''}
+        ${editing ? '<span class="fp-resize" data-item-resize aria-hidden="true"></span>' : ''}</div>`;
 }
 
 function markerHtml(device) {
     const person = device.assigned_user_id ? userName(device.assigned_user_id) : '';
     return `<button type="button" class="fp-device tone-${esc(toneOf(device))}" data-device="${esc(device.id)}"
         title="${esc([`${device.inventory_number} · ${device.name}`, person, device.location_detail].filter(Boolean).join('\n'))}" aria-label="${esc(`${device.inventory_number} ${device.name}`)}">
-        ${Icon(device.icon || 'box', 15)}${person ? `<span class="fp-initials">${esc(initials(device.assigned_user_id))}</span>` : ''}</button>`;
+        ${iconHtml(device.icon, 15)}${person ? `<span class="fp-initials">${esc(initials(device.assigned_user_id))}</span>` : ''}</button>`;
 }
 
 function detailHtml(device) {
@@ -205,7 +279,7 @@ function detailHtml(device) {
     }
     const area = device.area_id ? areaById(device.area_id) : null;
     return `<p class="asset-kicker"><span class="asset-mono">${esc(device.inventory_number)}</span></p>
-        <h2 class="asset-card-title">${Icon(device.icon || 'box', 16)} ${esc(device.name)}</h2>
+        <h2 class="asset-card-title">${iconHtml(device.icon, 16)} ${esc(device.name)}</h2>
         <div class="asset-head-meta">${statusBadge(device.status)}</div>
         <dl class="asset-dl">
             <dt>${esc(Lang.t('assignedPerson'))}</dt><dd>${esc(device.assigned_user_id ? userName(device.assigned_user_id) : Lang.t('assetUnassigned'))}</dd>
@@ -309,7 +383,7 @@ function bindPlan(body, stage) {
         if (!can.edit || event.button !== 0) return;
         const ghost = document.createElement('div');
         ghost.className = `fp-device fp-ghost tone-${toneOf(device)}`;
-        ghost.innerHTML = Icon(device.icon || 'box', 15);
+        ghost.innerHTML = iconHtml(device.icon, 15);
         document.body.appendChild(ghost);
         icons();
         const follow = e => { ghost.style.left = `${e.clientX}px`; ghost.style.top = `${e.clientY}px`; };
@@ -336,12 +410,12 @@ function bindPlan(body, stage) {
                 const result = await Api.devices({ q: needle, archived: '0', limit: 12 });
                 const shown = new Set(state.devices.map(device => device.id));
                 const devices = (result.ok ? result.data.devices || [] : []).filter(device => !shown.has(device.id));
-                list.innerHTML = devices.length ? devices.map(device => `<li><button type="button" class="fp-chip" data-found="${esc(device.id)}">${Icon(A.categories.find(c => c.id === device.category_id)?.icon || 'box', 14)}
+                list.innerHTML = devices.length ? devices.map(device => `<li><button type="button" class="fp-chip" data-found="${esc(device.id)}">${iconHtml(device.icon || A.categories.find(c => c.id === device.category_id)?.icon, 14)}
                     <span>${esc(device.inventory_number)} · ${esc(device.name)}</span><small>${esc(device.location_id ? pathOf(A.locations, device.location_id) : Lang.t('assetNoLocation'))}</small></button></li>`).join('')
                     : `<li class="hint">${esc(Lang.t('assetPlanNothingFound'))}</li>`;
                 list.querySelectorAll('[data-found]').forEach(chip => {
                     const device = devices.find(entry => entry.id === chip.dataset.found);
-                    dragIn(chip, { ...device, icon: A.categories.find(c => c.id === device.category_id)?.icon || 'box', area_id: null, plan_x: null, plan_y: null });
+                    dragIn(chip, { ...device, icon: device.icon || A.categories.find(c => c.id === device.category_id)?.icon || 'box', area_id: null, plan_x: null, plan_y: null });
                 });
                 icons();
             }, 250);
@@ -384,6 +458,7 @@ function bindPlan(body, stage) {
         reload();
     });
     body.querySelector('#fp-new-room').onclick = () => openNewRoom(defaultRect);
+    bindItems(body, stage, startDrag);
     bindUpload(body.querySelector('#fp-upload'));
     body.querySelector('#fp-image-remove')?.addEventListener('click', async () => {
         if (!await confirmAction(Lang.t('assetPlanRemoveImageConfirm'))) return;
@@ -398,6 +473,149 @@ function bindPlan(body, stage) {
         await reloadLocations();
         location.hash = `plan/${state.planId}`;
     };
+}
+
+// --- Moebel und Ausstattung -----------------------------------------------------------------------------------
+
+const unit = () => Math.max(state.plan.width, state.plan.height) / 1200;
+async function saveItem(item, patch) {
+    const saved = await Api.updatePlanItem(state.planId, item.id, patch);
+    if (!saved.ok) { fail(saved); return reload(); }
+    Object.assign(item, saved.data);
+    return true;
+}
+async function addItem(kindKey, point = null, extra = {}) {
+    const kind = ITEM_KINDS[kindKey] || ITEM_KINDS.other;
+    const w = Math.round(kind.w * unit()); const h = Math.round(kind.h * unit());
+    const center = point || { x: state.plan.width / 2, y: state.plan.height / 2 };
+    const saved = await Api.createPlanItem(state.planId, { kind: kindKey, x: Math.max(0, center.x - w / 2), y: Math.max(0, center.y - h / 2), w, h, ...extra });
+    if (!saved.ok) return fail(saved);
+    reload();
+}
+
+function bindItems(body, stage, startDrag) {
+    stage.querySelectorAll('.fp-item').forEach(el => {
+        const item = itemById(el.dataset.item);
+        el.addEventListener('pointerdown', event => {
+            if (event.button !== 0) return;
+            event.stopPropagation();
+            const resizing = !!event.target.closest('[data-item-resize]');
+            const origin = planPoint(stage, event);
+            const start = { ...item.rect };
+            let rect = { ...start };
+            const angle = (item.rotation || 0) * Math.PI / 180;
+            startDrag(event, e => {
+                const point = planPoint(stage, e);
+                const dx = point.x - origin.x; const dy = point.y - origin.y;
+                if (resizing) {
+                    // Groesse entlang der eigenen (gedrehten) Achsen
+                    const lx = dx * Math.cos(angle) + dy * Math.sin(angle); const ly = -dx * Math.sin(angle) + dy * Math.cos(angle);
+                    rect = { ...start, w: Math.max(4, start.w + lx), h: Math.max(4, start.h + ly) };
+                } else rect = { ...start, x: start.x + dx, y: start.y + dy };
+                rect.x = Math.min(Math.max(rect.x, 0), state.plan.width - rect.w);
+                rect.y = Math.min(Math.max(rect.y, 0), state.plan.height - rect.h);
+                placeItem(el, item, rect);
+            }, async (e, moved) => {
+                if (!moved) return openItemDialog(item);
+                if (await saveItem(item, rect) === true) placeItem(el, item);
+            });
+        });
+        el.addEventListener('keydown', async event => {
+            const step = event.shiftKey ? 20 : 4;
+            const moves = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] };
+            if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); return openItemDialog(item); }
+            if (event.key === 'r' || event.key === 'R') {
+                event.preventDefault();
+                if (await saveItem(item, { rotation: ((item.rotation || 0) + (event.shiftKey ? 345 : 15)) % 360 }) === true) placeItem(el, item);
+                return;
+            }
+            if (!moves[event.key]) return;
+            event.preventDefault();
+            const [dx, dy] = moves[event.key];
+            if (await saveItem(item, { x: Math.max(0, item.rect.x + dx), y: Math.max(0, item.rect.y + dy) }) === true) placeItem(el, item);
+        });
+    });
+    // Palette: anklicken = in die Mitte setzen, in den Plan ziehen = dort absetzen.
+    body.querySelectorAll('[data-add-item]').forEach(button => button.addEventListener('pointerdown', event => {
+        if (event.button !== 0) return;
+        const kind = ITEM_KINDS[button.dataset.addItem];
+        const ghost = document.createElement('div');
+        ghost.className = 'fp-device fp-ghost';
+        ghost.innerHTML = kind.icon ? Icon(kind.icon, 15) : '';
+        document.body.appendChild(ghost);
+        icons();
+        const follow = e => { ghost.style.left = `${e.clientX}px`; ghost.style.top = `${e.clientY}px`; };
+        follow(event);
+        startDrag(event, follow, (e, moved) => {
+            ghost.remove();
+            const rect = stage.getBoundingClientRect();
+            const inside = e.clientX >= rect.left && e.clientX <= rect.right && e.clientY >= rect.top && e.clientY <= rect.bottom;
+            if (!moved) addItem(button.dataset.addItem);
+            else if (inside) addItem(button.dataset.addItem, planPoint(stage, e));
+        });
+    }));
+}
+
+function openItemDialog(item) {
+    const kind = kindOf(item);
+    const options = ITEM_GROUPS.map(group => `<optgroup label="${esc(Lang.t(`assetPlanItemGroup_${group}`))}">${Object.entries(ITEM_KINDS).filter(([, entry]) => entry.group === group)
+        .map(([key]) => `<option value="${esc(key)}"${key === item.kind ? ' selected' : ''}>${esc(Lang.t(`assetPlanItem_${key}`))}</option>`).join('')}</optgroup>`).join('');
+    const round = value => Math.round(value * 10) / 10;
+    const modal = dialog({
+        id: 'fp-item', icon: kind.icon || 'square', size: 'sm', title: itemName(item),
+        body: `<form class="asset-form" id="fi-form" novalidate>
+            <div class="field"><label for="fi-kind">${esc(Lang.t('assetKind'))}</label><select id="fi-kind">${options}</select></div>
+            <div class="field"><label for="fi-label">${esc(Lang.t('assetPlanItemLabel'))}</label><input id="fi-label" maxlength="64" value="${esc(item.label || '')}" placeholder="${esc(Lang.t('assetPlanItemLabelPlaceholder'))}"></div>
+            <div class="field"><label for="fi-icon">${esc(Lang.t('assetIcon'))}</label>${iconFieldHtml('fi-icon', item.icon || '', kind.icon || 'square')}</div>
+            <div class="asset-grid-2">
+                <div class="field"><label for="fi-w">${esc(Lang.t('assetPlanItemWidth'))}</label><input type="number" id="fi-w" min="4" max="${Number(state.plan.width)}" step="1" value="${round(item.rect.w)}"></div>
+                <div class="field"><label for="fi-h">${esc(Lang.t('assetPlanItemHeight'))}</label><input type="number" id="fi-h" min="4" max="${Number(state.plan.height)}" step="1" value="${round(item.rect.h)}"></div>
+            </div>
+            <div class="field"><label for="fi-rotation">${esc(Lang.t('assetPlanItemRotation'))}</label>
+                <div class="asset-inline"><input type="number" id="fi-rotation" min="0" max="359" step="15" value="${Number(item.rotation) || 0}">
+                <button type="button" class="btn-ghost btn-icon btn-sm" id="fi-rot-left" title="${esc(Lang.t('assetPlanRotateLeft'))}" aria-label="${esc(Lang.t('assetPlanRotateLeft'))}">${Icon('rotate-ccw', 15)}</button>
+                <button type="button" class="btn-ghost btn-icon btn-sm" id="fi-rot-right" title="${esc(Lang.t('assetPlanRotateRight'))}" aria-label="${esc(Lang.t('assetPlanRotateRight'))}">${Icon('rotate-cw', 15)}</button></div>
+                <small class="hint">${esc(Lang.t('assetPlanItemKeysHint'))}</small></div>
+            <div class="modal-footer modal-footer-visible">
+                <button type="button" class="btn-ghost is-danger" id="fi-delete">${Icon('trash-2', 15)}<span>${esc(Lang.t('delete'))}</span></button>
+                <button type="button" class="btn-secondary" id="fi-copy">${Icon('copy', 15)}<span>${esc(Lang.t('assetPlanItemDuplicate'))}</span></button>
+                <button type="submit" class="btn-primary">${Icon('check', 15)}<span>${esc(Lang.t('save'))}</span></button></div></form>`
+    });
+    const form = modal.querySelector('#fi-form');
+    const rotation = form.querySelector('#fi-rotation');
+    const turn = delta => { rotation.value = String((((Number(rotation.value) || 0) + delta) % 360 + 360) % 360); };
+    form.querySelector('#fi-rot-left').onclick = () => turn(-90);
+    form.querySelector('#fi-rot-right').onclick = () => turn(90);
+    const drawIcon = bindIconField(form.querySelector('#fi-icon'), () => ITEM_KINDS[form.querySelector('#fi-kind').value]?.icon || 'square', Lang.t('assetIconDefault'));
+    form.querySelector('#fi-kind').onchange = drawIcon;
+    form.querySelector('#fi-delete').onclick = async () => {
+        const removed = await Api.removePlanItem(state.planId, item.id);
+        if (!removed.ok) return fail(removed);
+        modal.remove();
+        reload();
+    };
+    form.querySelector('#fi-copy').onclick = async () => {
+        const offset = 10 * unit();
+        const saved = await Api.createPlanItem(state.planId, { kind: item.kind, label: item.label || null, icon: item.icon || null, rotation: item.rotation || 0,
+            x: Math.min(item.rect.x + offset, state.plan.width - item.rect.w), y: Math.min(item.rect.y + offset, state.plan.height - item.rect.h), w: item.rect.w, h: item.rect.h });
+        if (!saved.ok) return fail(saved);
+        modal.remove();
+        reload();
+    };
+    form.onsubmit = async event => {
+        event.preventDefault();
+        const w = Number(form.querySelector('#fi-w').value); const h = Number(form.querySelector('#fi-h').value);
+        const angle = Number(rotation.value);
+        if (!(w >= 4) || !(h >= 4) || !Number.isFinite(angle)) return UI.toast(Lang.t('assetPlanItemInvalid'));
+        const saved = await Api.updatePlanItem(state.planId, item.id, {
+            kind: form.querySelector('#fi-kind').value, label: val(form, '#fi-label') || null, icon: form.querySelector('#fi-icon').dataset.value || null,
+            w, h, rotation: ((Math.round(angle) % 360) + 360) % 360
+        });
+        if (!saved.ok) return fail(saved);
+        modal.remove();
+        reload();
+    };
+    icons();
 }
 
 function openNewRoom(defaultRect) {

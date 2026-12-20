@@ -23,13 +23,13 @@ describe('user subgroups', () => {
 });
 
 describe('modules', () => {
-  const off = { devices: false, satisfaction: false, announcements: false };
+  const off = { devices: false, satisfaction: false, announcements: false, secrets: false };
   it('treats missing settings of the original modules as enabled', () => {
     expect(modulesFromConfig({})).toEqual({ sla: true, approvals: true, ...off });
     expect(modulesFromConfig({ modules: { sla: false } })).toEqual({ sla: false, approvals: true, ...off });
   });
   it('keeps later modules off until they are switched on', () => {
-    expect(modulesFromConfig({ modules: { devices: true, announcements: true } })).toEqual({ sla: true, approvals: true, devices: true, satisfaction: false, announcements: true });
+    expect(modulesFromConfig({ modules: { devices: true, announcements: true } })).toEqual({ sla: true, approvals: true, devices: true, satisfaction: false, announcements: true, secrets: false });
   });
   it('removes fields of disabled modules from ticket responses', () => {
     const ticket = { id: 't', sla_due_at: 'x', custom_due_at: 'y', approval_status: 'pending', approval_reviewer_id: 'u', approval_text: 'z', approval_requested_by: 'a' };

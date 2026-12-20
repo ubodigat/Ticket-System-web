@@ -472,6 +472,80 @@
     font-weight: 600;
 }
 
+/* Uhrzeit-Spalten und Aktionen des Datum/Uhrzeit-Pickers (gingen beim Aufteilen der alten style.css verloren). */
+.dtp-time-row {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    margin-top: var(--space-3);
+    padding-top: var(--space-3);
+    border-top: 1px solid var(--border);
+}
+
+.dtp-time-col {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    width: 52px;
+    max-height: 120px;
+    overflow-y: auto;
+    padding: 3px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-control);
+    background: var(--field-bg);
+    scrollbar-width: thin;
+}
+
+.dtp-time-opt {
+    min-height: 24px;
+    width: 100%;
+    padding: 0 var(--space-1);
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--text);
+    font-size: var(--fs-xs);
+    font-weight: 600;
+    justify-content: center;
+}
+
+.dtp-time-opt:hover {
+    background: rgba(var(--primary-rgb), 0.12);
+}
+
+.dtp-time-opt.is-selected {
+    background: var(--primary-solid);
+    color: #fff;
+}
+
+.dtp-time-sep {
+    font-weight: 700;
+    color: var(--text-sec);
+}
+
+.dtp-actions {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-top: var(--space-3);
+}
+
+.dtp-actions button {
+    background: none;
+    border: none;
+    padding: 0;
+    color: var(--primary-solid);
+    font-size: var(--fs-sm);
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.dtp-actions button:hover {
+    text-decoration: underline;
+}
+
+
 /* Durchsuchbare Personenauswahl (z. B. "Ticket im Namen von") */
 .user-picker-list {
     max-height: 180px;

@@ -12,7 +12,7 @@ import { Icon, Utils } from '../utils.js';
 import { Lang } from '../lang.js';
 import { Store } from '../store.js';
 import { UI } from '../ui.js';
-import { A, Api, categoryName, categoryOf, categoryOptions, conditionLabel, conditionOptions, confirmAction, dialog, emptyState, esc, fail,
+import { A, Api, iconHtml, categoryName, categoryOf, categoryOptions, conditionLabel, conditionOptions, confirmAction, dialog, emptyState, esc, fail,
     fmtDateTime, fmtDay, fmtMoney, icons, label, locationText, num, pathOf, statusBadge, statusLabel, statusOf, statusOptions, treeOptions,
     userName, userOptions, val } from './core.js';
 import { bindFieldInputs, fieldDisplay, fieldInputs, readFieldInputs } from './fields.js';
@@ -20,6 +20,7 @@ import { openLabelPrint } from './label-render.js';
 import { renderDeviceMaintenance } from './maintenance.js';
 import { renderDeviceContracts } from './contracts.js';
 import { openAssignDialog } from './assign.js';
+import { bindIconField, iconFieldHtml } from './icon-picker.js';
 import { planFor } from './floorplan.js';
 
 const FILE_KINDS = ['image', 'invoice', 'manual', 'protocol', 'other'];
@@ -49,7 +50,7 @@ export async function renderDevice(root, id) {
         <div class="asset-head asset-device-head">
             <div>
                 <p class="asset-kicker"><span class="asset-mono">${esc(device.inventory_number)}</span>${category ? ` · ${esc(category.name)}` : ''}</p>
-                <h1>${esc(device.name)}</h1>
+                <h1><span class="asset-head-icon">${iconHtml(device.icon || category?.icon || 'box', 22)}</span>${esc(device.name)}</h1>
                 <div class="asset-head-meta">${statusBadge(device.status)}${device.asset_condition ? `<span class="asset-tag">${esc(conditionLabel(device.asset_condition))}</span>` : ''}
                     ${archived ? `<span class="asset-tag is-muted">${esc(Lang.t('assetArchived'))}</span>` : ''}</div>
             </div>
@@ -90,7 +91,7 @@ export async function renderDevice(root, id) {
             ...(A.can.edit ? [{ icon: 'copy', label: Lang.t('assetDuplicate'), run: () => openDeviceEditor({ ...device, id: null, inventory_number: '', serial_number: null, notes: device.notes }, saved => { location.hash = `device/${saved.id}`; }) }] : []),
             ...(A.can.edit ? [{ icon: archived ? 'archive-restore' : 'archive', label: Lang.t(archived ? 'assetRestoreAction' : 'assetArchiveAction'), run: () => toggleArchive(device, reload) }] : []),
             ...(plan ? [{ icon: 'map', label: Lang.t('assetShowOnPlan'), run: () => { location.hash = `plan/${plan}?device=${device.id}`; } }] : []),
-            { icon: 'link', label: Lang.t('assetCopyLink'), run: () => UI.copyText(`${location.origin}/a/${device.id}`) },
+            { icon: 'link', label: Lang.t('assetCopyLink'), run: () => UI.copyText(`${A.publicOrigin || location.origin}/a/${device.id}`) },
             ...(A.can.lifecycle ? [{ icon: 'trash-2', label: Lang.t('assetDeletePermanently'), danger: true, run: () => deleteDevice(device) }] : [])
         ], rect.left, rect.bottom + 4);
     };
@@ -286,6 +287,8 @@ export function openDeviceEditor(device, onSaved) {
             <h3 class="asset-form-title">${esc(Lang.t('assetGeneral'))}</h3>
             <div class="form-grid">
                 <div class="field"><label for="dv-category">${esc(Lang.t('assetCategory'))} *</label><select id="dv-category">${categoryOptions(d.category_id || firstCategory)}</select></div>
+                <div class="field"><label for="dv-icon">${esc(Lang.t('assetIcon'))}</label>${iconFieldHtml('dv-icon', d.icon || '', categoryOf(d.category_id || firstCategory)?.icon || 'box')}
+                    <small class="hint">${esc(Lang.t('assetDeviceIconHint'))}</small></div>
                 <div class="field"><label for="dv-name">${esc(Lang.t('assetDeviceName'))} *</label><input type="text" id="dv-name" maxlength="255" value="${esc(d.name || '')}" required></div>
                 <div class="field"><label for="dv-number">${esc(Lang.t('inventoryNumber'))}</label><input type="text" id="dv-number" maxlength="64" value="${esc(d.inventory_number || '')}" placeholder="${esc(Lang.t('assetNumberAuto'))}"></div>
                 <div class="field"><label for="dv-serial">${esc(Lang.t('serialNumber'))}</label><input type="text" id="dv-serial" maxlength="128" value="${esc(d.serial_number || '')}"></div>
@@ -326,7 +329,9 @@ export function openDeviceEditor(device, onSaved) {
         bindFieldInputs(form);
     };
     renderCustom();
-    form.querySelector('#dv-category').onchange = renderCustom;
+    const categoryIcon = () => categoryOf(form.querySelector('#dv-category').value)?.icon || 'box';
+    const drawIcon = bindIconField(form.querySelector('#dv-icon'), categoryIcon, Lang.t('assetIconDefault'));
+    form.querySelector('#dv-category').onchange = () => { renderCustom(); drawIcon(); };
     // Gesperrte Status (z. B. ausgemustert) lassen keine Zuweisung an Personen zu.
     const statusSelect = form.querySelector('#dv-status');
     const userSelect = form.querySelector('#dv-user');
@@ -372,7 +377,7 @@ export function openDeviceEditor(device, onSaved) {
             org_unit_id: val(form, '#dv-org'), cost_center: val(form, '#dv-cost'), parent_device_id: parent.dataset.id || null,
             supplier: val(form, '#dv-supplier'), purchase_date: val(form, '#dv-purchase'), purchase_price: price,
             currency: (val(form, '#dv-currency') || A.config.currency).toUpperCase(), warranty_until: val(form, '#dv-warranty'),
-            custom: readFieldInputs(form, fields), notes: val(form, '#dv-notes')
+            custom: readFieldInputs(form, fields), notes: val(form, '#dv-notes'), icon: form.querySelector('#dv-icon').dataset.value || null
         };
         const number = val(form, '#dv-number');
         if (number && number !== d.inventory_number) body.inventory_number = number;

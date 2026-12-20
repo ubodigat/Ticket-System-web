@@ -298,8 +298,10 @@ async function fillModules({ settings, modal }) {
     }
 }
 
-// SMTP und LDAP (nur Superadmins)
-async function fillMailServers({ isSuper }) {
+// SMTP und LDAP (nur Superadmins). Beide haben eigene, verschluesselte Spalten und eigene Routen. Geaenderte
+// Angaben speichert auch das globale "Speichern" der Systemeinstellungen mit (modal._saveMailServers); bisher
+// gingen sie dort ohne Hinweis verloren, obwohl die Erfolgsmeldung kam.
+async function fillMailServers({ isSuper, modal }) {
     const smtp = isSuper ? await Store.getSmtpConfig() : null;
     q('#sys-smtp-host').value = smtp?.host || '';
     q('#sys-smtp-port').value = smtp?.port || 587;
@@ -310,25 +312,38 @@ async function fillMailServers({ isSuper }) {
     q('#sys-smtp-from').value = smtp?.from || '';
     q('#sys-smtp-fromname').value = smtp?.fromName || '';
     q('#sys-smtp-status').textContent = smtp?.configured ? Lang.t('smtpConfigured') : Lang.t('smtpNotConfigured');
+    const smtpForm = () => ({
+        host: q('#sys-smtp-host').value.trim(), port: parseInt(q('#sys-smtp-port').value, 10) || 587,
+        secure: q('#sys-smtp-secure').value === 'true', user: q('#sys-smtp-user').value.trim() || null,
+        password: q('#sys-smtp-pass').value || undefined,
+        from: q('#sys-smtp-from').value.trim(), fromName: q('#sys-smtp-fromname').value.trim() || null
+    });
+    let smtpSaved = JSON.stringify(smtpForm());
+    // Liefert null (nichts zu tun oder gespeichert) oder eine Fehlermeldung.
+    const saveSmtp = async (force = false) => {
+        const data = smtpForm();
+        if (!force && JSON.stringify(data) === smtpSaved) return null;
+        // Nichts eingetragen (z. B. nur ein vom Browser vorausgefuelltes Passwort): kein SMTP, nichts zu speichern.
+        if (!force && !data.host && !data.from) return null;
+        if (!data.host || !data.from) return Lang.t('enterHostAndSenderAddress');
+        const result = await Store.updateSmtpConfig(data);
+        if (!result.ok) return Lang.t(result.error === 'password_required_for_new_target' ? 'smtpPasswordForNewServer' : 'smtpSaveFailed');
+        q('#sys-smtp-pass').value = '';
+        if (data.password) q('#sys-smtp-pass').placeholder = Lang.t('leaveEmptyUnchanged');
+        smtpSaved = JSON.stringify(smtpForm());
+        q('#sys-smtp-status').textContent = Lang.t('smtpConfigured');
+        return null;
+    };
     q('#sys-smtp-save-test').onclick = async () => {
-        const host = q('#sys-smtp-host').value.trim();
-        const from = q('#sys-smtp-from').value.trim();
-        if (!host || !from) return UI.toast(Lang.t('enterHostAndSenderAddress'));
+        const problem = await saveSmtp(true);
+        if (problem) return UI.toast(problem);
         const user = await Store.currentUser();
-        if (!user?.email) return UI.toast(Lang.t('noEmailInOwnProfile'));
-        const ok = await Store.updateSmtpConfig({
-            host, port: parseInt(q('#sys-smtp-port').value, 10) || 587,
-            secure: q('#sys-smtp-secure').value === 'true',
-            user: q('#sys-smtp-user').value.trim() || null,
-            password: q('#sys-smtp-pass').value || undefined,
-            from, fromName: q('#sys-smtp-fromname').value.trim() || null
-        });
-        if (!ok) return UI.toast(Lang.t('smtpSaveFailed'));
+        if (!user?.email) return UI.toast(Lang.t('smtpSavedNoTestAddress'));
         UI.toast(Lang.t('smtpSavedSendingTest'));
         const sent = await Store.sendTestSmtpEmail(user.email);
-        UI.toast(sent ? Lang.format('testEmailSentTo', { email: user.email }) : Lang.t('testEmailFailed'));
-        q('#sys-smtp-pass').value = '';
-        q('#sys-smtp-status').textContent = Lang.t('smtpConfigured');
+        const reason = `smtpError_${sent.error}`;
+        UI.toast(sent.ok ? Lang.format('testEmailSentTo', { email: user.email })
+            : `${Lang.t('testEmailFailed')} ${Lang.t(reason) !== reason ? Lang.t(reason) : ''}`.trim());
     };
 
     const ldap = isSuper ? await Store.getLdapConfig() : null;
@@ -340,22 +355,36 @@ async function fillMailServers({ isSuper }) {
     q('#sys-ldap-bind-pass').value = '';
     q('#sys-ldap-bind-pass').placeholder = ldap?.hasBindPassword ? Lang.t('leaveEmptyUnchanged') : Lang.t('enterPassword');
     q('#sys-ldap-status').textContent = ldap?.enabled ? Lang.t('ldapEnabled') : Lang.t('ldapDisabled');
-    q('#sys-ldap-save').onclick = async () => {
-        const url = q('#sys-ldap-url').value.trim();
-        const baseDn = q('#sys-ldap-base-dn').value.trim();
-        const bindDn = q('#sys-ldap-bind-dn').value.trim();
-        if (!url || !baseDn || !bindDn) return UI.toast(Lang.t('enterServerUrlBaseDnBindDn'));
-        if (!/^ldaps:\/\/[^\s/]+/i.test(url)) return UI.toast(Lang.t('ldapsRequired'));
-        const ok = await Store.updateLdapConfig({
-            enabled: q('#sys-ldap-enabled').checked,
-            url, baseDn, bindDn,
-            bindPassword: q('#sys-ldap-bind-pass').value || undefined,
-            userFilter: q('#sys-ldap-filter').value.trim() || '(uid={username})'
-        });
-        if (!ok) return UI.toast(Lang.t('ldapSaveFailed'));
-        UI.toast(Lang.t('ldapSettingsSaved'));
+    const ldapForm = () => ({
+        enabled: q('#sys-ldap-enabled').checked, url: q('#sys-ldap-url').value.trim(), baseDn: q('#sys-ldap-base-dn').value.trim(),
+        bindDn: q('#sys-ldap-bind-dn').value.trim(), bindPassword: q('#sys-ldap-bind-pass').value || undefined,
+        userFilter: q('#sys-ldap-filter').value.trim() || '(uid={username})'
+    });
+    let ldapSaved = JSON.stringify(ldapForm());
+    const saveLdap = async (force = false) => {
+        const data = ldapForm();
+        if (!force && JSON.stringify(data) === ldapSaved) return null;
+        if (!force && !data.enabled && !data.url && !data.baseDn && !data.bindDn) return null;
+        if (!data.url || !data.baseDn || !data.bindDn) return Lang.t('enterServerUrlBaseDnBindDn');
+        if (!/^ldaps:\/\/[^\s/]+/i.test(data.url)) return Lang.t('ldapsRequired');
+        if (!(await Store.updateLdapConfig(data))) return Lang.t('ldapSaveFailed');
         q('#sys-ldap-bind-pass').value = '';
-        q('#sys-ldap-status').textContent = q('#sys-ldap-enabled').checked ? Lang.t('ldapEnabled') : Lang.t('ldapDisabled');
+        if (data.bindPassword) q('#sys-ldap-bind-pass').placeholder = Lang.t('leaveEmptyUnchanged');
+        ldapSaved = JSON.stringify(ldapForm());
+        q('#sys-ldap-status').textContent = data.enabled ? Lang.t('ldapEnabled') : Lang.t('ldapDisabled');
+        return null;
+    };
+    q('#sys-ldap-save').onclick = async () => {
+        const problem = await saveLdap(true);
+        UI.toast(problem || Lang.t('ldapSettingsSaved'));
+    };
+    // Fuer das globale Speichern: { tab, message } beim ersten Fehler, sonst null.
+    modal._saveMailServers = async () => {
+        if (!isSuper) return null;
+        const smtpProblem = await saveSmtp();
+        if (smtpProblem) return { tab: 'sys-email', message: smtpProblem };
+        const ldapProblem = await saveLdap();
+        return ldapProblem ? { tab: 'sys-ldap', message: ldapProblem } : null;
     };
     q('#sys-ldap-test').onclick = async () => {
         const password = q('#sys-ldap-test-pass').value;

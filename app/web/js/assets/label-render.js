@@ -13,6 +13,7 @@ import { Icon } from '../utils.js';
 import { Lang } from '../lang.js';
 import { Store } from '../store.js';
 import { UI } from '../ui.js';
+import { LANGUAGE_OF, FILE_EXTENSION, Printers, RASTER_OUTPUTS, SHEET_FORMATS, openPrinterAdmin, rasterDocument, rasterize } from './label-output.js';
 import { A, Api, categoryName, conditionLabel, dialog, download, esc, fail, fileStamp, fmtDay, icons, label, pathOf, statusLabel,
     todayIso, userName } from './core.js';
 
@@ -40,7 +41,7 @@ export function deviceData(device, extra = {}) {
         'asset.room': device.location_detail || '', 'asset.assigned_to': device.assigned_user_id ? userName(device.assigned_user_id) : '',
         'asset.org_unit': device.org_unit_id ? pathOf(A.orgUnits, device.org_unit_id) : '', 'asset.cost_center': device.cost_center || '',
         'asset.supplier': device.supplier || '', 'asset.purchase_date': fmtDay(device.purchase_date), 'asset.warranty_until': fmtDay(device.warranty_until),
-        'asset.url': `${location.origin}/a/${device.id}`, 'date.today': fmtDay(todayIso()), ...extra
+        'asset.url': `${A.publicOrigin || location.origin}/a/${device.id}`, 'date.today': fmtDay(todayIso()), ...extra
     };
     Object.entries(device.custom || {}).forEach(([key, value]) => { data[`asset.custom.${key}`] = Array.isArray(value) ? value.join(', ') : value === true ? '✓' : value === false ? '' : String(value ?? ''); });
     return data;
@@ -54,7 +55,7 @@ export function sampleData() {
         'asset.name': 'Notebook 14"', 'asset.serial_number': 'SN4711ABC', 'asset.manufacturer': 'Lenovo', 'asset.model': 'ThinkPad T14',
         'asset.category': 'Notebook', 'asset.status': statusLabel('in_use'), 'asset.condition': conditionLabel('good'), 'asset.location': 'Zentrale › Gebäude A › 2. OG',
         'asset.room': 'Raum 204', 'asset.assigned_to': 'Max Muster', 'asset.org_unit': 'IT', 'asset.cost_center': '4711', 'asset.supplier': 'Muster GmbH',
-        'asset.purchase_date': fmtDay('2026-03-01'), 'asset.warranty_until': fmtDay('2029-03-01'), 'asset.url': `${location.origin}/a/00000000-0000-4000-8000-000000000000`,
+        'asset.purchase_date': fmtDay('2026-03-01'), 'asset.warranty_until': fmtDay('2029-03-01'), 'asset.url': `${A.publicOrigin || location.origin}/a/00000000-0000-4000-8000-000000000000`,
         'inspection.last_done': fmtDay(todayIso()), 'inspection.next_due': fmtDay('2027-12-01'), 'inspection.title': 'DGUV V3',
         'location.name': 'Raum 204', 'location.path': 'Zentrale › Gebäude A › Raum 204', 'location.code': 'A-204', 'location.kind': label('assetLocationKind_', 'room'),
         'location.url': 'A-204', 'company.name': 'Muster GmbH', 'date.today': fmtDay(todayIso()) };
@@ -92,9 +93,10 @@ export async function loadQr(texts, ecc = 'M') {
     for (let i = 0; i < missing.length; i += 400) {
         const part = missing.slice(i, i + 400);
         const result = await Api.qr(part, ecc);
-        if (!result.ok) { fail(result); return; }
+        if (!result.ok) { fail(result); return false; }
         part.forEach((text, index) => qrCache.set(`${ecc}|${text}`, result.data.codes[index]));
     }
+    return true;
 }
 const qrOf = (text, ecc = 'M') => qrCache.get(`${ecc}|${text}`) || null;
 // Alle QR-Inhalte einer Vorlage fuer eine Datenmenge vorab laden.
@@ -104,8 +106,14 @@ export async function prepareQr(design, dataList) {
         const ecc = element.ecc || 'M';
         dataList.forEach(data => byEcc.set(ecc, [...(byEcc.get(ecc) || []), fill(element.content, data)]));
     }
-    for (const [ecc, texts] of byEcc) await loadQr(texts, ecc);
+    let ok = true;
+    for (const [ecc, texts] of byEcc) ok = (await loadQr(texts, ecc)) !== false && ok;
+    // Jeder QR-Inhalt muss als Code vorliegen -- ein Etikett mit Platzhalter statt Code wird nie gedruckt.
+    return ok && [...byEcc].every(([ecc, texts]) => texts.every(text => !text || qrOf(text, ecc)));
 }
+// Freie Ruhezone um den QR-Code in Modulen (QR-Norm: 4). Ohne sie erkennen viele Scanner den Code neben Text oder
+// am Etikettenrand nicht.
+export const QR_QUIET = 4;
 
 // --- Darstellung als SVG -----------------------------------------------------------------------------------
 let measureCtx = null;
@@ -154,10 +162,11 @@ function elementSvg(element, data, { editing = false } = {}) {
             const code = qrOf(fill(element.content, data), element.ecc || 'M');
             const size = Math.min(w, h);
             if (!code) return `<g ${attrs}><rect x="${num(x)}" y="${num(y)}" width="${num(size)}" height="${num(size)}" fill="#eeeeee" stroke="#999999" stroke-width="0.2"/></g>`;
-            const cell = size / code.size;
+            const cell = size / (code.size + QR_QUIET * 2);
+            const ox = x + QR_QUIET * cell; const oy = y + QR_QUIET * cell;
             let path = '';
             for (let r = 0; r < code.size; r += 1) for (let c = 0; c < code.size; c += 1) {
-                if (code.bits[r * code.size + c] === '1') path += `M${num(x + c * cell)} ${num(y + r * cell)}h${num(cell)}v${num(cell)}h${num(-cell)}z`;
+                if (code.bits[r * code.size + c] === '1') path += `M${num(ox + c * cell)} ${num(oy + r * cell)}h${num(cell)}v${num(cell)}h${num(-cell)}z`;
             }
             return `<g ${attrs}>${element.background !== false ? `<rect x="${num(x)}" y="${num(y)}" width="${num(size)}" height="${num(size)}" fill="#ffffff"/>` : ''}<path d="${path}" fill="${esc(color(element.color))}" shape-rendering="crispEdges"/></g>`;
         }
@@ -199,9 +208,14 @@ export function labelSvg(design, data, { editing = false, className = '' } = {})
 // --- Druck: Einzeletiketten oder A4-Bogen ------------------------------------------------------------------
 // Jede Seite ist ein einziges SVG in Millimetern; die Seitengroesse kommt als Stylesheet vom Server
 // (/api/v2/labels/page.css), weil die Inhaltsrichtlinie eingebettete Styles nicht zulaesst.
+export function sheetPage(sheet) {
+    if (sheet.format === 'custom') return [Math.min(1000, Math.max(20, Number(sheet.pageW) || 210)), Math.min(1000, Math.max(20, Number(sheet.pageH) || 297))];
+    return SHEET_FORMATS[sheet.format] || SHEET_FORMATS.A4;
+}
 export function sheetGrid(design, sheet) {
-    const cols = Math.max(0, Math.floor((210 - sheet.left - sheet.right + sheet.gapX) / (design.width + sheet.gapX)));
-    const rows = Math.max(0, Math.floor((297 - sheet.top - sheet.bottom + sheet.gapY) / (design.height + sheet.gapY)));
+    const [pageW, pageH] = sheetPage(sheet);
+    const cols = Math.max(0, Math.floor((pageW - sheet.left - sheet.right + sheet.gapX) / (design.width + sheet.gapX)));
+    const rows = Math.max(0, Math.floor((pageH - sheet.top - sheet.bottom + sheet.gapY) / (design.height + sheet.gapY)));
     return { cols, rows, perPage: cols * rows };
 }
 const nested = (design, data, x, y, outline) => {
@@ -218,13 +232,20 @@ export function printDocument(design, dataList, profile) {
         const s = profile.sheet;
         const { cols, perPage } = sheetGrid(design, s);
         if (!perPage) return null;
-        size = { w: 210, h: 297 };
+        const [pageW, pageH] = sheetPage(s);
+        size = { w: pageW, h: pageH };
         const cells = [...Array(Math.min(perPage - 1, Math.max(0, (s.start || 1) - 1))).fill(null), ...dataList];
         for (let i = 0; i < cells.length; i += perPage) {
             const chunk = cells.slice(i, i + perPage).map((data, index) => (data ? nested(design, data,
                 s.left + (index % cols) * (design.width + s.gapX), s.top + Math.floor(index / cols) * (design.height + s.gapY), profile.outlines) : '')).join('');
-            pages += `<div class="label-page"><svg xmlns="http://www.w3.org/2000/svg" width="210mm" height="297mm" viewBox="0 0 210 297">${chunk}</svg></div>`;
+            pages += `<div class="label-page"><svg xmlns="http://www.w3.org/2000/svg" width="${num(pageW)}mm" height="${num(pageH)}mm" viewBox="0 0 ${num(pageW)} ${num(pageH)}">${chunk}</svg></div>`;
         }
+    } else if (profile.rotate) {
+        // Etikett laeuft quer durch den Drucker (z. B. DYMO, Brother QL): Seite hochkant, Inhalt um 90 Grad gedreht.
+        size = { w: design.height, h: design.width };
+        const W = num(design.height); const H = num(design.width);
+        pages = dataList.map(data => `<div class="label-page"><svg xmlns="http://www.w3.org/2000/svg" width="${W}mm" height="${H}mm" viewBox="0 0 ${W} ${H}">
+            <g transform="translate(${W} 0) rotate(90)">${nested(design, data, 0, 0, false)}</g></svg></div>`).join('');
     } else {
         pages = dataList.map(data => `<div class="label-page">${labelSvg(design, data)}</div>`).join('');
     }
@@ -296,8 +317,8 @@ export async function zplDocument(design, dataList, dpi = 203) {
             } else if (element.type === 'qr') {
                 const content = fill(element.content, data);
                 const code = qrOf(content, element.ecc || 'M');
-                const magnification = Math.max(1, Math.min(10, Math.floor(dots(Math.min(element.w, element.h)) / ((code?.size || 25) + 0))));
-                parts.push(`${fo}^BQN,2,${magnification}^FH^FD${element.ecc || 'M'}A,${zplText(content)}^FS`);
+                const magnification = Math.max(1, Math.min(10, Math.floor(dots(Math.min(element.w, element.h)) / ((code?.size || 25) + QR_QUIET * 2))));
+                parts.push(`^FO${dots(element.x) + QR_QUIET * magnification},${dots(element.y) + QR_QUIET * magnification}^BQN,2,${magnification}^FH^FD${element.ecc || 'M'}A,${zplText(content)}^FS`);
             } else if (element.type === 'barcode') {
                 const content = fill(element.content, data);
                 const bars = code128(content) || [];
@@ -325,8 +346,8 @@ export async function zplDocument(design, dataList, dpi = 203) {
 }
 
 // --- Druckprofile (je Browser gespeichert) ---------------------------------------------------------------------
-const DEFAULT_PROFILE = { name: '', layout: 'single', output: 'print', dpi: 203, copies: 1, outlines: false,
-    sheet: { top: 10, bottom: 10, left: 8, right: 8, gapX: 2.5, gapY: 0, start: 1 } };
+const DEFAULT_PROFILE = { name: '', layout: 'single', output: 'print', dpi: 203, copies: 1, outlines: false, rotate: false, destination: 'download',
+    printerId: '', gapMm: 2, sheet: { format: 'A4', pageW: 210, pageH: 297, top: 10, bottom: 10, left: 8, right: 8, gapX: 2.5, gapY: 0, start: 1 } };
 export function loadProfiles() {
     try { const list = JSON.parse(localStorage.getItem(PROFILE_KEY) || '[]'); return Array.isArray(list) ? list.slice(0, 30) : []; } catch { return []; }
 }
@@ -380,13 +401,23 @@ export async function openLabelPrint({ target = 'device', ids = [] } = {}) {
                     <button type="button" class="btn-ghost btn-icon btn-sm" id="pr-profile-save" title="${esc(Lang.t('assetProfileSave'))}" aria-label="${esc(Lang.t('assetProfileSave'))}">${Icon('save', 14)}</button>
                     <button type="button" class="btn-ghost btn-icon btn-sm" id="pr-profile-delete" title="${esc(Lang.t('delete'))}" aria-label="${esc(Lang.t('delete'))}">${Icon('trash-2', 14)}</button></div></div>
                 <div class="field"><label for="pr-output">${esc(Lang.t('assetOutput'))}</label><select id="pr-output">
-                    <option value="print">${esc(Lang.t('assetOutputPrint'))}</option><option value="zpl">${esc(Lang.t('assetOutputZpl'))}</option></select></div>
-                <div class="field" id="pr-dpi-field"><label for="pr-dpi">${esc(Lang.t('assetPrinterDpi'))}</label><select id="pr-dpi"><option value="203">203 dpi</option><option value="300">300 dpi</option><option value="600">600 dpi</option></select></div>
+                    <option value="print">${esc(Lang.t('assetOutputPrint'))}</option>
+                    <option value="zpl-raster">${esc(Lang.t('assetOutputZplRaster'))}</option><option value="zpl">${esc(Lang.t('assetOutputZpl'))}</option>
+                    <option value="epl">${esc(Lang.t('assetOutputEpl'))}</option><option value="tspl">${esc(Lang.t('assetOutputTspl'))}</option></select></div>
+                <div class="field" id="pr-destination-field"><label for="pr-destination">${esc(Lang.t('assetPrintDestination'))}</label><div class="asset-inline"><select id="pr-destination"></select>
+                    ${A.me?.role === 'superadmin' ? `<button type="button" class="btn-ghost btn-icon btn-sm" id="pr-printers" title="${esc(Lang.t('assetLabelPrinters'))}" aria-label="${esc(Lang.t('assetLabelPrinters'))}">${Icon('settings', 14)}</button>` : ''}</div></div>
+                <div class="field" id="pr-dpi-field"><label for="pr-dpi">${esc(Lang.t('assetPrinterDpi'))}</label><select id="pr-dpi"><option value="152">152 dpi</option><option value="203">203 dpi</option><option value="300">300 dpi</option><option value="600">600 dpi</option></select></div>
+                <div class="field" id="pr-gap-field"><label for="pr-gap">${esc(Lang.t('assetLabelGapMm'))}</label><input type="number" id="pr-gap" min="0" max="20" step="0.5"></div>
+                <div class="field" id="pr-rotate-field"><label for="pr-rotate">${esc(Lang.t('assetPrintOrientation'))}</label><select id="pr-rotate">
+                    <option value="0">${esc(Lang.t('assetOrientationNormal'))}</option><option value="1">${esc(Lang.t('assetOrientationRotated'))}</option></select></div>
                 <div class="field" id="pr-layout-field"><label for="pr-layout">${esc(Lang.t('assetLayout'))}</label><select id="pr-layout">
                     <option value="single">${esc(Lang.t('assetLayoutSingle'))}</option><option value="sheet">${esc(Lang.t('assetLayoutSheet'))}</option></select></div>
                 <div class="field"><label for="pr-copies">${esc(Lang.t('assetCopies'))}</label><input type="number" id="pr-copies" min="1" max="50" step="1"></div>
                 <fieldset class="asset-sheet" id="pr-sheet"><legend>${esc(Lang.t('assetSheetSettings'))}</legend>
-                    <div class="form-grid">${[['top', 'assetMarginTop'], ['bottom', 'assetMarginBottom'], ['left', 'assetMarginLeft'], ['right', 'assetMarginRight'], ['gapX', 'assetGapX'], ['gapY', 'assetGapY']]
+                    <div class="form-grid"><div class="field"><label for="pr-format">${esc(Lang.t('assetSheetFormat'))}</label><select id="pr-format" data-sheet-text="format">
+                        ${Object.keys(SHEET_FORMATS).map(key => `<option value="${key}">${key}</option>`).join('')}<option value="custom">${esc(Lang.t('assetCustomSize'))}</option></select></div>
+                        <div class="field" data-custom-page><label for="pr-pageW">${esc(Lang.t('assetWidthMm'))}</label><input type="number" id="pr-pageW" data-sheet="pageW" min="20" max="1000" step="0.1"></div>
+                        <div class="field" data-custom-page><label for="pr-pageH">${esc(Lang.t('assetHeightMm'))}</label><input type="number" id="pr-pageH" data-sheet="pageH" min="20" max="1000" step="0.1"></div>${[['top', 'assetMarginTop'], ['bottom', 'assetMarginBottom'], ['left', 'assetMarginLeft'], ['right', 'assetMarginRight'], ['gapX', 'assetGapX'], ['gapY', 'assetGapY']]
                         .map(([key, text]) => `<div class="field"><label for="pr-${key}">${esc(Lang.t(text))}</label><input type="number" id="pr-${key}" data-sheet="${key}" min="0" max="100" step="0.5"></div>`).join('')}
                         <div class="field"><label for="pr-start">${esc(Lang.t('assetStartPosition'))}</label><input type="number" id="pr-start" data-sheet="start" min="1" max="200" step="1"></div></div>
                     <p class="hint" id="pr-sheet-info"></p>
@@ -398,27 +429,53 @@ export async function openLabelPrint({ target = 'device', ids = [] } = {}) {
         <div class="modal-footer modal-footer-visible"><button type="button" class="btn-primary" id="pr-go">${Icon('printer', 15)}<span>${esc(Lang.t('assetPrintNow'))}</span></button></div>`
     });
     const $ = selector => modal.querySelector(selector);
+    let printers = await Printers.list();
+    // Ziel fuer Thermodrucker-Daten: Datei herunterladen oder ein Netzwerkdrucker derselben Sprache.
+    const fillDestinations = () => {
+        const language = LANGUAGE_OF[$('#pr-output').value];
+        const fitting = printers.filter(p => p.language === language);
+        $('#pr-destination').innerHTML = `<option value="download">${esc(Lang.t('assetDestinationDownload'))}</option>`
+            + fitting.map(p => `<option value="${esc(p.id)}">${esc(p.name)} (${esc(p.dpi)} dpi)</option>`).join('');
+        $('#pr-destination').value = fitting.some(p => p.id === profile.printerId) ? profile.printerId : 'download';
+    };
     const applyProfile = () => {
         $('#pr-output').value = profile.output; $('#pr-dpi').value = String(profile.dpi); $('#pr-layout').value = profile.layout;
         $('#pr-copies').value = profile.copies; $('#pr-outlines').checked = !!profile.outlines;
-        modal.querySelectorAll('[data-sheet]').forEach(input => { input.value = profile.sheet[input.dataset.sheet]; });
+        $('#pr-rotate').value = profile.rotate ? '1' : '0'; $('#pr-gap').value = profile.gapMm ?? 2;
+        $('#pr-format').value = profile.sheet.format || 'A4';
+        modal.querySelectorAll('[data-sheet]').forEach(input => { input.value = profile.sheet[input.dataset.sheet] ?? ''; });
+        fillDestinations();
     };
     const readProfile = () => {
         profile.output = $('#pr-output').value; profile.dpi = Number($('#pr-dpi').value); profile.layout = $('#pr-layout').value;
         profile.copies = Math.max(1, Math.min(50, parseInt($('#pr-copies').value, 10) || 1)); profile.outlines = $('#pr-outlines').checked;
+        profile.rotate = $('#pr-rotate').value === '1';
+        profile.gapMm = Math.max(0, Math.min(20, Number($('#pr-gap').value) || 0));
+        const destination = $('#pr-destination').value;
+        profile.destination = destination === 'download' ? 'download' : 'printer';
+        profile.printerId = destination === 'download' ? '' : destination;
+        // Ein Netzwerkdrucker bestimmt die Aufloesung.
+        const printer = printers.find(p => p.id === profile.printerId);
+        if (printer) { profile.dpi = printer.dpi; $('#pr-dpi').value = String(printer.dpi); }
+        profile.sheet.format = $('#pr-format').value;
         modal.querySelectorAll('[data-sheet]').forEach(input => { const n = Number(input.value); profile.sheet[input.dataset.sheet] = Number.isFinite(n) && n >= 0 ? n : 0; });
     };
     let dataList = [];
+    let qrReady = true;
     const buildData = async () => {
         const usesInspection = JSON.stringify(template.design).includes('inspection.');
         const inspection = usesInspection && target === 'device' ? await inspectionData(targets) : new Map();
         dataList = targets.map(item => (target === 'location' ? locationData(item, { 'company.name': company }) : deviceData(item, { 'company.name': company, ...(inspection.get(item.id) || {}) })));
-        await prepareQr(template.design, dataList);
+        qrReady = await prepareQr(template.design, dataList);
     };
     const refresh = () => {
         readProfile();
-        const zpl = profile.output === 'zpl';
-        $('#pr-dpi-field').hidden = !zpl; $('#pr-layout-field').hidden = zpl; $('#pr-sheet').hidden = zpl || profile.layout !== 'sheet';
+        const thermal = profile.output !== 'print';
+        $('#pr-dpi-field').hidden = !thermal || !!profile.printerId; $('#pr-destination-field').hidden = !thermal;
+        $('#pr-gap-field').hidden = !RASTER_OUTPUTS.includes(profile.output) || profile.output === 'zpl-raster';
+        $('#pr-layout-field').hidden = thermal; $('#pr-sheet').hidden = thermal || profile.layout !== 'sheet';
+        $('#pr-rotate-field').hidden = profile.output === 'zpl' || (!thermal && profile.layout === 'sheet');
+        modal.querySelectorAll('[data-custom-page]').forEach(field => { field.hidden = profile.sheet.format !== 'custom'; });
         const d = template.design;
         if (profile.layout === 'sheet') {
             const { cols, rows, perPage } = sheetGrid(d, profile.sheet);
@@ -431,6 +488,8 @@ export async function openLabelPrint({ target = 'device', ids = [] } = {}) {
     await buildData();
     refresh();
     modal.querySelectorAll('select, input').forEach(input => { if (!['pr-template', 'pr-profile'].includes(input.id)) input.addEventListener('input', refresh); });
+    $('#pr-output').addEventListener('input', () => { fillDestinations(); refresh(); });
+    $('#pr-printers')?.addEventListener('click', () => openPrinterAdmin(async () => { printers = await Printers.list(); fillDestinations(); refresh(); }));
     $('#pr-template').onchange = async () => { template = fitting.find(t => t.id === $('#pr-template').value) || template; await buildData(); refresh(); };
     $('#pr-profile').onchange = () => {
         const chosen = profiles[Number($('#pr-profile').value)];
@@ -455,16 +514,39 @@ export async function openLabelPrint({ target = 'device', ids = [] } = {}) {
     };
     $('#pr-go').onclick = async () => {
         readProfile();
+        if (!qrReady) return UI.toast(Lang.t('assetQrMissing'));
         const all = dataList.flatMap(data => Array(profile.copies).fill(data));
-        if (profile.output === 'zpl') {
-            const zpl = await zplDocument(template.design, all, profile.dpi);
-            download(`etiketten-${fileStamp()}.zpl`, new Blob([zpl], { type: 'text/plain;charset=utf-8' }));
+        if (profile.output !== 'print') {
+            const language = LANGUAGE_OF[profile.output];
+            let bytes;
+            try {
+                if (profile.output === 'zpl') bytes = new TextEncoder().encode(await zplDocument(template.design, all, profile.dpi));
+                else {
+                    // Gleiche Etiketten nur einmal rastern.
+                    const cache = new Map();
+                    const rasters = [];
+                    for (const data of all) {
+                        if (!cache.has(data)) cache.set(data, await rasterize(labelSvg(template.design, data), template.design.width, template.design.height, profile.dpi, profile.rotate));
+                        rasters.push(cache.get(data));
+                    }
+                    bytes = rasterDocument(language, rasters, { dpi: profile.dpi, gapMm: profile.gapMm });
+                }
+            } catch {
+                return UI.toast(Lang.t('assetPrintDataFailed'));
+            }
+            if (profile.printerId) {
+                const sent = await Printers.send(profile.printerId, bytes);
+                if (!sent.ok) return UI.toast(Lang.t(sent.error === 'printer_unreachable' ? 'assetPrinterUnreachable' : 'assetPrintDataFailed'));
+                UI.toast(Lang.t('assetSentToPrinter'));
+            } else {
+                download(`etiketten-${fileStamp()}.${FILE_EXTENSION[language]}`, new Blob([bytes], { type: 'application/octet-stream' }));
+            }
         } else {
             const html = printDocument(template.design, all, profile);
             if (!html) return UI.toast(Lang.t('assetSheetTooSmall'));
             printLabelsHtml(html);
         }
-        await Api.logPrint({ template_id: template.id, target_type: target, item_ids: targets.map(item => item.id), copies: profile.copies, output: profile.output === 'zpl' ? 'zpl' : 'print' });
+        await Api.logPrint({ template_id: template.id, target_type: target, item_ids: targets.map(item => item.id), copies: profile.copies, output: profile.output === 'print' ? 'print' : LANGUAGE_OF[profile.output] });
         modal.remove();
     };
     icons();

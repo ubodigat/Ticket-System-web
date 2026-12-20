@@ -5,8 +5,8 @@ import type { Database } from '../db/types.js';
 // Oberflaeche nicht vorhanden: seine Felder fehlen in den Antworten, seine Endpunkte lehnen ab.
 // Fehlt ein Eintrag, gilt das Modul als aktiv -- bestehende Installationen verhalten sich wie bisher. Die spaeter
 // hinzugekommenen Module (OPT_IN_MODULES) bringen neue Oberflaechen mit und sind erst nach dem Einschalten da.
-export const MODULE_KEYS = ['sla', 'approvals', 'devices', 'satisfaction', 'announcements'] as const;
-const OPT_IN_MODULES: readonly ModuleKey[] = ['devices', 'satisfaction', 'announcements'];
+export const MODULE_KEYS = ['sla', 'approvals', 'devices', 'satisfaction', 'announcements', 'secrets'] as const;
+const OPT_IN_MODULES: readonly ModuleKey[] = ['devices', 'satisfaction', 'announcements', 'secrets'];
 export type ModuleKey = typeof MODULE_KEYS[number];
 export type ModuleState = Record<ModuleKey, boolean>;
 

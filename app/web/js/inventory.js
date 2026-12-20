@@ -16,7 +16,7 @@ import { Announcements } from './announcements.js';
 import { A, Api, emptyState, errorText, esc, head, icons, loadBase, userName } from './assets/core.js';
 import { renderDevices } from './assets/devices.js';
 import { renderDevice } from './assets/device-detail.js';
-import { renderScan, leaveScanner } from './assets/scan.js';
+import { renderScan, leaveScanner, bindHandScanner } from './assets/scan.js';
 import { renderAudits, renderAudit, leaveAudit } from './assets/audits.js';
 import { renderMaintenance } from './assets/maintenance.js';
 import { renderContracts } from './assets/contracts.js';
@@ -139,6 +139,7 @@ export const Inventory = {
         const linked = new URLSearchParams(location.search).get('device');
         if (linked && /^[0-9a-f-]{36}$/i.test(linked)) { history.replaceState(null, '', `inventar.html#device/${linked}`); }
         window.addEventListener('hashchange', route);
+        bindHandScanner();
         await route();
     }
 };

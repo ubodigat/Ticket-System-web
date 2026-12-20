@@ -51,7 +51,8 @@ export const KEY_TABLE = 'data_encryption_keys';
 // Neuverschluesselung, Sitzungen, gemerkte MFA-Geraete/-Ablaeufe (sonst lebten alte Anmeldungen wieder
 // auf), Auftragswarteschlange und Sperr-/Zaehlerstaende der Anmeldedrosselung.
 export const BACKUP_EXCLUDED_TABLES = new Set(['schema_state', 'crypto_jobs', 'sessions', 'mfa_flows', 'mfa_devices',
-  'jobs', 'job_dead_letter', 'rate_limit_counters', 'login_failure_sources', KEY_TABLE]);
+  'jobs', 'job_dead_letter', 'rate_limit_counters', 'login_failure_sources', 'secrets', KEY_TABLE]);
+// secrets: PassLinks sind kurzlebig und ohne den Schluessel im Link wertlos -- nie in einer Sicherung.
 // crypto_jobs: Der Fortschritt der Neuverschluesselung gehoert zum ALTEN Datenbestand. Bliebe er
 // stehen, gaelte die Neuverschluesselung als fertig und alte Schluesselversionen, die die
 // eingespielten Daten noch brauchen, koennten entfernt werden.

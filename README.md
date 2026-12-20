@@ -10,7 +10,7 @@ oder Datenbank). Auf diesem Server **als root** ausführen; Docker und alle ben�
 installiert der Befehl selbst. Empfohlen: mindestens 4 GB RAM, mit Virenscanner 6 GB.
 
 ```bash
-bash -c 'set -euo pipefail; if ! command -v curl >/dev/null; then apt-get update && apt-get install -y curl ca-certificates; fi; f=$(mktemp); trap "rm -f \"$f\"" EXIT; curl -fsSL https://raw.githubusercontent.com/ubodigat/Ticket-System-web/main/install/install.sh -o "$f"; printf "%s  %s\n" "ca474ef70105ddfcd252c665f53a9a0c5c0ef3d630f8ec6d20fcba4967a8b0dc" "$f" | sha256sum -c -; INSTALL_MANIFEST_SHA256=25ff635e73c1073b24738fd47e245df8623885ae2804d4425c33b1d1ea13ad60 bash "$f"'
+bash -c 'set -euo pipefail; if ! command -v curl >/dev/null; then apt-get update && apt-get install -y curl ca-certificates; fi; f=$(mktemp); trap "rm -f \"$f\"" EXIT; curl -fsSL https://raw.githubusercontent.com/ubodigat/Ticket-System-web/main/install/install.sh -o "$f"; printf "%s  %s\n" "ca474ef70105ddfcd252c665f53a9a0c5c0ef3d630f8ec6d20fcba4967a8b0dc" "$f" | sha256sum -c -; INSTALL_MANIFEST_SHA256=1fe16887d0ea7bf3260ec5a953719395a71de307f8ee67fa9e6b86535d2c4a76 bash "$f"'
 ```
 
 Der Befehl prüft das Installationsskript **vor der Ausführung** und danach alle Dateien des
@@ -73,14 +73,17 @@ Gut zu wissen:
 - Standorte: Personen gehören einem oder mehreren Standorten an; bei mehreren wird der Standort beim Ticket abgefragt.
 - Geräteverwaltung (zuschaltbares Modul) mit eigener Inventarseite: Kategorien mit frei definierbaren Feldern,
   Lebenszyklus mit erlaubten Statusübergängen, Standorte als Baum, Etiketten-Designer in Millimetern mit QR-Code und
-  Barcode (PDF über den Druckdialog, A4-Bögen, ZPL), Scannen per Kamera oder Handscanner, Inventuren, Wartung und
+  Barcode (PDF über den Druckdialog, Bögen in A4 bis A3 und Letter, ZPL, EPL2 und TSPL, direkt an Netzwerk-Etikettendrucker),
+  Scannen per Kamera oder Handscanner in jedem aktuellen Browser, Inventuren, Wartung und
   Prüfungen, Verträge und Lizenzen, Berichte, Import und Export (CSV, Excel, PDF), lückenloser Verlauf und
   „Defekt melden“ als Ticket. Geräte gehören einer Person oder einem Büro; im Ticket zeigt das Personenmenü die Geräte
-  der Person. Ein digitaler Gebäudeplan zeigt Etagen und Räume mit allen Geräten und ordnet sie per Ziehen zu.
+  der Person. Ein digitaler Gebäudeplan zeigt Etagen und Räume mit allen Geräten, Möbeln und Ausstattung und ordnet sie
+  per Ziehen zu; Grundrisse auch als PDF, SVG oder DXF, eigene Symbole je Gerät.
 - Monitoring-Seite mit offenen Tickets nach Status, Bearbeitungszeiten und Fristen, auf Wunsch per Freigabelink ohne
   Anmeldung auf einem Bildschirm. Webhooks für Discord, Slack, Mattermost, Microsoft Teams oder eigene Systeme.
-- Weitere zuschaltbare Module: Zufriedenheitsumfrage nach dem Abschluss und Ankündigungen als Banner für Wartung und
-  Störungen.
+- Weitere zuschaltbare Module: Zufriedenheitsumfrage nach dem Abschluss, Ankündigungen als Banner für Wartung und
+  Störungen sowie PassLink: Passwörter und vertrauliche Texte im Browser verschlüsselt per Link
+  weitergeben, auch an Personen ohne Konto, mit Ablaufzeit und optionalem Zusatzpasswort.
 - Auswertungen nach Zeitraum, Status, Kategorie und Priorität; Zahlen je Person nur nach Freigabe.
 - Löschregeln je Kategorie (behalten, anonymisieren, löschen) mit Vorschau, Bedenkzeit und Löschsperre.
 - Nachrichten, Anhänge, Teilaufgaben, eigene/geteilte/wiederkehrende Aufgaben und Genehmigungen.

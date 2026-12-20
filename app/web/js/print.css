@@ -21,6 +21,8 @@ tr:nth-child(even) { background: #fafafa; }
 .report-kpi strong { font-size: 18px; }
 .report-row { display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #eee; font-size: 13px; }
 .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.grid div { overflow-wrap: anywhere; }
+.grid .wide { grid-column: 1 / -1; }
 .block { margin-bottom: 18px; break-inside: avoid; }
 .label { font-size: 11px; font-weight: bold; color: #555; text-transform: uppercase; }
 .text { white-space: pre-wrap; }

@@ -166,6 +166,45 @@ enthielt die DEKs KEK-umhüllt und ist nur in derselben Installation einspielbar
 Schlüssel gespeichert und bleiben so beim Einspielen in eine andere Installation gültig; ältere,
 mit `COOKIE_SECRET` verknüpfte Codes werden weiterhin angenommen.
 
+## PassLink (vertrauliche Nachrichten per Link)
+
+Das Modul „PassLink“ (standardmäßig aus, Recht „PassLink“) gibt vertrauliche Texte per Link
+weiter. Verschlüsselt wird ausschließlich im Browser mit WebCrypto (`web/js/secret-crypto.js`), ohne
+Fremdbibliothek. Der Server speichert nur Chiffretext und sieht nie Klartext, Link-Schlüssel oder Passwort.
+
+| Bestandteil | Verfahren |
+| --- | --- |
+| Kennung | 16 Zufallsbytes, im Pfad `/s/<kennung>` |
+| Link-Schlüssel `K` | 32 Zufallsbytes, nur im Teil des Links nach `#`. Browser schicken ihn nie an den Server; die Leseseite entfernt ihn sofort aus der Adresszeile. |
+| Zusatzpasswort `P` | PBKDF2-SHA-256, 1 000 000 Runden, 16 Byte Salt |
+| Passwortnachweis | `A` = HKDF-SHA-256(`P`, Salt = Kennung, Info `secret-v1-auth`); der Server speichert nur SHA-256(`A`) |
+| Inhalt | AES-256-GCM, Schlüssel = HKDF-SHA-256(`K` ‖ `P`, Salt, Info `secret-v1-enc`), 12 Byte Zufalls-IV |
+| Zusatzdaten (AAD) | `v1\|<kennung>\|<ablauf>\|<mit passwort>`: Chiffretext und Angaben lassen sich nicht austauschen |
+
+Schutzmaßnahmen auf dem Server:
+
+- Mit Zusatzpasswort gibt der Server den Chiffretext erst nach dem richtigen Nachweis heraus (zeitkonstanter
+  Vergleich). Jeder Versuch belegt vor der Prüfung atomar einen von fünf Plätzen; nach fünf Fehlversuchen wird die
+  Nachricht gelöscht, auch bei vielen parallelen Anfragen. Das Passwort lässt sich so nicht offline durchprobieren.
+- Unbekannte, abgelaufene, gelöschte und ungültige Kennungen sowie ein ausgeschaltetes Modul ergeben dieselbe
+  404-Antwort.
+- Höchstlaufzeit 7 Tage (10 Minuten, 1 Stunde, 1 Tag, 7 Tage). Abgelaufene Nachrichten löscht der Wartungsjob
+  alle 5 Minuten; jeder Abruf prüft den Ablauf zusätzlich.
+- Höchstens 64 KB Text, 50 aktive Nachrichten je Person und 30 neue je Stunde; Abrufe sind je Adresse begrenzt.
+- Der Abruf läuft ohne Cookies. Antworten und Leseseite werden nicht zwischengespeichert (`Cache-Control: no-store`),
+  senden keinen Referrer und sind für Suchmaschinen gesperrt. Erst ein Klick holt die Daten, damit Link-Vorschauen
+  in Chats nichts entschlüsseln.
+- Die Tabelle `secrets` gehört weder zu Sicherungen noch zum Datenexport. Das Protokoll vermerkt nur Erstellen und
+  Löschen, nie Inhalte.
+
+Grenzen, die kein Verfahren im Browser aufheben kann:
+
+- Wer den Server selbst übernimmt, könnte veränderten Code an die Browser ausliefern. Das gilt für jede
+  Verschlüsselung im Browser. Die geprüften Updates und die strenge CSP verringern das Risiko.
+- Wer Link und Passwort hat, kann lesen. Das Passwort deshalb immer auf einem anderen Weg weitergeben, z. B.
+  telefonisch.
+- Ein kompromittiertes Gerät beim Empfänger (Schadsoftware, Bildschirmaufnahme) kann kein Server verhindern.
+
 ## Transport
 
 Nur HTTPS über Caddy, ausschließlich TLS 1.3 (HSTS ohne `preload`, kein Port 80, keine Weiterleitung von HTTP, ACME nur

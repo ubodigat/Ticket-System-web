@@ -17,7 +17,7 @@ import type { Env } from '../../config/env.js';
 import type { KeyProvider } from '../../crypto/keyProvider.js';
 import { ensureDek } from '../../crypto/dekService.js';
 import { fieldCipher } from '../../crypto/fieldCrypto.js';
-import { sendMail, isSmtpConfigured } from '../../mail/mailer.js';
+import { sendMail, isSmtpConfigured, mailErrorCode } from '../../mail/mailer.js';
 import { authenticateLdap, isLdapEnabled } from '../../auth/ldap.js';
 import { mysqlTimestamp } from '../../db/date.js';
 import { MAIL_SECRET_KEYS, readMailSecrets, encryptMailSecrets } from '../../mail/secrets.js';
@@ -584,7 +584,10 @@ export function registerSettingsRoutes(app: FastifyInstance, deps: SettingsRoute
       return reply.send({ success: true });
     } catch (e: any) {
       if (e?.message === 'smtp_not_configured') return reply.code(409).send({ error: 'smtp_not_configured' });
-      return routeError(app, reply, e);
+      if (e?.statusCode) return routeError(app, reply, e);
+      // Grund ohne Details des Servers (keine Adressen, Antworttexte oder Zugangsdaten).
+      req.log.warn({ reason: mailErrorCode(e) }, 'SMTP-Test fehlgeschlagen');
+      return reply.code(422).send({ error: mailErrorCode(e) });
     }
   });
 

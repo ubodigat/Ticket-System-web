@@ -187,6 +187,13 @@ export async function saveSystemSettings(modal, { isSuper, can }) {
             return UI.toast(Lang.t('systemSettingsSaved'));
         }
     }
+    // SMTP und LDAP haben eigene Routen; geaenderte Angaben zuerst speichern, damit kein Erfolg gemeldet wird,
+    // wenn sie nicht uebernommen wurden.
+    const mailProblem = await modal._saveMailServers?.();
+    if (mailProblem) {
+        modal.querySelector(`.sys-settings-nav [data-tab="${mailProblem.tab}"]`)?.click();
+        return UI.toast(mailProblem.message);
+    }
     const ok = await Store.updateServerSettings(payload);
     if (!ok) {
         const message = AdminBoard.settingsSaveErrorMessage(Store.lastError);

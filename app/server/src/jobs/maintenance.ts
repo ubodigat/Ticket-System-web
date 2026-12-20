@@ -267,6 +267,12 @@ export async function alignDerivedData(db: Kysely<Database>): Promise<void> {
   await backfillFirstResponses(db).catch(err => console.error('Erste Antworten konnten nicht nachgetragen werden', err));
 }
 
+// PassLinks nach Ablauf endgueltig entfernen (jeder Abruf prueft den Ablauf zusaetzlich selbst).
+export async function runSecretCleanup(deps: Pick<MaintenanceDeps, 'db'>, now = new Date()): Promise<number> {
+  const result = await deps.db.deleteFrom('secrets').where('expires_at', '<=', mysqlTimestamp(now) as any).executeTakeFirst();
+  return Number(result.numDeletedRows ?? 0);
+}
+
 export function startMaintenanceScheduler(deps: MaintenanceDeps, intervalMs = 5 * 60 * 1000): NodeJS.Timeout {
   let lastRetentionRun = 0;
   let lastAssetReminderRun = 0;
@@ -279,6 +285,7 @@ export function startMaintenanceScheduler(deps: MaintenanceDeps, intervalMs = 5 
       ['Wiederkehrende Tickets', 'system.recurring_tickets_created', async () => ({ count: await runRecurringTickets(deps) })],
       ['Wiederkehrende Aufgaben', 'system.recurring_todos_created', async () => ({ count: Number(await runRecurringAdminTodos(deps)) || 0 })],
       ['Warten-auf-Benutzer', 'system.waiting_processed', async () => await runWaitingTickets(deps)],
+      ['PassLink', 'system.secrets_expired', async () => ({ count: await runSecretCleanup(deps) })],
       // Werte im Altformat bzw. mit alter Schluesselversion schrittweise neu verschluesseln
       // (hoechstens 20 s je Durchlauf, setzt beim naechsten Durchlauf fort).
       ['Neuverschlüsselung', 'system.reencrypted', async () => {

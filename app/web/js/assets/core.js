@@ -86,6 +86,13 @@ export const Api = {
     uploadPlanImage: (id, body) => call(fetch(`/api/v2/floor-plans/${enc(id)}/image`, send('PUT', body))),
     removePlanImage: id => call(fetch(`/api/v2/floor-plans/${enc(id)}/image`, del())),
     placeDevice: (id, body) => call(fetch(`/api/v2/devices/${enc(id)}/placement`, send('PUT', body))),
+    createPlanItem: (id, body) => call(fetch(`/api/v2/floor-plans/${enc(id)}/items`, send('POST', body))),
+    updatePlanItem: (id, itemId, body) => call(fetch(`/api/v2/floor-plans/${enc(id)}/items/${enc(itemId)}`, send('PUT', body))),
+    removePlanItem: (id, itemId) => call(fetch(`/api/v2/floor-plans/${enc(id)}/items/${enc(itemId)}`, del())),
+    // Eigene Symbole (Bilder) fuer Geraete und Plan-Objekte
+    assetIcons: () => call(fetch('/api/v2/asset-icons', get())),
+    uploadAssetIcon: body => call(fetch('/api/v2/asset-icons', send('POST', body))),
+    removeAssetIcon: id => call(fetch(`/api/v2/asset-icons/${enc(id)}`, del())),
     createTicket: body => call(fetch('/api/v2/tickets', send('POST', body)))
 };
 
@@ -109,6 +116,8 @@ export async function loadBase(force = false) {
     ]);
     if (!probe.ok) return probe;
     A.config = probe.data.config || A.config;
+    // Adresse fuer QR-Codes und Geraete-Links: die oeffentliche Adresse der Installation, sonst die aktuelle.
+    A.publicOrigin = /^https:\/\/[^/]+$/.test(probe.data.public_origin || '') ? probe.data.public_origin : location.origin;
     A.can = probe.data.can || {};
     A.categories = categories.ok ? categories.data.categories || [] : [];
     A.locations = locations || [];
@@ -210,6 +219,13 @@ export const confirmAction = (message, detail = '') => new Promise(resolve => {
     modal?.querySelectorAll('#cm-no, #cm-no-head').forEach(button => button.addEventListener('click', () => resolve(false), { once: true }));
 });
 export const icons = () => { if (window.lucide) lucide.createIcons(); };
+// Symbol eines Geraets oder Plan-Objekts: Symbolname der Bibliothek oder eigenes Bild ("img:<id>").
+const CUSTOM_ICON = /^img:([0-9a-f-]{36})$/;
+export function iconHtml(ref, size = 16, fallback = 'box') {
+    const custom = CUSTOM_ICON.exec(String(ref || ''));
+    if (custom) return `<img class="asset-icon-img" src="/api/v2/asset-icons/${esc(custom[1])}/image" alt="" width="${Number(size)}" height="${Number(size)}" draggable="false">`;
+    return Icon(/^[a-z0-9-]{1,40}$/.test(String(ref || '')) ? ref : fallback, size);
+}
 export function download(name, blob) {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');

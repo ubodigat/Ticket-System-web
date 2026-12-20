@@ -19,14 +19,14 @@ Object.assign(Store, {
     // Systemeinstellungen > Module (Server: domain/modules.ts). Deaktivierte Module sind in der
     // Oberflaeche nicht vorhanden; Elemente mit data-module blendet style.css ueber diese Klassen aus.
     // Spaeter hinzugekommene Module (Geraete, Umfrage, Ankuendigungen) sind erst nach dem Einschalten aktiv.
-    modules: { sla: true, approvals: true, devices: false, satisfaction: false, announcements: false },
+    modules: { sla: true, approvals: true, devices: false, satisfaction: false, announcements: false, secrets: false },
     // Felder der Konto-Selbstverwaltung (Server: domain/adminPermissions.ts SELF_SERVICE_FIELDS).
     SELF_SERVICE_FIELDS: ['name', 'email', 'department', 'phone', 'mobile', 'jobTitle', 'officeLocation',
         'building', 'room', 'employeeNumber', 'costCenter', 'entryDate', 'workDays', 'availability'],
     applyModules: (raw = {}) => {
         // Der Server liefert den aufgeloesten Stand.
         Store.modules = { sla: raw?.sla !== false, approvals: raw?.approvals !== false,
-            devices: raw?.devices === true, satisfaction: raw?.satisfaction === true, announcements: raw?.announcements === true };
+            devices: raw?.devices === true, satisfaction: raw?.satisfaction === true, announcements: raw?.announcements === true, secrets: raw?.secrets === true };
         Object.entries(Store.modules).forEach(([key, on]) => document.documentElement.classList.toggle(`module-off-${key}`, !on));
         return Store.modules;
     },
@@ -209,21 +209,27 @@ Object.assign(Store, {
         if (!res.ok) return null;
         return res.json();
     },
+    // Ergebnis { ok, error }: z. B. password_required_for_new_target bei neuem Server ohne Passwort.
     updateSmtpConfig: async (patch) => {
         const res = await fetch('/api/v2/settings/smtp', {
             method: 'PATCH', credentials: 'same-origin',
             headers: { 'content-type': 'application/json' },
             body: JSON.stringify(patch)
         }).catch(() => null);
-        return !!res && res.ok;
+        if (res?.ok) return { ok: true };
+        const body = res ? await res.json().catch(() => ({})) : {};
+        return { ok: false, error: body?.error || 'network' };
     },
+    // Ergebnis { ok, error }: error ist ein Grund wie smtp_auth_failed oder smtp_certificate (mailer.ts).
     sendTestSmtpEmail: async (to) => {
         const res = await fetch('/api/v2/settings/smtp/test', {
             method: 'POST', credentials: 'same-origin',
             headers: { 'content-type': 'application/json' },
             body: JSON.stringify({ to })
         }).catch(() => null);
-        return !!res && res.ok;
+        if (res?.ok) return { ok: true };
+        const body = res ? await res.json().catch(() => ({})) : {};
+        return { ok: false, error: body?.error || 'network' };
     },
     // LDAP: optionale Ergänzung zum lokalen Passwort (siehe app/server/src/auth/ldap.ts) --
     // Bind-Passwort wird nie vom Server zurückgegeben.

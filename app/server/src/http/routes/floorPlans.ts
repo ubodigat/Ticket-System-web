@@ -12,8 +12,13 @@ Contributors: see CONTRIBUTORS.md and CHANGES.md.
 // Verlauf), die Lage im Plan selbst erscheint nicht im Verlauf.
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
+import { randomUUID } from 'node:crypto';
+import { iconMissing } from '../../domain/assetIcons.js';
 import { descendantIds } from '../../domain/devices.js';
-import { areaOf, areaSchema, clampArea, DEFAULT_PLAN, PLAN_IMAGE_MAX_BYTES, placementSchema, planImageMime, planSizeSchema } from '../../domain/floorPlans.js';
+import {
+  areaOf, areaSchema, clampArea, DEFAULT_PLAN, MAX_PLAN_ITEMS, PLAN_IMAGE_MAX_BYTES, placementSchema, planImageMime, planItemSchema, planItemUpdateSchema,
+  planSizeSchema
+} from '../../domain/floorPlans.js';
 import { mysqlTimestamp } from '../../db/date.js';
 import { routeError } from './routeError.js';
 import { assetAccess, auditAsset, loadDeviceConfig } from './assets/shared.js';
@@ -26,6 +31,11 @@ const imageSchema = z.object({
   height: z.number().int().min(1).max(20_000)
 }).strict();
 const num = (value: unknown) => value === null || value === undefined ? null : Number(value);
+const ITEM_MIN = 4;
+const presentItem = (item: { id: string; kind: string; label: string | null; icon: string | null; x: unknown; y: unknown; w: unknown; h: unknown; rotation: number }) => ({
+  id: item.id, kind: item.kind, label: item.label, icon: item.icon, rotation: Number(item.rotation) || 0,
+  rect: { x: Number(item.x), y: Number(item.y), w: Number(item.w), h: Number(item.h) }
+});
 
 export function registerFloorPlanRoutes(app: FastifyInstance, deps: TicketsRouteDeps): void {
   const writer = deviceWriter(app, deps);
@@ -41,15 +51,17 @@ export function registerFloorPlanRoutes(app: FastifyInstance, deps: TicketsRoute
       const tree = await app.db.selectFrom('locations').select(['id', 'parent_id']).execute();
       const subtree = descendantIds(tree, id);
       const parents = new Map(tree.map(node => [node.id, node.parent_id]));
-      const [areas, devices, members, image] = await Promise.all([
+      const [areas, devices, members, image, items] = await Promise.all([
         app.db.selectFrom('locations').select(['id', 'name', 'kind', 'code', 'archived', 'plan_x', 'plan_y', 'plan_w', 'plan_h', 'plan_width'])
           .where('parent_id', '=', id).orderBy('name', 'asc').execute(),
         app.db.selectFrom('devices').leftJoin('asset_categories', 'asset_categories.id', 'devices.category_id')
           .select(['devices.id', 'devices.inventory_number', 'devices.name', 'devices.category_id', 'devices.status', 'devices.asset_condition',
-            'devices.assigned_user_id', 'devices.location_id', 'devices.location_detail', 'devices.plan_x', 'devices.plan_y', 'asset_categories.icon'])
+            'devices.assigned_user_id', 'devices.location_id', 'devices.location_detail', 'devices.plan_x', 'devices.plan_y', 'devices.icon as device_icon', 'asset_categories.icon'])
           .where('devices.archived_at', 'is', null).where('devices.location_id', 'in', subtree).orderBy('devices.inventory_number', 'asc').limit(3000).execute(),
         app.db.selectFrom('user_locations').select(['user_id', 'location_id']).where('location_id', 'in', subtree).execute(),
-        app.db.selectFrom('location_plan_images').select(['updated_at']).where('location_id', '=', id).executeTakeFirst()
+        app.db.selectFrom('location_plan_images').select(['updated_at']).where('location_id', '=', id).executeTakeFirst(),
+        app.db.selectFrom('location_plan_items').select(['id', 'kind', 'label', 'icon', 'x', 'y', 'w', 'h', 'rotation']).where('location_id', '=', id)
+          .orderBy('created_at', 'asc').limit(MAX_PLAN_ITEMS).execute()
       ]);
       return reply.send({
         location: { id: location.id, name: location.name, kind: location.kind, parent_id: location.parent_id },
@@ -60,11 +72,12 @@ export function registerFloorPlanRoutes(app: FastifyInstance, deps: TicketsRoute
           rect: area.plan_x === null || area.plan_w === null ? null : { x: num(area.plan_x), y: num(area.plan_y), w: num(area.plan_w), h: num(area.plan_h) }
         })),
         devices: devices.map(device => ({
-          id: device.id, inventory_number: device.inventory_number, name: device.name, category_id: device.category_id, icon: device.icon ?? 'box',
+          id: device.id, inventory_number: device.inventory_number, name: device.name, category_id: device.category_id, icon: device.device_icon ?? device.icon ?? 'box',
           status: device.status, asset_condition: device.asset_condition, assigned_user_id: device.assigned_user_id, location_id: device.location_id,
           location_detail: device.location_detail, area_id: device.location_id ? areaOf(device.location_id, id, parents) : null,
           plan_x: num(device.plan_x), plan_y: num(device.plan_y)
         })),
+        items: items.map(presentItem),
         members: members.map(member => ({ user_id: member.user_id, location_id: member.location_id, area_id: areaOf(member.location_id, id, parents) })),
         can: { edit: access.can.edit, settings: access.can.settings }
       });
@@ -99,6 +112,7 @@ export function registerFloorPlanRoutes(app: FastifyInstance, deps: TicketsRoute
       await app.db.updateTable('locations').set({ plan_width: null, plan_height: null }).where('id', '=', id).execute();
       await app.db.updateTable('locations').set({ plan_x: null, plan_y: null, plan_w: null, plan_h: null }).where('parent_id', '=', id).execute();
       await app.db.deleteFrom('location_plan_images').where('location_id', '=', id).execute();
+      await app.db.deleteFrom('location_plan_items').where('location_id', '=', id).execute();
       await auditAsset(app.db, access.session, 'location.plan_removed', 'location', id, { name: location.name });
       return reply.send({ success: true });
     } catch (e: any) {
@@ -121,6 +135,68 @@ export function registerFloorPlanRoutes(app: FastifyInstance, deps: TicketsRoute
       await app.db.updateTable('locations').set(rect ? { plan_x: rect.x, plan_y: rect.y, plan_w: rect.w, plan_h: rect.h }
         : { plan_x: null, plan_y: null, plan_w: null, plan_h: null }).where('id', '=', areaId).execute();
       return reply.send({ rect });
+    } catch (e: any) {
+      return routeError(app, reply, e);
+    }
+  });
+
+  // Moebel und Ausstattung: anlegen, verschieben, drehen, beschriften, entfernen (Recht "Geraete-Grundeinstellungen").
+  app.post('/api/v2/floor-plans/:id/items', async (req, reply) => {
+    try {
+      await assetAccess(app, req, 'settings');
+      const { id } = req.params as { id: string };
+      const parsed = planItemSchema.safeParse(req.body);
+      if (!parsed.success) return reply.code(400).send({ error: 'invalid_body' });
+      const plan = await loadLocation(id);
+      if (!plan) return reply.code(404).send({ error: 'not_found' });
+      if (plan.plan_width === null) return reply.code(409).send({ error: 'plan_missing' });
+      if (await iconMissing(app.db, parsed.data.icon)) return reply.code(400).send({ error: 'invalid_icon' });
+      const count = await app.db.selectFrom('location_plan_items').select(eb => eb.fn.countAll<number>().as('n')).where('location_id', '=', id).executeTakeFirst();
+      if (Number(count?.n ?? 0) >= MAX_PLAN_ITEMS) return reply.code(409).send({ error: 'too_many_items' });
+      const rect = clampArea(parsed.data, { width: plan.plan_width, height: plan.plan_height ?? DEFAULT_PLAN.height }, ITEM_MIN);
+      const item = { id: randomUUID(), location_id: id, kind: parsed.data.kind, label: parsed.data.label || null, icon: parsed.data.icon || null,
+        ...rect, rotation: parsed.data.rotation ?? 0 };
+      await app.db.insertInto('location_plan_items').values(item).execute();
+      return reply.send(presentItem(item));
+    } catch (e: any) {
+      return routeError(app, reply, e);
+    }
+  });
+
+  app.put('/api/v2/floor-plans/:id/items/:itemId', async (req, reply) => {
+    try {
+      await assetAccess(app, req, 'settings');
+      const { id, itemId } = req.params as { id: string; itemId: string };
+      const parsed = planItemUpdateSchema.safeParse(req.body);
+      if (!parsed.success) return reply.code(400).send({ error: 'invalid_body' });
+      const [plan, item] = await Promise.all([loadLocation(id),
+        app.db.selectFrom('location_plan_items').select(['id', 'kind', 'label', 'icon', 'x', 'y', 'w', 'h', 'rotation']).where('id', '=', itemId).where('location_id', '=', id).executeTakeFirst()]);
+      if (!plan || !item || plan.plan_width === null) return reply.code(404).send({ error: 'not_found' });
+      if (await iconMissing(app.db, parsed.data.icon)) return reply.code(400).send({ error: 'invalid_icon' });
+      const current = presentItem(item);
+      const rect = clampArea({ x: parsed.data.x ?? current.rect.x, y: parsed.data.y ?? current.rect.y, w: parsed.data.w ?? current.rect.w, h: parsed.data.h ?? current.rect.h },
+        { width: plan.plan_width, height: plan.plan_height ?? DEFAULT_PLAN.height }, ITEM_MIN);
+      const next = {
+        kind: parsed.data.kind ?? current.kind,
+        label: parsed.data.label !== undefined ? parsed.data.label || null : current.label,
+        icon: parsed.data.icon !== undefined ? parsed.data.icon || null : current.icon,
+        rotation: parsed.data.rotation ?? current.rotation,
+        ...rect
+      };
+      await app.db.updateTable('location_plan_items').set(next).where('id', '=', itemId).execute();
+      return reply.send(presentItem({ id: itemId, ...next }));
+    } catch (e: any) {
+      return routeError(app, reply, e);
+    }
+  });
+
+  app.delete('/api/v2/floor-plans/:id/items/:itemId', async (req, reply) => {
+    try {
+      await assetAccess(app, req, 'settings');
+      const { id, itemId } = req.params as { id: string; itemId: string };
+      const removed = await app.db.deleteFrom('location_plan_items').where('id', '=', itemId).where('location_id', '=', id).executeTakeFirst();
+      if (!Number(removed.numDeletedRows)) return reply.code(404).send({ error: 'not_found' });
+      return reply.send({ success: true });
     } catch (e: any) {
       return routeError(app, reply, e);
     }

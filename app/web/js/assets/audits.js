@@ -14,7 +14,7 @@ import { Lang } from '../lang.js';
 import { UI } from '../ui.js';
 import { A, Api, categoryName, categoryOptions, conditionLabel, conditionOptions, confirmAction, csvCell, dialog, download, emptyState, esc, fail,
     fileStamp, filterRows, fmtDateTime, head, icons, noMatches, pathOf, searchBox, statusBadge, statusOptions, treeOptions, val } from './core.js';
-import { cameraSupported, startCamera } from './scan.js';
+import { cameraSupported, setScanHandler, startCamera } from './scan.js';
 
 let stopCamera = null;
 export function leaveAudit() { stopCamera?.(); stopCamera = null; }
@@ -181,6 +181,8 @@ export async function renderAudit(root, id) {
         code.focus();
     };
     code.onkeydown = event => { if (event.key === 'Enter') { event.preventDefault(); book(code.value); } };
+    // Handscanner ohne Fokus im Feld: direkt in dieser Inventur buchen.
+    setScanHandler(value => book(value));
     root.querySelector('#au-go').onclick = () => book(code.value);
     // Zaehler und Listen werden erst beim Verlassen des Eingabefeldes neu geladen, damit Serienscans nicht stocken.
     code.addEventListener('blur', () => { if (dirty && !stopCamera) { dirty = false; setTimeout(() => { if (!root.contains(document.activeElement) || document.activeElement === document.body) reload(); }, 300); } });

@@ -1,5 +1,72 @@
 # Änderungen
 
+## 20.12.2026 – Etikettendrucker, Handscanner, Gebäudeplan mit Möbeln und Fehlerbehebungen
+
+**Fehlerbehebungen**
+
+- E-Mail- und LDAP-Einstellungen gingen verloren: Die Felder wurden nur über ihre eigenen Knöpfe gespeichert, das
+  allgemeine „Speichern“ meldete trotzdem Erfolg. Jetzt speichert „Speichern“ geänderte Server-Einstellungen mit und
+  wechselt bei einem Fehler auf den betroffenen Reiter. „Speichern und testen“ speichert auch ohne eigene
+  E-Mail-Adresse im Profil.
+- E-Mails wurden nicht zugestellt, wenn Port und Verschlüsselung nicht zusammenpassten (z. B. Port 587 mit
+  „SSL/TLS“). Port 465 nutzt jetzt immer direktes TLS, 587 und 25 immer STARTTLS. Fehlgeschlagener Versand steht mit
+  Grund im Systemprotokoll (`system.mail_failed`, `system.mail_undeliverable`), der Verbindungstest nennt die Ursache
+  (Anmeldung, Zertifikat, TLS, Servername, Verbindung, abgelehnt).
+- Der Kalender für Fälligkeiten zeigte bei Aufgaben ungeordnete Zahlen: Die Styles der Uhrzeitauswahl fehlten seit
+  der Aufteilung des Stylesheets. Bei reinen Datumsfeldern ist die Uhrzeit jetzt ganz ausgeblendet.
+- Ticketdruck: Beteiligte Personen werden mit Namen statt Kennungen gedruckt, ohne die zuständige Person doppelt
+  aufzuführen, und lange Listen laufen über die ganze Breite.
+
+**Etiketten**
+
+- Neue Ausgaben für Etikettendrucker: ZPL als Grafik (genau wie die Vorschau), EPL2 und TSPL, bei 152, 203, 300
+  oder 600 dpi und mit einstellbarem Abstand zwischen den Etiketten. Einzelne Etiketten lassen sich um 90° drehen.
+- Netzwerk-Etikettendrucker (RAW/JetDirect, Port 9100–9109) legen Superadmins im Druckdialog an; die Druckdaten gehen
+  über den Server direkt an den Drucker. Der eigene Server ist als Ziel gesperrt.
+- Bögen in A4, A5, A3, Letter, Legal oder eigener Größe; Vorlagen für gängige Rollen und Bögen (DYMO, Brother DK,
+  Zebra, Avery Zweckform).
+- QR-Codes: Die Adresse kommt immer aus `PUBLIC_BASE_URL` (sonst `WEBAUTHN_ORIGIN`), nicht aus der Adresse, über die
+  gerade gedruckt wird. Um jeden Code bleibt die Ruhezone von vier Modulen frei, und ohne fertigen Code wird nicht
+  gedruckt.
+
+**Scannen**
+
+- Handscanner funktionieren auf der ganzen Inventarseite: Ein Scan öffnet das Gerät, in einer laufenden Inventur wird
+  es gebucht. Scanner mit US-Tastaturbelegung an deutschen Rechnern (`ß` statt `-`, vertauschte Y/Z) und
+  Scanner-Präfixe wie `]Q1` werden erkannt.
+- Kamera-Scan funktioniert jetzt in allen aktuellen Browsern: Fehlt `BarcodeDetector` (Firefox, Safari), liest die
+  mitgelieferte Bibliothek jsQR 1.4.0 (Apache-2.0) den Code.
+
+**Gebäudeplan**
+
+- Möbel, Gebäudeteile und Ausstattung (29 Arten, z. B. Schreibtisch, Schrank, Wand, Tür, Treppe, Drucker,
+  Serverschrank, Access Point, Netzwerkdose, Feuerlöscher) lassen sich in den Plan ziehen, verschieben, in der Größe
+  ändern, drehen und beschriften.
+- Eigene Symbole je Gerät und Plan-Objekt: aus der Symbolbibliothek oder als hochgeladenes Bild (im Browser auf
+  128 × 128 Pixel als PNG umgerechnet, Signatur geprüft, höchstens 256 KB).
+- Grundrisse auch aus Architektenformaten: PDF (Seite wählbar), SVG, DXF (ASCII), GIF und BMP. Der Browser wandelt sie
+  in ein Bild um; der Server nimmt weiterhin nur geprüfte PNG-, JPEG- und WebP-Dateien an. DWG muss im CAD-Programm
+  als DXF oder PDF gespeichert werden.
+
+**Sonstiges**
+
+- Das Modul für vertrauliche Nachrichten heißt jetzt „PassLink“.
+- Neue Tabellen `label_printers`, `asset_icons` und `location_plan_items`, neue Spalte `devices.icon`; der
+  Schema-Abgleich legt sie beim Start an.
+
+## 20.12.2026 – Neues Modul „PassLink“
+
+- Passwörter, Zugangsdaten und vertrauliche Texte lassen sich jetzt verschlüsselt per Link weitergeben, auch an
+  Personen ohne Konto. Verschlüsselt wird im Browser (AES-256-GCM über WebCrypto); der Schlüssel steht nur im Link
+  nach `#` und erreicht den Server nie. Der Server speichert nur Chiffretext.
+- Ablaufzeit 10 Minuten bis 7 Tage, optional ein Zusatzpasswort. Mit Passwort gibt der Server den Chiffretext erst
+  nach dem richtigen Nachweis heraus und löscht die Nachricht nach fünf Fehlversuchen, auch bei parallelen Anfragen.
+- Erstellen dürfen Admins mit dem neuen Recht „PassLink“ (Admin-Menü, Systemeinstellungen oder Schloss-Knopf
+  in der Ticket-Antwort, der nur den Link einfügt). Das Modul ist standardmäßig aus.
+- Leseseite `/s/<kennung>`: ohne Anmeldung und Cookies, kein Zwischenspeichern, kein Referrer, nicht für
+  Suchmaschinen. Nicht vorhandene, abgelaufene und gelöschte Nachrichten ergeben dieselbe Antwort.
+- Nicht in Sicherungen und nicht im Datenexport. Sicherheitsmodell und Grenzen: `app/docs/CRYPTOGRAPHY.md`.
+
 ## 20.12.2026 – Manuelles Update übergeht hinterlegte Signaturschlüssel nicht mehr
 
 **Startseite ohne Dateinamen**

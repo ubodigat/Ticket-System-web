@@ -31,4 +31,5 @@ import './admin/ticket-organisation.js';
 import './admin/updates.js';
 import './admin/backup.js';
 import './admin/backup-target.js';
+import './admin/secrets.js';
 export { AdminBoard } from './admin/core.js';

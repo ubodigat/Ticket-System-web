@@ -66,31 +66,39 @@ export function loadWebAssets(root = webRoot()): Map<string, Asset> {
   }
   const webauthn = packageDir('@simplewebauthn/browser', 'dist/bundle/index.umd.min.js');
   if (webauthn) assets.set('/vendor/webauthn.js', asset(readFileSync(join(webauthn, 'dist/bundle/index.umd.min.js')), 'webauthn.js'));
+  // QR-Erkennung per Kamera in Browsern ohne BarcodeDetector (Safari/iOS, Firefox, Chrome unter Windows).
+  const jsqr = packageDir('jsqr', 'dist/jsQR.js');
+  if (jsqr) assets.set('/vendor/jsqr.js', asset(readFileSync(join(jsqr, 'dist/jsQR.js')), 'jsqr.js'));
   return assets;
 }
 
 // Immer nachfragen (no-cache), aber nur uebertragen, was sich geaendert hat: nach einem Update passen alle
-// Module sofort zusammen.
-function sendAsset(req: FastifyRequest, reply: FastifyReply, file: Asset) {
+// Module sofort zusammen. cache=false: gar nicht zwischenspeichern (Seite der geheimen Nachrichten).
+function sendAsset(req: FastifyRequest, reply: FastifyReply, file: Asset, cache = true) {
+  if (!cache) return reply.header('cache-control', 'no-store').type(file.type).send(file.body);
   reply.header('etag', file.etag).header('cache-control', 'no-cache');
   const known = String(req.headers['if-none-match'] ?? '').split(',').map(tag => tag.trim().replace(/^W\//, ''));
   if (known.includes(file.etag)) return reply.code(304).send();
   return reply.type(file.type).send(file.body);
 }
 
-// Die Anmeldeseite liegt unter "/" (ohne Dateinamen in der Adresszeile); siehe Route "/" in auth.ts.
-let loginPage: Asset | undefined;
-export function sendLoginPage(req: FastifyRequest, reply: FastifyReply) {
-  if (!loginPage) return reply.code(404).send({ error: 'not_found' });
-  return sendAsset(req, reply, loginPage);
+// Seiten mit eigener Adresse statt Dateiname: die Anmeldeseite unter "/" (Route in auth.ts), die Leseseite
+// geheimer Nachrichten unter /s/<kennung> (secrets.ts). Unter ihrem Dateinamen sind sie nicht erreichbar.
+const PAGES_WITH_OWN_ROUTE = ['/index.html', '/secret.html'];
+const pages = new Map<string, Asset>();
+export function sendWebPage(req: FastifyRequest, reply: FastifyReply, name: string, cache = true) {
+  const page = pages.get(name);
+  if (!page) return reply.code(404).send({ error: 'not_found' });
+  return sendAsset(req, reply, page, cache);
 }
+export const sendLoginPage = (req: FastifyRequest, reply: FastifyReply) => sendWebPage(req, reply, '/index.html');
 
 export function registerStaticAssetRoutes(app: FastifyInstance): void {
   const assets = loadWebAssets();
   if (!assets.has('/dashboard.html')) app.log.error('Oberflaechen-Dateien nicht gefunden');
-  loginPage = assets.get('/index.html');
+  for (const name of PAGES_WITH_OWN_ROUTE) { const page = assets.get(name); if (page) pages.set(name, page); }
   for (const [path, file] of assets) {
-    if (path === '/index.html') continue;
+    if (PAGES_WITH_OWN_ROUTE.includes(path)) continue;
     app.get(path, async (req: FastifyRequest, reply: FastifyReply) => sendAsset(req, reply, file));
   }
   // Alte Adresse /index.html dauerhaft auf "/" umleiten; die Abfrage (z. B. ?next=...) bleibt erhalten. Ziel ist

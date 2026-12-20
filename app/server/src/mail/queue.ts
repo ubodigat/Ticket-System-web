@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { ensureDek } from '../crypto/dekService.js';
 import { fieldCipher } from '../crypto/fieldCrypto.js';
 import { mysqlTimestamp } from '../db/date.js';
-import { isSmtpConfigured, sendMail, type MailDeps } from './mailer.js';
+import { isSmtpConfigured, sendMail, type MailDeps, mailErrorCode } from './mailer.js';
 import { isAccountExpired } from '../domain/accountValidity.js';
 import { localize, userLanguage, type LocalizedText } from '../domain/userLanguage.js';
 
@@ -126,13 +126,21 @@ export async function drainMailQueue(deps: MailDeps, now = new Date()): Promise<
       else await sendMail(deps, payload.to, payload.subject, payload.text);
       await deps.db.updateTable('jobs').set({ status: 'done', payload_json: '{}', locked_at: null, locked_by: null,
         updated_at: mysqlTimestamp() }).where('id', '=', job.id).where('locked_by', '=', owner).execute();
-    } catch {
+    } catch (err) {
       const attempts = job.attempts + 1;
+      const reason = mailErrorCode(err);
+      // Im Systemprotokoll sichtbar (nur Grund und Versuch, nie Adresse oder Inhalt), damit Admins einen
+      // dauerhaft scheiternden Versand bemerken.
+      await deps.db.insertInto('global_audit_log').values({
+        id: randomUUID(), actor_user_id: null, actor_username: 'System',
+        action: attempts >= job.max_attempts ? 'system.mail_undeliverable' : 'system.mail_failed',
+        target_type: 'system', target_id: null, detail_json: JSON.stringify({ reason, attempts })
+      }).execute().catch(() => {});
       await deps.db.updateTable('jobs').set({ status: attempts >= job.max_attempts ? 'dead' : 'queued',
         locked_at: null, locked_by: null, updated_at: mysqlTimestamp(),
         run_after: mysqlTimestamp(new Date(now.getTime() + Math.min(3600, 30 * 2 ** attempts) * 1000)) })
         .where('id', '=', job.id).where('locked_by', '=', owner).execute();
-      console.error('SMTP queue delivery failed', { jobId: job.id, attempts });
+      console.error('SMTP queue delivery failed', { jobId: job.id, attempts, reason });
     }
     processed++;
   }

@@ -125,7 +125,13 @@ Object.assign(AdminBoard, {
                 <div class="p-entry"><strong>${Utils.esc(nameFor(e.username))}</strong> <span>${Utils.esc(Utils.fmtEntryPeriod(e))} · ${Utils.esc(fmtMinutesPrint(e.minutes))}</span>
                 ${e.note ? `<p>${Utils.esc(e.note)}</p>` : ''}</div>`).join('');
         }
-        const participants = [...new Set([t.owner, ...(t.participants || [])].filter(Boolean))].map(nameFor).join(', ') || '-';
+        // Beteiligte kommen aus der eigenen Schnittstelle (ticket_participants); das Ticket selbst enthaelt sie nicht.
+        // Der Hauptverantwortliche steht bereits in seiner eigenen Zeile.
+        const participantNames = (await Store.getTicketParticipants(t.id))
+            .map(p => users.find(u => u.id === p.userId) || users.find(u => u.username === p.username) || { username: p.username })
+            .filter(u => u.username && u.username !== t.owner)
+            .map(u => u.name || u.username);
+        const participants = [...new Set(participantNames)].join(', ') || '-';
         const incidentOf = t.linkedIncidentId ? tickets.find(x => x.id === t.linkedIncidentId) : null;
         const linkedToIncident = t.isMajorIncident ? tickets.filter(x => x.linkedIncidentId === t.id && !x.archived) : [];
         const incidentSection = t.isMajorIncident ? `<h2>${Lang.t('majorIncidentHeading')}</h2>
@@ -148,7 +154,7 @@ Object.assign(AdminBoard, {
                 <div><strong>${Lang.t('priority')}</strong>${Utils.esc(t.prio)}</div>
                 <div><strong>${Lang.t('category')}</strong>${Utils.esc((t.category || []).join(', ') || '-')}</div>
                 <div><strong>${Lang.t('mainResponsible')}</strong>${Utils.esc(nameFor(t.owner))}</div>
-                <div><strong>${Lang.t('involvedPersons')}</strong>${Utils.esc(participants)}</div>
+                <div class="wide"><strong>${Lang.t('involvedPersons')}</strong>${Utils.esc(participants)}</div>
                 ${slaCountdown ? `<div><strong>${Lang.t('deadline')}</strong>${Utils.esc(slaCountdown.label)} (${Utils.esc(slaCountdown.dueDateLabel)})</div>` : ''}
             </div>
             <h2>${Lang.t('description')}</h2>

@@ -14,6 +14,7 @@ import { sql } from 'kysely';
 import { z } from 'zod';
 import { randomUUID } from 'node:crypto';
 import { optionalIdField, singleLine } from '../../../domain/inputFields.js';
+import { iconMissing, iconRefSchema } from '../../../domain/assetIcons.js';
 import {
   ASSET_CONDITIONS, autoFieldValue, customFromJson, dateOnly, descendantIds, fieldsFromJson, nextInventoryNumber,
   statusChangeProblem, statusOf, validateCustomValues, type DeviceConfig
@@ -53,6 +54,8 @@ export const deviceInputSchema = z.object({
   parent_device_id: idRef,
   custom: z.record(z.string().max(40), fieldValue).optional(),
   notes: z.string().trim().max(5000).nullable().optional(),
+  // Eigenes Symbol (domain/assetIcons.ts); leer = Symbol der Kategorie.
+  icon: z.union([iconRefSchema, z.literal('')]).nullable().optional(),
   archived: z.boolean().optional()
 }).strict();
 export type DeviceInput = z.infer<typeof deviceInputSchema>;
@@ -62,7 +65,7 @@ export type DeviceUpdate = z.infer<typeof deviceUpdateSchema>;
 // Felder mit eigener Spalte; ihre Aenderungen stehen einzeln im Verlauf.
 const PLAIN = ['inventory_number', 'name', 'category_id', 'manufacturer', 'model', 'serial_number', 'status', 'asset_condition', 'location_id',
   'location_detail', 'assigned_user_id', 'org_unit_id', 'cost_center', 'supplier', 'purchase_date', 'purchase_price', 'currency',
-  'warranty_until', 'parent_device_id'] as const;
+  'warranty_until', 'parent_device_id', 'icon'] as const;
 const SORTS: Record<string, string> = {
   inventory_number: 'devices.inventory_number', name: 'devices.name', status: 'devices.status', warranty_until: 'devices.warranty_until',
   purchase_date: 'devices.purchase_date', purchase_price: 'devices.purchase_price', updated_at: 'devices.updated_at', serial_number: 'devices.serial_number'
@@ -75,7 +78,7 @@ export function presentDevice(row: Record<string, any>) {
     asset_condition: row.asset_condition ?? null, location_id: row.location_id ?? null, location_detail: row.location_detail ?? null,
     assigned_user_id: row.assigned_user_id ?? null, org_unit_id: row.org_unit_id ?? null, cost_center: row.cost_center ?? null,
     supplier: row.supplier ?? null, purchase_date: dateOnly(row.purchase_date), purchase_price: moneyOut(row.purchase_price),
-    currency: row.currency ?? null, warranty_until: dateOnly(row.warranty_until), parent_device_id: row.parent_device_id ?? null,
+    currency: row.currency ?? null, warranty_until: dateOnly(row.warranty_until), parent_device_id: row.parent_device_id ?? null, icon: row.icon ?? null,
     custom: customFromJson(row.custom_json), archived_at: row.archived_at ?? null, created_at: row.created_at, updated_at: row.updated_at
   };
 }
@@ -137,6 +140,7 @@ export function deviceWriter(app: FastifyInstance, deps: TicketsRouteDeps): Devi
     if (statusProblem) return fail(400, statusProblem);
     const refProblem = await referenceProblem(input, null);
     if (refProblem) return fail(400, refProblem);
+    if (await iconMissing(db, input.icon)) return fail(400, 'invalid_icon');
     const fields = fieldsFromJson(category.fields_json);
     const custom = validateCustomValues(fields, input.custom, {}, { creating: true, canEditRestricted: access.can.settings });
     if (custom.problems.length) return fail(400, 'invalid_custom_field', custom.problems);
@@ -162,7 +166,7 @@ export function deviceWriter(app: FastifyInstance, deps: TicketsRouteDeps): Devi
           location_id: input.location_id || null, location_detail: input.location_detail || null, assigned_user_id: input.assigned_user_id || null,
           org_unit_id: input.org_unit_id || null, cost_center: input.cost_center || null, supplier: input.supplier || null,
           purchase_date: input.purchase_date || null, purchase_price: input.purchase_price ?? null, currency: input.purchase_price != null ? (input.currency || config.currency) : (input.currency || null),
-          warranty_until: input.warranty_until || null, parent_device_id: input.parent_device_id || null,
+          warranty_until: input.warranty_until || null, parent_device_id: input.parent_device_id || null, icon: input.icon || null,
           custom_json: Object.keys(custom.values).length ? JSON.stringify(custom.values) : null, notes_enc: notes,
           archived_at: input.archived ? mysqlTimestamp() : null
         }).execute();
@@ -205,6 +209,7 @@ export function deviceWriter(app: FastifyInstance, deps: TicketsRouteDeps): Devi
     }
     const refProblem = await referenceProblem(Object.fromEntries(Object.entries(updates).filter(([key]) => ['location_id', 'assigned_user_id', 'org_unit_id', 'parent_device_id'].includes(key))) as DeviceUpdate, id);
     if (refProblem) return fail(400, refProblem);
+    if ('icon' in updates && await iconMissing(db, updates.icon as string | null)) return fail(400, 'invalid_icon');
     const categoryId = String(updates.category_id ?? before.category_id ?? '');
     if ('category_id' in updates || input.custom !== undefined) {
       const category = categoryId ? await db.selectFrom('asset_categories').select(['fields_json', 'archived']).where('id', '=', categoryId).executeTakeFirst() : undefined;
@@ -273,6 +278,10 @@ const bulkSchema = z.object({
   changes: deviceUpdateSchema.pick({ status: true, asset_condition: true, location_id: true, location_detail: true, assigned_user_id: true, org_unit_id: true, cost_center: true, archived: true })
 }).strict();
 
+const publicOrigin = (value: string | undefined) => {
+  try { return value ? new URL(value).origin : null; } catch { return null; }
+};
+
 export function registerDeviceRoutes(app: FastifyInstance, deps: TicketsRouteDeps): void {
   const writer = deviceWriter(app, deps);
   const notesContext = (recordId: string) => ({ installationId: deps.env.INSTALLATION_ID, tableName: 'devices', recordId, fieldName: 'notes' });
@@ -336,7 +345,9 @@ export function registerDeviceRoutes(app: FastifyInstance, deps: TicketsRouteDep
         total: rows.length ? Number(rows[0]!.total_count) : 0,
         can: access.can,
         // Wirksame Einstellungen (Status, Uebergaenge, Waehrung) mit Standardwerten fuer die Oberflaeche.
-        config: await loadDeviceConfig(app.db)
+        config: await loadDeviceConfig(app.db),
+        // Oeffentliche Adresse fuer QR-Codes auf Etiketten: unabhaengig davon, ueber welche Adresse gerade gedruckt wird.
+        public_origin: publicOrigin(deps.env.PUBLIC_BASE_URL ?? deps.env.WEBAUTHN_ORIGIN)
       });
     } catch (e: any) {
       return routeError(app, reply, e);

@@ -863,7 +863,7 @@ export const UI = {
         UI.bindDateInput(manualDate);
         UI.bindTimeInput(manualTime);
         manualDate.maxLength = 10; manualTime.maxLength = 5;
-        if (dateOnly) manualTime.parentElement.hidden = true;
+        if (dateOnly) { manualTime.parentElement.hidden = true; root.querySelector('.dtp-time-row').hidden = true; }
         const monthNames = ['monthJanuary', 'monthFebruary', 'monthMarch', 'monthApril', 'monthMay', 'monthJune', 'monthJuly', 'monthAugust', 'monthSeptember', 'monthOctober', 'monthNovember', 'monthDecember'].map(k => Lang.t(k));
 
         let hourVal = 0;

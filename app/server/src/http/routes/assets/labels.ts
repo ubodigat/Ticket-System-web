@@ -54,7 +54,7 @@ const printSchema = z.object({
   target_type: z.enum(['device', 'location', 'free']),
   item_ids: z.array(z.string().trim().min(1).max(36)).max(2000),
   copies: z.number().int().min(1).max(50).default(1),
-  output: z.enum(['print', 'pdf', 'zpl'])
+  output: z.enum(['print', 'pdf', 'zpl', 'epl', 'tspl'])
 }).strict();
 
 function designJson(design: unknown): string | null {
@@ -220,7 +220,7 @@ export function registerLabelRoutes(app: FastifyInstance): void {
     try {
       requireAdmin(req);
       const query = req.query as { w?: string; h?: string };
-      const size = (value: unknown, fallback: number) => { const n = Number(value); return Number.isFinite(n) ? Math.min(300, Math.max(5, Math.round(n * 100) / 100)) : fallback; };
+      const size = (value: unknown, fallback: number) => { const n = Number(value); return Number.isFinite(n) ? Math.min(1000, Math.max(5, Math.round(n * 100) / 100)) : fallback; };
       const w = size(query.w, 210); const h = size(query.h, 297);
       const css = `@page { size: ${w}mm ${h}mm; margin: 0; }\n`
         + 'html, body { margin: 0 !important; padding: 0 !important; background: #fff; }\n'

@@ -529,7 +529,7 @@ gibt es ein Sammel-Häkchen:
 | --- | --- |
 | Verwaltung | Konto-Anfragen, Benutzerverwaltung (nur Benutzer), 2FA zurücksetzen, System-Logs |
 | Funktionen | Textbausteine, Auswertung, wiederkehrende Tickets, Tipps (F&A) pflegen, Wissensdatenbank (keine/lesen/bearbeiten) |
-| Module | Genehmigungen entscheiden, Genehmigungsworkflow einstellen, Lösungsfristen einstellen, Geräte verwalten, Geräte: Lebenszyklus, Etiketten, Inventuren, Wartung, Verträge, Geräte-Grundeinstellungen, Ankündigungen, Zufriedenheit (Umfrage einstellen, Auswertung sehen) |
+| Module | Genehmigungen entscheiden, Genehmigungsworkflow einstellen, Lösungsfristen einstellen, Geräte verwalten, Geräte: Lebenszyklus, Etiketten, Inventuren, Wartung, Verträge, Geräte-Grundeinstellungen, Ankündigungen, PassLink, Zufriedenheit (Umfrage einstellen, Auswertung sehen) |
 | Systemeinstellungen | Allgemein, Ticketformular, Kategorien, Unternehmen & Branding, Ticketnummern, Benachrichtigungen |
 
 Ein Admin mit einem Einstellungsrecht sieht in den Systemeinstellungen nur diese Bereiche. Der Server
@@ -561,14 +561,25 @@ Superadmins haben alle Rechte. Der Server prüft jedes Recht selbst, die Oberfl�
 
 - **Etikettendruck:** Der Druck läuft über den Druckdialog des Browsers. Für eine PDF in exakter Größe dort
   „Als PDF speichern“ wählen und die Skalierung auf 100 % lassen. Die Seitengröße liefert der Server als
-  Stylesheet (`/api/v2/labels/page.css`), weil die Sicherheitsrichtlinie keine Inline-Styles erlaubt. ZPL wird
-  als Datei heruntergeladen und an den Thermodrucker gesendet.
-- **QR-Codes** enthalten nur die dauerhafte Adresse `https://<Ihre Adresse>/a/<Geräte-ID>`. Wer sie aufruft,
-  muss angemeldet sein und landet beim Gerät; ändert sich die Adresse des Servers, müssen Etiketten neu
-  gedruckt werden.
-- **Kamera-Scan** braucht HTTPS und einen Browser mit `BarcodeDetector` (aktuelle Chromium-Browser wie Chrome
-  und Edge, Android). Die Permissions-Policy erlaubt die Kamera dafür nur der eigenen Seite (`camera=(self)`).
-  Handscanner arbeiten wie eine Tastatur und funktionieren überall.
+  Stylesheet (`/api/v2/labels/page.css`), weil die Sicherheitsrichtlinie keine Inline-Styles erlaubt. Bögen gibt es
+  in A4, A5, A3, Letter, Legal oder in eigener Größe; einzelne Etiketten lassen sich um 90° drehen.
+- **Etikettendrucker:** Ausgabe als ZPL (Text und Codes als Druckerbefehle oder als Grafik genau wie die Vorschau),
+  EPL2 oder TSPL bei 152, 203, 300 oder 600 dpi, mit einstellbarem Abstand zwischen den Etiketten. Die Datei wird
+  heruntergeladen oder direkt an einen Netzwerkdrucker gesendet. Netzwerkdrucker legen Superadmins im Druckdialog
+  über das Zahnrad an: Name, Sprache, Auflösung, Adresse und Port. Erlaubt sind nur die RAW-Druckports 9100–9109
+  (JetDirect), der eigene Server ist als Ziel gesperrt. Der Server reicht die im Browser erzeugten Druckdaten
+  unverändert weiter. USB-Drucker druckt man über den Druckdialog des Browsers oder per heruntergeladener Datei.
+  Im Designer gibt es Vorlagen für gängige Rollen und Bögen (DYMO, Brother DK, Zebra, Avery Zweckform).
+- **QR-Codes** enthalten nur die dauerhafte Adresse `https://<Ihre Adresse>/a/<Geräte-ID>`. Die Adresse kommt
+  aus `PUBLIC_BASE_URL` (sonst `WEBAUTHN_ORIGIN`), nicht aus der Adresse, über die gerade gedruckt wird. Wer den
+  Code aufruft, muss angemeldet sein und landet beim Gerät. Um jeden Code bleibt die vorgeschriebene Ruhezone von
+  vier Modulen frei. Kann ein Code nicht erzeugt werden, wird nicht gedruckt.
+- **Kamera-Scan** braucht HTTPS und die Kamerafreigabe im Browser. Wo der Browser `BarcodeDetector` kennt, wird
+  dieser genutzt, sonst die mitgelieferte Bibliothek jsQR (`/vendor/jsqr.js`), damit es in allen aktuellen
+  Browsern funktioniert. Die Permissions-Policy erlaubt die Kamera nur der eigenen Seite (`camera=(self)`).
+- **Handscanner** (USB oder Bluetooth, Tastaturmodus) funktionieren überall in der Inventarseite: Ein Scan außerhalb
+  von Eingabefeldern öffnet das Gerät, in einer laufenden Inventur wird es gebucht. Scanner mit US-Tastaturbelegung
+  an einem Rechner mit deutscher Belegung (`ß` statt `-`, vertauschte Y/Z) und Präfixe wie `]Q1` werden erkannt.
 - **Erinnerungen** an ablaufende Garantien, fällige Wartungen und Prüfungen sowie auslaufende Verträge
   verschickt der Wartungsjob stündlich (`system.asset_reminders`), je Termin genau einmal.
 - **Import:** CSV oder Excel (.xlsx), bis 5 000 Zeilen je Datei. Der Probelauf prüft alle Zeilen, ohne zu
@@ -578,11 +589,25 @@ Superadmins haben alle Rechte. Der Server prüft jedes Recht selbst, die Oberfl�
   zugeordnet ist; Platz oder Raumdetail sind optional. Im Ticket zeigt das Personenmenü der meldenden Person unter
   **Geräte** ihre Geräte und die ihres Büros; von dort lässt sich ein Gerät mit dem Ticket verknüpfen.
 - **Gebäudeplan** (Inventar › Gebäudeplan): Für jedes Gebäude, jede Etage oder jeden Raum lässt sich ein Plan anlegen.
-  Räume werden als Flächen eingezeichnet, verschoben und in der Größe geändert; Geräte erscheinen mit dem Symbol ihrer
-  Kategorie und der Farbe ihres Status. Ein Gerät auf einen anderen Raum zu ziehen ändert seinen Standort und steht im
-  Geräteverlauf. Optional ein Grundriss als PNG, JPEG oder WebP bis 4 MB; der Server prüft die Dateisignatur. Pläne
-  anlegen, Räume einzeichnen und Grundrisse hochladen dürfen Konten mit **Geräte-Grundeinstellungen**, Geräte
-  verschieben Konten mit **Geräte verwalten**. Ansehen können alle Admins mit Zugang zum Inventar.
+  Räume werden als Flächen eingezeichnet, verschoben und in der Größe geändert; Geräte erscheinen mit ihrem Symbol
+  und der Farbe ihres Status. Ein Gerät auf einen anderen Raum zu ziehen ändert seinen Standort und steht im
+  Geräteverlauf. Pläne anlegen, Räume einzeichnen und Grundrisse hochladen dürfen Konten mit
+  **Geräte-Grundeinstellungen**, Geräte verschieben Konten mit **Geräte verwalten**. Ansehen können alle Admins mit
+  Zugang zum Inventar.
+- **Grundriss:** PNG, JPEG, WebP, GIF, BMP, SVG, PDF (eine Seite wählbar) und DXF (ASCII; Linien, Polylinien mit
+  Bögen, Kreise, Bögen, Ellipsen, Splines, Texte, Blöcke und Bemaßungen; ausgeblendete und gefrorene Layer bleiben
+  weg). Der Browser wandelt die Datei in ein Bild um, der Server nimmt nur signaturgeprüfte PNG-, JPEG- und
+  WebP-Bilder bis 4 MB an. DWG ist ein geschlossenes Format und muss im CAD-Programm als DXF oder PDF gespeichert
+  werden; binäres DXF ebenso als ASCII-DXF.
+- **Möbel und Ausstattung:** Im Bearbeitungsmodus stehen Möbel (Schreibtisch, Stuhl, Schrank, Regal …), Gebäudeteile
+  (Wand, Tür, Fenster, Treppe, Aufzug, Säule) und Ausstattung (Drucker, Serverschrank, Access Point, Beamer,
+  Netzwerkdose, Feuerlöscher …) bereit. Sie werden angeklickt oder in den Plan gezogen, verschoben, in der Größe
+  geändert, gedreht und beschriftet; höchstens 1 000 je Plan.
+- **Eigene Symbole:** Jedes Gerät und jedes Plan-Objekt kann ein eigenes Symbol bekommen, aus der Symbolbibliothek
+  oder als hochgeladenes Bild. Ohne eigenes Symbol gilt das der Kategorie. Bilder werden im Browser auf
+  128 × 128 Pixel als PNG umgerechnet; der Server prüft die Signatur und nimmt höchstens 256 KB und 300 Symbole an.
+  Hochladen und Löschen dürfen Konten mit **Geräte-Grundeinstellungen**; ein gelöschtes Symbol verschwindet auch bei
+  allen Geräten und Plan-Objekten.
 
 ## Webhooks und Monitoring
 

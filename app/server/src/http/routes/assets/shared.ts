@@ -60,17 +60,34 @@ export function auditAsset(db: Kysely<Database>, session: { uid: string; usernam
 }
 
 // Gescannter oder eingetippter Code -> Geraet: Etiketten-Link (/a/<id>), Geraete-ID, Inventarnummer oder Seriennummer.
+// Was ein Scanner liefert, ist nicht immer exakt der Code: Handscanner mit US-Tastaturbelegung an einem deutschen
+// Rechner tippen "-" als "ß", "/" als "-", ":" als "Ö" und vertauschen Y und Z; manche senden Steuerzeichen oder
+// Kennungen wie "]Q1" voran. Liefert die Geraete-ID (falls erkennbar) und die zu pruefenden Varianten.
+export function scanCandidates(raw: string): { id: string | null; codes: string[] } {
+  const code = String(raw ?? '').replace(/[\u0000-\u001f\u007f]/g, '').replace(/^\][A-Za-z]\d/, '').trim().slice(0, 500);
+  if (!code) return { id: null, codes: [] };
+  const hex = '[0-9a-fA-F]';
+  const sep = '[-ß_]?';
+  const uuid = new RegExp(`(${hex}{8})${sep}(${hex}{4})${sep}(${hex}{4})${sep}(${hex}{4})${sep}(${hex}{12})(?![0-9a-fA-F])`).exec(code);
+  const id = uuid ? uuid.slice(1, 6).join('-').toLowerCase() : null;
+  const swapYZ = (value: string) => value.replace(/[yzYZ]/g, c => ({ y: 'z', z: 'y', Y: 'Z', Z: 'Y' })[c]!);
+  const dashed = code.replace(/ß/g, '-');
+  const codes = [...new Set([code, dashed, swapYZ(code), swapYZ(dashed)].map(value => value.slice(0, 128)))];
+  return { id, codes };
+}
+
 export async function findDeviceByCode(db: Kysely<Database>, raw: string) {
-  const code = raw.trim().slice(0, 500);
-  if (!code) return undefined;
-  const fromLink = code.match(/\/a\/([0-9a-f-]{36})(?:[/?#]|$)/i)?.[1];
-  const id = fromLink ?? (/^[0-9a-f-]{36}$/i.test(code) ? code : null);
+  const { id, codes } = scanCandidates(raw);
+  if (!codes.length) return undefined;
   const columns = ['id', 'inventory_number', 'name', 'category_id', 'status', 'assigned_user_id', 'location_id', 'archived_at'] as const;
   if (id) {
-    const byId = await db.selectFrom('devices').select(columns).where('id', '=', id.toLowerCase()).executeTakeFirst();
+    const byId = await db.selectFrom('devices').select(columns).where('id', '=', id).executeTakeFirst();
     if (byId) return byId;
   }
-  const short = code.slice(0, 128);
-  return await db.selectFrom('devices').select(columns).where('inventory_number', '=', short).executeTakeFirst()
-    ?? await db.selectFrom('devices').select(columns).where('serial_number', '=', short).orderBy('archived_at', 'asc').executeTakeFirst();
+  for (const short of codes) {
+    const found = await db.selectFrom('devices').select(columns).where('inventory_number', '=', short).executeTakeFirst()
+      ?? await db.selectFrom('devices').select(columns).where('serial_number', '=', short).orderBy('archived_at', 'asc').executeTakeFirst();
+    if (found) return found;
+  }
+  return undefined;
 }

@@ -4,7 +4,7 @@ import { fieldCipher } from '../src/crypto/fieldCrypto.js';
 import { testDek } from './helpers/testDek.js';
 
 const { send, configured } = vi.hoisted(() => ({ send: vi.fn(), configured: vi.fn() }));
-vi.mock('../src/mail/mailer.js', () => ({ sendMail: send, isSmtpConfigured: configured }));
+vi.mock('../src/mail/mailer.js', () => ({ sendMail: send, isSmtpConfigured: configured, mailErrorCode: () => 'connection' }));
 vi.mock('../src/crypto/dekService.js', () => ({ ensureDek: async () => ({ purpose: 'test', keyVersion: 1, rawDek: Buffer.alloc(32, 7), keys: new Map([[1, Buffer.alloc(32, 7)]]) }) }));
 
 function database() {
