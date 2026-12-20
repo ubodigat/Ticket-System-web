@@ -19,7 +19,20 @@
 #   --disable-updates           Online-Updates entfernen
 #   --backup-public-key=DATEI   eigene oeffentliche Sicherungsschluessel statt neu erzeugter: OpenPGP, dahinter in
 #                               derselben Datei der quantensichere (ML-KEM-1024, "BEGIN PUBLIC KEY")
-set -euo pipefail
+set -Eeuo pipefail
+
+# ERR auch in Funktionen/Subshells: der Aufrufer sieht sonst nur "install.sh fehlgeschlagen".
+# Niemals BASH_COMMAND, Argumente oder die Umgebung ausgeben: sie koennen Schluessel enthalten.
+report_install_failure() {
+  local code="$1" line="$2" context="$3"
+  trap - ERR
+  printf 'Installation abgebrochen: Exitcode %s, install/install.sh:%s, Funktion %s.\n' "$code" "$line" "$context" >&2
+  if [[ "${CI:-}" == true ]]; then
+    printf '::error file=install/install.sh,line=%s,title=Installer fehlgeschlagen::Exitcode %s; Funktion %s. Die Ausgabe direkt davor nennt die Ursache.\n' "$line" "$code" "$context" >&2
+  fi
+  return "$code"
+}
+trap 'report_install_failure "$?" "$LINENO" "${FUNCNAME[0]:-main}"' ERR
 
 REPO_URL="${REPO_URL:-https://github.com/ubodigat/Ticket-System-web.git}"
 INSTALL_MANIFEST_SHA256="${INSTALL_MANIFEST_SHA256:-}"

@@ -1,5 +1,29 @@
 # Änderungen
 
+## 21.12.2026 – Installer: genaue Fehlerstelle statt pauschalem Abbruch
+
+- Der Installer meldet Fehler auch innerhalb von Funktionen und Subshells mit Exitcode,
+  Funktion und Zeile; in GitHub erscheint die Stelle direkt als Fehlerannotation. Befehle,
+  Argumente und Umgebungsvariablen werden dabei nicht ausgegeben.
+- Der Container-Job legt auch bei einem Installationsabbruch einen Statusbericht an. So fehlt
+  das Diagnoseartefakt nicht mehr allein deshalb, weil die nachfolgenden Scans nicht gestartet wurden.
+- Regressionstest für Fehlercode, Funktionskontext, Abbruch und Geheimnisfreiheit; zusätzlich ein
+  isolierter Ersteinrichtungs-Vorlauf bis vor den Image-Build unter Linux mit ersetzter Paket-/Dockerinstallation.
+- Diese Änderung verbessert die Diagnose. Die Ursache des gemeldeten 36-Sekunden-Abbruchs ist
+  anhand des bereitgestellten, eingeklappten Logs noch nicht nachgewiesen und damit nicht als behoben bestätigt.
+
+## 21.12.2026 – Sicherheitskorrektur: SVG-Grundrissimport (CodeQL #30)
+
+- SVG-Dateien werden nicht mehr mit `DOMParser` in Dokumentknoten umgewandelt und anschließend
+  serialisiert. Der Dateiinhalt bleibt ausschließlich in einem SVG-Bild-Blob für `Image`/Canvas;
+  hochgeladen werden nur neu erzeugte PNG-/WebP-/JPEG-Rasterdaten.
+- Bildabmessungen und Seitenverhältnis kommen aus dem Bilddecoder; ungültige Abmessungen oder
+  Decoderfehler brechen den Import ab. Die längere Seite wird weiterhin auf 4.000 Pixel skaliert.
+- Regressionstests verhindern DOM-Parsing/-Serialisierung im SVG-Pfad und prüfen Rasterausgabe,
+  Seitenverhältnis, Fehlerbehandlung und Freigabe der Blob-URL. Die Tests verwenden Bild-/Canvas-Doubles,
+  keinen echten Browserrenderer. Die Bestätigung von CodeQL #30 erfolgt durch den nächsten CodeQL-Lauf.
+- Bildkontext-Beschränkungen: https://developer.mozilla.org/en-US/docs/Web/SVG/Guides/SVG_as_an_image.
+
 ## 20.12.2026 – Etikettendrucker, Handscanner, Gebäudeplan mit Möbeln und Fehlerbehebungen
 
 **Fehlerbehebungen**

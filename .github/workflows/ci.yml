@@ -167,7 +167,12 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install and verify the two containers
-        run: sudo --preserve-env=CI bash app/tests/container.sh
+        run: |
+          mkdir -p "$RUNNER_TEMP/reports"
+          result=0
+          sudo --preserve-env=CI bash app/tests/container.sh || result=$?
+          printf 'container_install_exit=%s\n' "$result" > "$RUNNER_TEMP/reports/container-install-status.txt"
+          exit "$result"
       # npm audit und OSV-Scan sehen nur die npm-Pakete; LibreOffice, ClamAV, OpenSSL und Debian stecken im Image.
       - name: Scan the images for known vulnerabilities (Debian, npm, Caddy, MariaDB)
         run: sudo --preserve-env=CI SBOM_DIR="$RUNNER_TEMP/reports" bash app/tests/image-scan.sh

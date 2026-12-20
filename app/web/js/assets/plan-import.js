@@ -128,34 +128,17 @@ async function encode(canvas) {
 
 // --- SVG --------------------------------------------------------------------------------------------------------
 
-const UNIT = { px: 1, pt: 4 / 3, pc: 16, mm: 96 / 25.4, cm: 96 / 2.54, in: 96, '': 1 };
-function length(value) {
-    const match = String(value || '').trim().match(/^([0-9.]+)\s*(px|pt|pc|mm|cm|in)?$/i);
-    return match ? Number(match[1]) * UNIT[(match[2] || '').toLowerCase()] : 0;
-}
-
 async function svgCanvas(text) {
-    const doc = new DOMParser().parseFromString(text, 'image/svg+xml');
-    const root = doc.documentElement;
-    if (!root || root.localName !== 'svg' || doc.querySelector('parsererror')) fail('invalid');
-    // Fremdes HTML in SVG wuerde das Canvas sperren; Skripte laufen in <img> ohnehin nicht.
-    root.querySelectorAll('foreignObject, script').forEach(node => node.remove());
-    const box = (root.getAttribute('viewBox') || '').trim().split(/[\s,]+/).map(Number);
-    let width = length(root.getAttribute('width'));
-    let height = length(root.getAttribute('height'));
-    if (box.length === 4 && box[2] > 0 && box[3] > 0) {
-        if (!width || !height) { width = box[2]; height = box[3]; }
-    } else if (width && height) {
-        root.setAttribute('viewBox', `0 0 ${width} ${height}`);
-    } else fail('invalid');
+    // Untrusted SVG stays exclusively in the browser's passive image context. Never parse it
+    // as a DOM document or insert it as markup (CodeQL js/xss-through-dom, alert #30).
+    // The image decoder resolves viewBox and physical units; only raster pixels leave this path.
+    const image = await loadImage(new Blob([text], { type: 'image/svg+xml' }));
+    const width = image.naturalWidth;
+    const height = image.naturalHeight;
+    if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) fail('invalid');
     // Vektorgrafik: auf die volle Zielgroesse zeichnen, auch wenn sie kleiner angelegt ist.
     const scale = TARGET / Math.max(width, height);
-    const target = { width: Math.round(width * scale), height: Math.round(height * scale) };
-    root.setAttribute('width', String(target.width));
-    root.setAttribute('height', String(target.height));
-    const blob = new Blob([new XMLSerializer().serializeToString(doc)], { type: 'image/svg+xml' });
-    const image = await loadImage(blob);
-    return imageCanvas(image, target.width, target.height);
+    return imageCanvas(image, width * scale, height * scale);
 }
 
 // --- PDF --------------------------------------------------------------------------------------------------------

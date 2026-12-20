@@ -1,5 +1,17 @@
 # Prüfstand und Grenzen
 
+Installer-Diagnose vom 21.12.2026: Die lokalen Installer-Regressionen einschließlich sicherer
+Fehlerannotation bestehen. Der ergänzte Ersteinrichtungs-Vorlauf ist Linux-spezifisch und wurde
+unter Windows übersprungen. Die konkrete Ursache des gemeldeten frühen Container-Job-Abbruchs
+ist mangels vollständiger Ausgabe weiterhin unbestätigt; es liegt noch kein erfolgreicher echter
+Container-Lauf dieser Änderung vor.
+
+SVG-Sicherheitskorrektur vom 21.12.2026 (CodeQL #30): Typecheck, Build und der vollständige lokale
+Testlauf bestehen (87 Dateien, 1.261 bestandene und vier übersprungene Tests). Sieben neue
+SVG-Regressionstests prüfen die Bild-/Canvas-Verarbeitung mit Test-Doubles, ohne DOM-Parsing.
+Der echte Browserrenderer und CodeQL wurden lokal nicht ausgeführt; die Alert-Schließung muss
+der nächste CodeQL-Lauf bestätigen. Es wurden keine Programme installiert oder heruntergeladen.
+
 Stand: 20.12.2026. Diese Seite nennt, was automatisch geprüft wird und was jede Installation selbst prüfen
 muss. Erfolgreiche Tests und ein leerer Schwachstellenscan garantieren weder Fehlerfreiheit noch das Fehlen
 aller Sicherheitslücken.

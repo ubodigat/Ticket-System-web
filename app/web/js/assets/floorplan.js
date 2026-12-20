@@ -32,7 +32,7 @@ const ITEM_KINDS = {
     whiteboard: { icon: 'presentation', w: 60, h: 8, group: 'furniture' }, kitchen: { icon: 'cooking-pot', w: 100, h: 30, group: 'furniture' },
     sink: { icon: 'droplet', w: 24, h: 20, group: 'furniture' }, toilet: { icon: 'toilet', w: 20, h: 26, group: 'furniture' },
     wall: { icon: '', w: 120, h: 6, group: 'building' }, door: { icon: 'door-open', w: 36, h: 8, group: 'building' },
-    window: { icon: 'app-window', w: 50, h: 6, group: 'building' }, stairs: { icon: 'stairwell', w: 50, h: 80, group: 'building' },
+    window: { icon: 'app-window', w: 50, h: 6, group: 'building' }, stairs: { icon: 'stairs-arrow-up-right', w: 50, h: 80, group: 'building' },
     elevator: { icon: 'arrow-up-down', w: 36, h: 36, group: 'building' }, column: { icon: 'circle-dot', w: 14, h: 14, group: 'building' },
     printer: { icon: 'printer', w: 26, h: 22, group: 'equipment' }, rack: { icon: 'server', w: 28, h: 40, group: 'equipment' },
     access_point: { icon: 'wifi', w: 16, h: 16, group: 'equipment' }, projector: { icon: 'projector', w: 18, h: 18, group: 'equipment' },
@@ -554,6 +554,8 @@ function bindItems(body, stage, startDrag) {
             else if (inside) addItem(button.dataset.addItem, planPoint(stage, e));
         });
     }));
+    // Tastatur (Enter/Leertaste loesen "click" ohne Zeiger aus): in die Mitte setzen.
+    body.querySelectorAll('[data-add-item]').forEach(button => button.addEventListener('click', event => { if (event.detail === 0) addItem(button.dataset.addItem); }));
 }
 
 function openItemDialog(item) {

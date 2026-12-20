@@ -12,6 +12,59 @@ cp "$root/app/tests/fixtures/docker" "$root/app/tests/fixtures/mariadb" "$fixtur
 chmod +x "$fixture/bin/docker" "$fixture/bin/mariadb"
 export PATH="$fixture/bin:$PATH"
 export FIXTURE_LOG="$fixture/commands"
+# Den echten Prolog ohne Installationsablauf pruefen: Funktionsfehler muessen eine sichere
+# Zeilendiagnose erzeugen und mit dem urspruenglichen Fehlercode abbrechen.
+sed '/^# --- Ablauf /,$d' "$root/install/install.sh" > "$fixture/error-probe.sh"
+cat >> "$fixture/error-probe.sh" <<'PROBE'
+diagnostic_probe() {
+  local secret='DO-NOT-LOG-THIS-CREDENTIAL'
+  bash -c 'exit 23' "$secret"
+}
+diagnostic_probe
+echo 'UNEXPECTED-CONTINUATION'
+PROBE
+probe_code=0
+CI=true bash "$fixture/error-probe.sh" > "$fixture/error-probe.log" 2>&1 || probe_code=$?
+[[ "$probe_code" == 23 ]] || { cat "$fixture/error-probe.log"; echo 'Installer lost failure status' >&2; exit 1; }
+grep -q '::error file=install/install.sh,line=' "$fixture/error-probe.log"
+grep -q 'Exitcode 23; Funktion diagnostic_probe' "$fixture/error-probe.log"
+refute grep -q 'DO-NOT-LOG-THIS-CREDENTIAL\|UNEXPECTED-CONTINUATION' "$fixture/error-probe.log"
+
+# Echter Ersteinrichtungs-Kontrollfluss bis vor den Image-Build, ausschliesslich im Temp-Verzeichnis.
+# Paket-/Dockerinstallation und chown werden ersetzt; kryptografische Dateien entstehen mit dem
+# bereits vorhandenen openssl. Es werden weder Dienste noch Container gestartet.
+if [[ "$(uname -s)" == Linux ]]; then
+sed '/^# --- Ablauf /,$d' "$root/install/install.sh" > "$fixture/fresh-probe.sh"
+cat >> "$fixture/fresh-probe.sh" <<'FRESH'
+REPO_DIR="$FRESH_FIXTURE"
+APP_DIR="$REPO_DIR/app"; CONFIG_DIR="$APP_DIR/config"; SECRETS_DIR="$CONFIG_DIR/secrets"
+TLS_DIR="$CONFIG_DIR/tls/mariadb"; ENV_FILE="$CONFIG_DIR/.env"
+UPDATE_BRIDGE_HOST_DIR="$REPO_DIR/bridge"
+rerun_from_clone_if_needed() { :; }
+ensure_base_packages() { :; }
+ensure_docker() { :; }
+migrate_old_layout() { :; }
+server_addresses() { printf '192.0.2.1\n'; }
+run_root() {
+  case "$1" in
+    docker) [[ "$*" == 'docker volume inspect ticket-system_mariadb-data' ]] || exit 99; return 1 ;;
+    chown) return 0 ;;
+    *) "$@" ;;
+  esac
+}
+FRESH
+sed -n '/^# --- Ablauf /,$p' "$root/install/install.sh" | sed '/^log "Ticketsystem bauen/,$d' >> "$fixture/fresh-probe.sh"
+FRESH_FIXTURE="$fixture/fresh" CI=true bash "$fixture/fresh-probe.sh" --https-port=8443 > "$fixture/fresh-probe.log" 2>&1 \
+  || { cat "$fixture/fresh-probe.log"; exit 1; }
+grep -q '^HTTPS_PORT=8443$' "$fixture/fresh/app/config/.env"
+test -s "$fixture/fresh/app/config/secrets/app.kek"
+test -s "$fixture/fresh/app/config/secrets/mariadb-encryption/keyfile.enc"
+test -s "$fixture/fresh/app/config/tls/mariadb/server-cert.pem"
+test -d "$fixture/fresh/bridge/requests"
+chmod u+w "$fixture/fresh/app/config/secrets/mariadb-encryption"
+else
+  printf 'Fresh-install OpenSSL preflight: Linux-only (skipped on this host).\n'
+fi
 envfile="$fixture/repo/app/config/.env"
 printf 'DB_NAME=ticketsystem\nDB_USER=ticketapp\nDB_PASSWORD=MigrationPassword==\nDB_RUNTIME_USER=ticketapp_rt\nDB_RUNTIME_PASSWORD=RuntimePassword==\nDB_ROOT_PASSWORD=RootPassword==\n' > "$envfile"
 sh "$root/app/scripts/provision-db.sh" "$fixture/repo"
