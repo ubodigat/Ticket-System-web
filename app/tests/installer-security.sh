@@ -5,6 +5,8 @@ fixture=$(mktemp -d "${TMPDIR:-/tmp}/ticket-installer-test.XXXXXXXX")
 # Only the explicit mktemp-created directory may be recursively removed.
 case "$fixture" in */ticket-installer-test.*) ;; *) exit 1;; esac
 trap 'rm -rf -- "$fixture"' EXIT
+# "! befehl" bricht unter set -e nie ab (negierte Befehle sind ausgenommen) -- deshalb refute.
+refute() { if "$@"; then echo "::error file=app/tests/installer-security.sh::unerwartet erfolgreich: $*" >&2; return 1; fi; }
 mkdir -p "$fixture/bin" "$fixture/repo/app/docker" "$fixture/repo/app/config"
 cp "$root/app/tests/fixtures/docker" "$root/app/tests/fixtures/mariadb" "$fixture/bin/"
 chmod +x "$fixture/bin/docker" "$fixture/bin/mariadb"
@@ -18,7 +20,7 @@ grep -q 'password="RuntimePassword=="' "$FIXTURE_LOG"
 grep -q 'REVOKE ALL PRIVILEGES' "$FIXTURE_LOG"
 # So wie die App: ueber den Unix-Socket, die Datenbank hat kein Netz.
 grep -q -- '--protocol=socket' "$FIXTURE_LOG.args"
-! grep -q 'Password' "$FIXTURE_LOG.args"
+refute grep -q 'Password' "$FIXTURE_LOG.args"
 grep -q '^DB_PASSWORD=MigrationPassword==$' "$envfile"
 grep -q '^DB_RUNTIME_PASSWORD=RuntimePassword==$' "$envfile"
 sed '/^DB_ROOT_PASSWORD=/d; /^DB_RUNTIME_/d' "$envfile" > "$envfile.next"
@@ -82,7 +84,7 @@ sleep() { :; }
 PROBE_CASE=starting
 verify_public_web 'https://192.0.2.1:8443'
 grep -q 'https://192.0.2.1:8443/js/admin/extra-probe.js' "$fixture/web-requests"
-! grep -q '/health' "$fixture/web-requests"
+refute grep -q '/health' "$fixture/web-requests"
 for PROBE_CASE in missing html-fallback unreachable; do
   if verify_public_web 'https://192.0.2.1' >/dev/null 2>&1; then
     echo "Public website verification must fail for $PROBE_CASE" >&2; exit 1
@@ -103,10 +105,10 @@ grep -Fq 'example-token%with-equals==' "$fixture/summary.txt"
 grep -Fq "Konfiguration  $ENV_FILE" "$fixture/summary.txt"
 grep -Fq -- '--reset-address' "$fixture/summary.txt"
 grep -Fq 'nur HTTPS (Port 8443)' "$fixture/summary.txt"
-! grep -Fq '$PUBLIC_URL' "$fixture/summary.txt"
-! grep -q $'\033' "$fixture/summary.txt"
+refute grep -Fq '$PUBLIC_URL' "$fixture/summary.txt"
+refute grep -q $'\033' "$fixture/summary.txt"
 TERM=xterm print_installation_summary > "$fixture/summary-default.txt"
-! grep -q $'\033' "$fixture/summary-default.txt"
+refute grep -q $'\033' "$fixture/summary-default.txt"
 sh -n "$root/app/scripts/provision-db.sh"
 # Unbekannte und frueher gueltige Optionen brechen ab, bevor irgendetwas geaendert wird.
 for option in --public-domain=helpdesk.example.test --https-port=0 --https-port=70000 '--https-port=443;id' --enable-updates\ --disable-updates; do

@@ -6,6 +6,20 @@ root="$(cd "$(dirname "$0")/../.." && pwd)"
 fixture=$(mktemp -d "${TMPDIR:-/tmp}/ticket-online-updates.XXXXXXXX")
 case "$fixture" in */ticket-online-updates.*) ;; *) exit 1;; esac
 trap 'rm -rf -- "$fixture"' EXIT
+# Scheitert eine Pruefung, nennt CI die Zeile, den Befehl und die zuletzt geschriebenen Ausgaben bzw. Zustandsdateien
+# (sonst endet der Schritt nur mit "exit code 1"). Alles darin sind Testdaten aus $fixture.
+on_error() { # exit-code zeile befehl
+  local file
+  trap - ERR
+  echo "::error file=app/tests/online-updates.sh,line=$2::online-updates: Zeile $2 fehlgeschlagen (Exit $1): $3" >&2
+  for file in out bridge/state/accepted.env bridge/state/status.env bridge/state/job.env bridge/state/job.log; do
+    [[ -s "$fixture/$file" ]] || continue
+    echo "--- $file" >&2; tail -n 40 -- "$fixture/$file" >&2
+  done
+}
+trap 'on_error $? $LINENO "$BASH_COMMAND"' ERR
+# "! grep" bricht unter set -e nie ab (negierte Befehle sind ausgenommen) -- deshalb diese Pruefung.
+absent() { [[ -f "$2" ]] && ! grep -q -- "$1" "$2"; } # muster datei
 export GIT_CONFIG_GLOBAL="$fixture/gitconfig" GIT_CONFIG_NOSYSTEM=1
 git config --global user.name Test; git config --global user.email test@example.invalid
 git config --global init.defaultBranch main; git config --global commit.gpgsign false
@@ -99,11 +113,11 @@ now="$(date +%s)"
 conf="$sys/etc/ticket-system-updater.conf"
 [[ "$(stat -c %a "$conf")" == 600 ]]
 grep -q '^ARM_FILE=/etc/ticket-system-updater/armed$' "$conf"
-! grep -q 'ALLOW_MAIN_DEPLOY' "$conf"
+absent 'ALLOW_MAIN_DEPLOY' "$conf"
 [[ -x "$sys/usr/local/libexec/ticket-system-updater" && -f "$sys/etc/systemd/system/ticket-system-updater.path" ]]
 grep -qx 'enabled=1' "$sys/var/lib/ticket-system-update/state/agent.env"
 grep -q '^ONLINE_UPDATES=true$' "$repo/app/config/.env"
-! grep -q '^UPDATE_ALLOW_MAIN_DEPLOY=' "$repo/app/config/.env"
+absent '^UPDATE_ALLOW_MAIN_DEPLOY=' "$repo/app/config/.env"
 grep -q '^DB_NAME=ticketsystem$' "$repo/app/config/.env"
 run status > "$fixture/out"; grep -q "Freigabe: Version ${v2:0:7}" "$fixture/out"
 grep -q 'Signaturpruefung: nicht moeglich' "$fixture/out"
@@ -285,7 +299,7 @@ run status > "$fixture/out"; grep -q "Signaturpruefung: $both" "$fixture/out"
 printf 'Abhaengigkeit\n' > "$src/app/dependency.txt"
 later="$(commit 'Abhaengigkeit aktualisiert')"
 dispatch "status $nonce -"; grep -qx "remoteCommit=$signed" "$bridge/state/status.env"; grep -qx 'remoteSigned=1' "$bridge/state/status.env"
-! grep -q 'Abhaengigkeit' "$bridge/state/changes.log"
+absent 'Abhaengigkeit' "$bridge/state/changes.log"
 run enable "--commit=$signed" > /dev/null; grep -qx "commit=$signed" "$arm"
 expect_fail enable "--commit=$later"
 # Fehlt der quantensichere Schluessel auf dem Server, gilt nichts mehr als signiert.

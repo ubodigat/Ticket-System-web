@@ -1,5 +1,14 @@
 # Änderungen
 
+## 20.12.2026 – Shell-Tests: wirksame Negativprüfungen, Fehlerstelle in CI
+
+- `app/tests/online-updates.sh` meldet eine fehlgeschlagene Prüfung jetzt mit Zeile und Befehl als CI-Fehler.
+  Dazu zeigt es die zuletzt geschriebene Ausgabe und die Zustandsdateien des Updaters (nur Testdaten).
+  Bisher endete der Schritt ohne Hinweis mit „exit code 1“.
+- Prüfungen der Form `! grep …` brechen unter `set -e` nie ab, weil Bash negierte Befehle ausnimmt. In
+  `online-updates.sh` (drei Stellen) und `installer-security.sh` (fünf Stellen) prüfen sie jetzt wirklich:
+  über `absent` bzw. `refute`.
+
 ## 20.12.2026 – CI: Datumsfilter, Statuslabels und verdeckte Testfehler korrigiert
 
 - Datumsvergleiche in Geräteübersicht, Wartung, Monitoring, Erinnerungen und Webhook-Warteschlange
