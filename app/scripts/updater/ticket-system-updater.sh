@@ -234,7 +234,9 @@ target_commit() {
       git_repo merge-base --is-ancestor HEAD "$commit" || continue
       count=$((count + 1)); [[ $count -le 5 ]] || break
       if JOB_LOG=/dev/null verify_signature "$commit"; then printf '%s' "$commit"; return 0; fi
-    done < <(git_repo tag --merged "origin/$UPDATE_BRANCH" --sort=-creatordate 2>/dev/null)
+    # Neueste zuerst; bei gleicher Sekunde entscheidet die hoehere Versionsnummer (sonst stuende v2026.12.60 vor
+    # v2026.12.70). Bei mehreren --sort ist der letzte der Hauptschluessel.
+    done < <(git_repo tag --merged "origin/$UPDATE_BRANCH" --sort=-v:refname --sort=-creatordate 2>/dev/null)
   fi
   git_repo rev-parse "origin/$UPDATE_BRANCH" 2>/dev/null
 }

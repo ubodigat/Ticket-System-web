@@ -8,7 +8,10 @@
   sind. Unter `pipefail` endet diese Pipeline zufällig mit Fehler: `grep -q` hört beim ersten Treffer auf, gpg
   schreibt weiter und bekommt SIGPIPE. Dann galten die hinterlegten Schlüssel als nicht vorhanden. Das Skript
   griff auf den Schlüssel der installierten Version zurück oder prüfte nur die Prüfsummen. Jetzt liest es die
-  Ausgabe erst vollständig und sucht dann. Das war die Ursache des CI-Fehlers in „Online updates“.
+  Ausgabe erst vollständig und sucht dann.
+- Updater und `verify-and-pull.sh` wählten bei zwei Release-Tags aus derselben Sekunde den älteren als neue
+  Version, weil `git tag --sort=-creatordate` gleiche Zeiten alphabetisch aufsteigend sortiert. Bei gleicher Zeit
+  entscheidet jetzt die höhere Versionsnummer. Das war die Ursache des CI-Fehlers in „Online updates“.
 - Dasselbe Muster ist überall entfernt, wo der Leser vorzeitig aufhört:
   - `install.sh`: Healthcheck, ufw-Status (sonst blieb der HTTPS-Port eventuell zu) und Erkennung des
     eigenen Sicherungsschlüssels
