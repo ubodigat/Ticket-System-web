@@ -197,7 +197,8 @@ push_archive() { # archiv
   fi
   ERROR=""
 }
-newest_archive() { find "$BACKUP_DIR" -maxdepth 1 -type f -name 'ticket-system-data-*.sql.gz.gpg' 2>/dev/null | sort -r | head -n 1; }
+# "sed -n 1p" statt "head -n 1": liest alles, sonst bricht sort bei vielen Sicherungen unter pipefail an SIGPIPE ab.
+newest_archive() { find "$BACKUP_DIR" -maxdepth 1 -type f -name 'ticket-system-data-*.sql.gz.gpg' 2>/dev/null | sort -r | sed -n 1p; }
 
 ensure_client() {
   command -v smbclient >/dev/null 2>&1 && return 0

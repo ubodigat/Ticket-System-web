@@ -40,7 +40,7 @@ SBOM_DIR="$fixture/sbom" bash "$root/app/tests/image-scan.sh" > "$fixture/sbom.l
 [[ -f "$fixture/sbom/image-app.cdx.json" && -f "$fixture/sbom/image-mariadb.cdx.json" ]]
 # Die Stuecklisten enthalten alle Funde, nicht nur die behebbaren.
 [[ "$(grep -c -- '-o cyclonedx-json' "$SCAN_TEST_LOG")" == 2 ]]
-if grep -- '-o cyclonedx-json' "$SCAN_TEST_LOG" | grep -q -- '--only-fixed'; then echo 'SBOM hides unfixed findings' >&2; exit 1; fi
+if grep -- '-o cyclonedx-json' "$SCAN_TEST_LOG" | grep -- '--only-fixed' >/dev/null; then echo 'SBOM hides unfixed findings' >&2; exit 1; fi
 
 expect_failure() {
   local variable="$1" code="$2" result=0

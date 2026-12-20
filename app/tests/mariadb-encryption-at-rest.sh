@@ -32,7 +32,7 @@ sql() { docker exec "$name" mariadb -uroot -pat-rest-root -N -e "$1"; }
 wait_ready() {
   for _ in $(seq 1 60); do
     docker exec "$name" healthcheck.sh --connect --innodb_initialized >/dev/null 2>&1 && return 0
-    docker inspect -f '{{.State.Running}}' "$name" 2>/dev/null | grep -q true || return 1
+    docker inspect -f '{{.State.Running}}' "$name" 2>/dev/null | grep true >/dev/null || return 1
     sleep 2
   done
   return 1
@@ -55,7 +55,7 @@ fi
 
 # Ohne Schluessel: Server startet ggf., die Tabelle ist aber nicht lesbar.
 start without-keys
-if wait_ready && docker exec "$name" mariadb -uroot -pat-rest-root -N -e "SELECT v FROM probe.t LIMIT 1" 2>/dev/null | grep -q "$marker"; then
+if wait_ready && docker exec "$name" mariadb -uroot -pat-rest-root -N -e "SELECT v FROM probe.t LIMIT 1" 2>/dev/null | grep "$marker" >/dev/null; then
   echo "Daten ohne Schluessel lesbar" >&2; exit 1
 fi
 echo "MariaDB encryption at rest (tables, redo log, temp files, Aria, binlog) with container hardening: OK"

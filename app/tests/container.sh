@@ -85,7 +85,7 @@ unset BACKUP_KIT_PASSPHRASE kit
 
 step "Stammzertifikat gilt nur fuer die eigenen Adressen"
 openssl x509 -in "$CA" -noout -text > "$WORK/ca.txt"
-grep -A6 'Name Constraints: critical' "$WORK/ca.txt" | grep -q 'DNS:localhost' || { cat "$WORK/ca.txt" >&2; fail "Stammzertifikat ist nicht beschraenkt"; }
+grep -A6 'Name Constraints: critical' "$WORK/ca.txt" | grep 'DNS:localhost' >/dev/null || { cat "$WORK/ca.txt" >&2; fail "Stammzertifikat ist nicht beschraenkt"; }
 if compose exec -T --user 10002:10002 app test -e /data/caddy/pki; then echo "::warning::Caddy hat eine eigene Zertifizierungsstelle angelegt (wird nicht benutzt und nicht verteilt)"; fi
 if compose exec -T --user 10002:10002 app cat /data/server/local-ca.json >/dev/null 2>&1; then fail "Der Webserver kann den Schluessel der Ausstellerstelle lesen"; fi
 
@@ -235,7 +235,7 @@ bash "$APP/scripts/import-certificate.sh" helpdesk.example.test "$WORK/live/seco
 # So ruft certbot den Hook nach einer Erneuerung auf.
 RENEWED_LINEAGE="$WORK/live/first" bash "$APP/scripts/import-certificate.sh"
 [[ "$(served_with "$WORK/cert.pem")" == 200 ]] || fail "Erneuertes Zertifikat wird nicht ausgeliefert"
-RENEWED_LINEAGE="$WORK/live/foreign" bash "$APP/scripts/import-certificate.sh" | grep -q Uebersprungen || fail "Fremdes Zertifikat wurde nicht uebersprungen"
+RENEWED_LINEAGE="$WORK/live/foreign" bash "$APP/scripts/import-certificate.sh" | grep Uebersprungen >/dev/null || fail "Fremdes Zertifikat wurde nicht uebersprungen"
 if bash "$APP/scripts/import-certificate.sh" helpdesk.example.test "$WORK/live/foreign"; then fail "Unpassendes Zertifikat wurde angenommen"; fi
 [[ "$(served_with "$WORK/cert.pem")" == 200 ]] || fail "Nach der Ablehnung gilt nicht mehr das bisherige Zertifikat"
 for uid in 10002 10003 10004; do

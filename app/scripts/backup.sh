@@ -165,7 +165,8 @@ data_backup() {
   PARTIAL="$tmp"
   gpg --batch --quiet --import "$RECIPIENT_KEY"
   local fingerprint
-  fingerprint="$(gpg --batch --with-colons --list-keys | awk -F: '/^fpr:/ {print $10; exit}')"
+  # awk liest alles (kein "exit"): sonst kann gpg unter pipefail an SIGPIPE scheitern.
+  fingerprint="$(gpg --batch --with-colons --list-keys | awk -F: '$1 == "fpr" && f == "" { f = $10 } END { print f }')"
   db_name="$(env_value DB_NAME)"; db_user="$(env_value DB_USER)"; db_password="$(env_value DB_PASSWORD)"
   echo "==> Datensicherung (konsistenter Dump, direkt verschlüsselt)..."
   if [[ -f "$RECIPIENT_PQ_KEY" ]]; then

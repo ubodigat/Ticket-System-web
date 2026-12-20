@@ -35,7 +35,10 @@ UPDATER="$REPO_DIR/app/scripts/updater/ticket-system-updater.sh"
 # release_key_fingerprint und release_pq_key
 # shellcheck source=updater/ticket-system-updater.sh
 source "$UPDATER"
-if ! GNUPGHOME="$KEY_DIR" gpg --batch --list-keys --with-colons 2>/dev/null | grep -q '^pub:'; then
+# Erst vollstaendig lesen, dann suchen: "gpg | grep -q" scheitert unter pipefail zufaellig (SIGPIPE, sobald grep
+# beim ersten Treffer aufhoert) -- dann galten hinterlegte Schluessel als nicht vorhanden.
+stored_keys="$(GNUPGHOME="$KEY_DIR" gpg --batch --list-keys --with-colons 2>/dev/null || true)"
+if ! grep -q '^pub:' <<<"$stored_keys"; then
   KEY_DIR="$work/keys"; mkdir "$KEY_DIR"; chmod 0700 "$KEY_DIR"
   if git_repo cat-file -e "$CURRENT_HEAD:install/release-signing-key.asc" 2>/dev/null; then
     git_repo show "$CURRENT_HEAD:install/release-signing-key.asc" > "$work/release.asc"

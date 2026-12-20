@@ -20,7 +20,7 @@ refute() { if "$@"; then fail "erwarteter Fehlschlag: $*"; fi; }
 
 gpg --batch --passphrase '' --quick-gen-key 'Release Maintainer <release@example.org>' ed25519 sign never 2>/dev/null
 gpg --batch --passphrase '' --quick-gen-key 'Attacker <attacker@example.org>' ed25519 sign never 2>/dev/null
-fpr_of() { gpg --batch --with-colons --fingerprint "$1" | awk -F: '$1 == "fpr" { print $10; exit }'; }
+fpr_of() { gpg --batch --with-colons --fingerprint "$1" | awk -F: '$1 == "fpr" && f == "" { f = $10 } END { print f }'; }
 GOOD="$(fpr_of release@example.org)"
 EVIL="$(fpr_of attacker@example.org)"
 
@@ -139,7 +139,7 @@ refuse_tag() { refute check "$1" "$GOOD"; printf '#!/bin/sh\nexit 1\n' >"$WORK/b
 git -C "$REPO" tag -s -u "$PGP" -m 'nur OpenPGP' v2026.11.61
 refuse_tag v2026.11.61
 git -C "$REPO" cat-file tag v2026.11.1 | sed '1,/^$/d; /^-----BEGIN PGP SIGNATURE/,$d' | git -C "$REPO" tag -s -u "$PGP" -F - v2026.11.62
-git -C "$REPO" cat-file tag v2026.11.62 | grep -q 'ML-DSA-87 SIGNATURE' || fail "Testtag ohne uebernommene Signatur"
+git -C "$REPO" cat-file tag v2026.11.62 | grep 'ML-DSA-87 SIGNATURE' >/dev/null || fail "Testtag ohne uebernommene Signatur"
 refuse_tag v2026.11.62
 evil_signature="$(node -e 'const c = require("node:crypto"); process.stdout.write(c.sign(null, Buffer.from(process.argv[1]), c.createPrivateKey(require("node:fs").readFileSync(0))).toString("base64"))' "$(release_statement "$REPO" v2026.11.63 "$(git -C "$REPO" rev-parse HEAD)")" <"$WORK/evil.pem")"
 printf 'x\n\n-----BEGIN TICKET-SYSTEM ML-DSA-87 SIGNATURE-----\n%s\n-----END TICKET-SYSTEM ML-DSA-87 SIGNATURE-----\n' "$evil_signature" | git -C "$REPO" tag -s -u "$PGP" -F - v2026.11.63

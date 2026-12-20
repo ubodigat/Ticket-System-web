@@ -98,7 +98,7 @@ share_config 'server smb encrypt = required'
 send '' type=copy; same 20261210-023000 || fail 'mit AES-256 nicht uebertragen'
 
 echo '==> Keine Zugangsdaten in Protokoll, Status oder Arbeitsverzeichnis'
-if journalctl --no-pager -q 2>/dev/null | grep -qF 'Nas Passwort'; then fail 'Passwort im Journal'; fi
+if journalctl --no-pager -q 2>/dev/null | grep -F 'Nas Passwort' >/dev/null; then fail 'Passwort im Journal'; fi
 if grep -rqF 'Nas Passwort' "$bridge"; then fail 'Passwort im Status'; fi
 if compgen -G '/run/ticket-system-backup.*' >/dev/null; then fail 'Arbeitsverzeichnis blieb liegen'; fi
 send '' type=none

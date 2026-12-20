@@ -1,23 +1,25 @@
 #!/usr/bin/env bash
 # Prueft app/scripts/online-updates.sh und die Freigabe im Host-Updater ohne Systemeingriff (eigenes
 # Wurzelverzeichnis, kein systemd, lokales Git-Origin statt GitHub).
-set -euo pipefail
+# -E: Der ERR-Trap unten gilt auch in Funktionen (pull, dispatch, run ...), sonst endet ein Fehler dort ohne Meldung.
+set -Eeuo pipefail
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 fixture=$(mktemp -d "${TMPDIR:-/tmp}/ticket-online-updates.XXXXXXXX")
 case "$fixture" in */ticket-online-updates.*) ;; *) exit 1;; esac
 trap 'rm -rf -- "$fixture"' EXIT
 # Scheitert eine Pruefung, nennt CI die Zeile, den Befehl und die zuletzt geschriebenen Ausgaben bzw. Zustandsdateien
 # (sonst endet der Schritt nur mit "exit code 1"). Alles darin sind Testdaten aus $fixture.
-on_error() { # exit-code zeile befehl
-  local file
+on_error() { # exit-code zeile befehl [funktion aufrufzeile]
+  local file where=""
   trap - ERR
-  echo "::error file=app/tests/online-updates.sh,line=$2::online-updates: Zeile $2 fehlgeschlagen (Exit $1): $3" >&2
+  [[ -z "${4:-}" ]] || where=" in $4 (aufgerufen in Zeile $5)"
+  echo "::error file=app/tests/online-updates.sh,line=$2::online-updates: Zeile $2$where fehlgeschlagen (Exit $1): $3" >&2
   for file in out bridge/state/accepted.env bridge/state/status.env bridge/state/job.env bridge/state/job.log; do
     [[ -s "$fixture/$file" ]] || continue
     echo "--- $file" >&2; tail -n 40 -- "$fixture/$file" >&2
   done
 }
-trap 'on_error $? $LINENO "$BASH_COMMAND"' ERR
+trap 'on_error $? $LINENO "$BASH_COMMAND" "${FUNCNAME[0]:-}" "${BASH_LINENO[0]:-}"' ERR
 # "! grep" bricht unter set -e nie ab (negierte Befehle sind ausgenommen) -- deshalb diese Pruefung.
 absent() { [[ -f "$2" ]] && ! grep -q -- "$1" "$2"; } # muster datei
 export GIT_CONFIG_GLOBAL="$fixture/gitconfig" GIT_CONFIG_NOSYSTEM=1
@@ -123,7 +125,7 @@ run status > "$fixture/out"; grep -q "Freigabe: Version ${v2:0:7}" "$fixture/out
 grep -q 'Signaturpruefung: nicht moeglich' "$fixture/out"
 grep -qx 'signing=0' "$sys/var/lib/ticket-system-update/state/agent.env"
 
-key() { GNUPGHOME="$fixture/gpg" gpg --batch --quiet --passphrase '' --quick-gen-key "$1" ed25519 sign 1y; GNUPGHOME="$fixture/gpg" gpg --batch --with-colons --fingerprint "$1" | awk -F: '/^fpr:/ {print $10; exit}'; }
+key() { GNUPGHOME="$fixture/gpg" gpg --batch --quiet --passphrase '' --quick-gen-key "$1" ed25519 sign 1y; GNUPGHOME="$fixture/gpg" gpg --batch --with-colons --fingerprint "$1" | awk -F: '$1 == "fpr" && f == "" { f = $10 } END { print f }'; }
 fpr="$(key 'Release <release@example.invalid>')"
 other="$(key 'Other <other@example.invalid>')"
 # Quantensicherer Schluessel (ML-DSA-87) und Schluesseldatei wie von create-release.sh; Fingerabdruck beider Schluessel.

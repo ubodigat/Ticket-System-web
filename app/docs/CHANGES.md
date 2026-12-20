@@ -1,5 +1,23 @@
 # Änderungen
 
+## 20.12.2026 – Manuelles Update übergeht hinterlegte Signaturschlüssel nicht mehr
+
+**Sicherheit**
+
+- `verify-and-pull.sh` prüfte mit `gpg --list-keys | grep -q '^pub:'`, ob Schlüssel des Herausgebers hinterlegt
+  sind. Unter `pipefail` endet diese Pipeline zufällig mit Fehler: `grep -q` hört beim ersten Treffer auf, gpg
+  schreibt weiter und bekommt SIGPIPE. Dann galten die hinterlegten Schlüssel als nicht vorhanden. Das Skript
+  griff auf den Schlüssel der installierten Version zurück oder prüfte nur die Prüfsummen. Jetzt liest es die
+  Ausgabe erst vollständig und sucht dann. Das war die Ursache des CI-Fehlers in „Online updates“.
+- Dasselbe Muster ist überall entfernt, wo der Leser vorzeitig aufhört:
+  - `install.sh`: Healthcheck, ufw-Status (sonst blieb der HTTPS-Port eventuell zu) und Erkennung des
+    eigenen Sicherungsschlüssels
+  - `backup.sh`: Fingerabdruck des Sicherungsschlüssels
+  - `backup-target.sh`: neueste Sicherung, bei vielen Sicherungen
+  - sieben Shell-Tests
+- `online-updates.sh` (Test) läuft mit `set -E`. Ein Fehler in einer Hilfsfunktion wie `pull`, `dispatch` oder
+  `run` wird damit ebenfalls mit Funktion, Zeile und Ausgabe gemeldet.
+
 ## 20.12.2026 – Shell-Tests: wirksame Negativprüfungen, Fehlerstelle in CI
 
 - `app/tests/online-updates.sh` meldet eine fehlgeschlagene Prüfung jetzt mit Zeile und Befehl als CI-Fehler.

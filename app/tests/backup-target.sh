@@ -71,7 +71,7 @@ archive() { printf 'verschluesselt %s\n' "$1" > "$fake/app/backups/ticket-system
 copies() { find "$nas/backup/${1:-}$own" -type f 2>/dev/null | wc -l | tr -d ' '; }
 
 # Das Skript laeuft als Argument von systemd-run: ${...} und $$ wuerde systemd ersetzen.
-if sed -n "/^SMB_SCRIPT='/,/^esac'/p" "$script" | grep -qE '\$\{|\$\$'; then fail 'SMB_SCRIPT enthaelt ${ oder $$'; fi
+if sed -n "/^SMB_SCRIPT='/,/^esac'/p" "$script" | grep -E '\$\{|\$\$' >/dev/null; then fail 'SMB_SCRIPT enthaelt ${ oder $$'; fi
 
 # Ohne eingerichtetes Ziel: leere Antwort ohne Fehler, sonst braeche jede Sicherung ab (backup.sh).
 result="$(bash "$script" type)" || fail 'type meldet einen Fehler, wenn nichts eingerichtet ist'

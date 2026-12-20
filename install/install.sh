@@ -551,10 +551,12 @@ migrate_old_layout() {
   fi
 }
 
+# Hier wie ueberall "grep ... >/dev/null" statt "grep -q" hinter einer Pipe: grep -q hoert beim ersten Treffer auf,
+# der Schreiber bekommt SIGPIPE, und unter pipefail gilt dann die ganze Pruefung zufaellig als fehlgeschlagen.
 wait_healthy() { # dienst hoechstversuche
   local attempt
   for ((attempt = 1; attempt <= $2; attempt++)); do
-    if compose ps "$1" --format json 2>/dev/null | grep -q '"Health":"healthy"'; then return 0; fi
+    if compose ps "$1" --format json 2>/dev/null | grep '"Health":"healthy"' >/dev/null; then return 0; fi
     sleep 3
   done
   echo "Der Container \"$1\" ist nicht betriebsbereit geworden. Protokoll anzeigen:" >&2
@@ -587,7 +589,7 @@ verify_public_web() { # basis-url
 
 # Nur HTTPS: geoeffnet wird genau der HTTPS-Port, nie Port 80.
 open_firewall_port() { # port
-  if command -v ufw >/dev/null 2>&1 && run_root ufw status 2>/dev/null | grep -qi '^Status: active'; then
+  if command -v ufw >/dev/null 2>&1 && run_root ufw status 2>/dev/null | grep -i '^Status: active' >/dev/null; then
     log "Port $1/tcp in ufw freigeben"; run_root ufw allow "$1/tcp" >/dev/null || true
   fi
   if command -v firewall-cmd >/dev/null 2>&1 && run_root firewall-cmd --state >/dev/null 2>&1; then
@@ -766,7 +768,7 @@ create_backup_keys() { # --init-keys | --renew-keys
 }
 # Vom Ticketsystem erzeugt, nicht mit --backup-public-key vorgegeben?
 generated_backup_key() {
-  run_root cat "$BACKUP_RECIPIENT" | gpg --batch --with-colons --import-options show-only --import 2>/dev/null | grep -q 'backup@ticket-system\.invalid'
+  run_root cat "$BACKUP_RECIPIENT" | gpg --batch --with-colons --import-options show-only --import 2>/dev/null | grep 'backup@ticket-system\.invalid' >/dev/null
 }
 if [[ -n "$BACKUP_PUBLIC_KEY_ARG" ]]; then
   log "Eigenen Sicherungsschluessel verwenden"
@@ -790,7 +792,7 @@ elif { ! run_root test -f "$BACKUP_RECIPIENT_PQ" || ! run_root test -f "$BACKUP_
 fi
 # Eigener Sicherungsschluessel: Der zum Signieren entsteht trotzdem hier, er gehoert zum Server.
 if ! run_root test -f "$BACKUP_SIGNING_KEY"; then run_root bash "$APP_DIR/scripts/backup.sh" --signing-key; fi
-if [[ -z "$RECOVERY_KIT_PATH" || "$RECOVERY_KIT_RENEWED" == true ]] && compose ps mariadb --format json 2>/dev/null | grep -q '"Health":"healthy"'; then
+if [[ -z "$RECOVERY_KIT_PATH" || "$RECOVERY_KIT_RENEWED" == true ]] && compose ps mariadb --format json 2>/dev/null | grep '"Health":"healthy"' >/dev/null; then
   log "Datensicherung vor der Aenderung"
   backup_result=0
   run_root bash "$APP_DIR/scripts/backup.sh" || backup_result=$?
