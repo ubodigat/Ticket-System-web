@@ -167,9 +167,14 @@ const DemoApi = (() => {
     });
 
     // --- Einstellungen, Gruppen, Kategorien, Standorte ---
+    // Kein Prototype Pollution: __proto__/constructor/prototype werden nie uebernommen, und rekursiv gemischt
+    // wird nur in eigene Eigenschaften des Ziels (nie in geerbte wie Object.prototype).
+    const UNSAFE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
     const merge = (target, patch) => {
         Object.entries(patch || {}).forEach(([key, value]) => {
-            if (value && typeof value === 'object' && !Array.isArray(value) && target[key] && typeof target[key] === 'object' && !Array.isArray(target[key])) merge(target[key], value);
+            if (UNSAFE_KEYS.has(key)) return;
+            const own = Object.prototype.hasOwnProperty.call(target, key);
+            if (own && value && typeof value === 'object' && !Array.isArray(value) && target[key] && typeof target[key] === 'object' && !Array.isArray(target[key])) merge(target[key], value);
             else target[key] = value;
         });
         return target;

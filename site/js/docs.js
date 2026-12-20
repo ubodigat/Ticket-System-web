@@ -79,7 +79,17 @@ Contributors: see CONTRIBUTORS.md and CHANGES.md.
         return text;
     }
 
-    const plain = text => text.replace(/`([^`]*)`/g, '$1').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/\*\*|\*/g, '').replace(/<[^>]+>/g, '').trim();
+    // Tags so lange entfernen, bis keine mehr da sind ("<scr<b>ipt>" ergibt sonst "<script>"), danach einzelne
+    // spitze Klammern verwerfen: im Ergebnis kann kein HTML-Element mehr entstehen.
+    const stripTags = text => {
+        let previous;
+        do {
+            previous = text;
+            text = text.replace(/<[^>]*>/g, '');
+        } while (text !== previous);
+        return text.replace(/[<>]/g, '');
+    };
+    const plain = text => stripTags(text.replace(/`([^`]*)`/g, '$1').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/\*\*|\*/g, '')).trim();
 
     const isFence = line => /^\s*(```|~~~)/.test(line);
     const isHeading = line => /^#{1,6}\s+\S/.test(line);
