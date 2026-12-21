@@ -64,6 +64,7 @@ export const ticketListSchema = z.object({
   }).optional(),
   status: z.string().max(64).optional(),
   author: z.string().max(64).optional(),
+  scope: z.enum(['mine', 'unassigned']).optional(),
   from: date.optional(),
   until: date.optional(),
   // Sucht auch in verschluesselten Feldern (Titel, Beschreibung): der Server entschluesselt und vergleicht.

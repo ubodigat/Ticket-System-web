@@ -330,7 +330,8 @@ body.no-avatars .tl-avatar-slot { display: none; }
 .module-card:has(input:checked) .module-switch::after { transform: translateX(18px); }
 .module-card.is-upcoming { cursor: default; opacity: .6; }
 .module-off-sla [data-module="sla"], .module-off-approvals [data-module="approvals"], .module-off-devices [data-module="devices"],
-.module-off-satisfaction [data-module="satisfaction"], .module-off-announcements [data-module="announcements"] { display: none !important; }
+.module-off-satisfaction [data-module="satisfaction"], .module-off-announcements [data-module="announcements"],
+.module-off-secrets [data-module="secrets"] { display: none !important; }
 .code-copy { position: relative; }
 .code-copy .update-guide-code { padding-right: 44px; }
 .code-copy > .code-copy-btn { position: absolute; top: 6px; right: 6px; background: var(--card-bg); }

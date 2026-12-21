@@ -1004,12 +1004,13 @@ Object.assign(AdminBoard, {
             ['btn-recurring', 'repeat', Lang.t('recurringTickets'), 'recurring', () => AdminBoard.openRecurring()],
             ['btn-secrets', 'lock', Lang.t('moduleSecrets'), 'secrets', () => AdminBoard.openSecretManager()]
         ];
-        extras.filter(([, , , perm]) => AdminBoard.can(user, perm) && (perm !== 'secrets' || !!Store.modules.secrets)).forEach(([id, icon, label, perm, handler]) => {
+        // Modul-Eintraege blendet die Klasse module-off-<modul> aus (auch beim Umschalten ohne Neuladen).
+        extras.filter(([, , , perm]) => AdminBoard.can(user, perm)).forEach(([id, icon, label, perm, handler]) => {
             const btn = document.createElement('button');
             btn.id = id;
             btn.type = 'button';
             btn.className = 'btn-ghost';
-            if (perm === 'approvals') btn.dataset.module = 'approvals';
+            if (perm === 'approvals' || perm === 'secrets') btn.dataset.module = perm;
             btn.innerHTML = `${Icon(icon, 16)}${Utils.esc(label)}`;
             btn.onclick = handler;
             body.appendChild(btn);

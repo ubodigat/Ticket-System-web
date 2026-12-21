@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
+import { sql } from 'kysely';
 import type { UsersRouteDeps } from './users.js';
 import { requireAdmin } from './session.js';
 import { ensureDek } from '../../crypto/dekService.js';
@@ -26,6 +27,91 @@ async function activityRequired(app: FastifyInstance): Promise<boolean> {
 }
 
 export function registerWorkTimerRoutes(app: FastifyInstance, deps: UsersRouteDeps) {
+  // Eigene letzte Buchungen aus Ticket- und Aufgabenzeiten. Die Begrenzung erfolgt vor der Entschluesselung.
+  app.get('/api/v2/work-time-entries', async (req, reply) => {
+    try {
+      const { uid } = requireAdmin(req);
+      const [ticketRows, todoRows] = await Promise.all([
+        app.db.selectFrom('ticket_time_entries as e')
+          .leftJoin('tickets as t', 't.id', 'e.ticket_id')
+          .selectAll('e').select('t.ticket_number')
+          .where('e.user_id', '=', uid).orderBy('e.created_at', 'desc').limit(20).execute(),
+        app.db.selectFrom('admin_todo_time_entries')
+          .selectAll().where('user_id', '=', uid).orderBy('created_at', 'desc').limit(20).execute()
+      ]);
+      const [ticketDek, todoDek] = await Promise.all([
+        ensureDek(app.db, deps.keyProvider, 'ticket_time_entries.note'),
+        ensureDek(app.db, deps.keyProvider, 'admin_todo_time_entries.note')
+      ]);
+      const context = (tableName: string, recordId: string) => ({
+        installationId: deps.env.INSTALLATION_ID, tableName, recordId, fieldName: 'note'
+      });
+      const entries = [
+        ...ticketRows.map(row => ({
+          id: row.id, kind: 'ticket' as const, ticket_id: row.ticket_id, todo_id: null,
+          ticket_number: row.ticket_number, minutes: row.minutes, started_at: row.started_at,
+          ended_at: row.ended_at, created_at: row.created_at,
+          activity: row.note_enc
+            ? fieldCipher.decryptField(row.note_enc, ticketDek, context('ticket_time_entries', row.id))
+            : row.note ?? ''
+        })),
+        ...todoRows.map(row => ({
+          id: row.id, kind: 'todo' as const, ticket_id: null, todo_id: row.todo_id,
+          ticket_number: null, minutes: row.minutes, started_at: row.started_at,
+          ended_at: row.ended_at, created_at: row.created_at,
+          activity: row.note_enc
+            ? fieldCipher.decryptField(row.note_enc, todoDek, context('admin_todo_time_entries', row.id))
+            : ''
+        }))
+      ].sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()).slice(0, 20);
+      reply.header('Cache-Control', 'no-store');
+      return { entries };
+    } catch (error) { return routeError(app, reply, error); }
+  });
+
+  // Summen aus allen eigenen Buchungen; die letzten 20 Eintraege sind dafuer keine ausreichende Basis.
+  app.get('/api/v2/work-time-summary', async (req, reply) => {
+    try {
+      const { uid } = requireAdmin(req);
+      const parsed = z.object({ month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/) }).strict().safeParse(req.query);
+      if (!parsed.success) return reply.code(400).send({ error: 'invalid_query' });
+      const monthStart = new Date(`${parsed.data.month}-01T00:00:00.000Z`);
+      const monthEnd = new Date(Date.UTC(monthStart.getUTCFullYear(), monthStart.getUTCMonth() + 1, 1));
+      const now = new Date();
+      const todayStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+      const weekStart = new Date(todayStart);
+      weekStart.setUTCDate(weekStart.getUTCDate() - ((weekStart.getUTCDay() + 6) % 7));
+      const totals = async (from: Date, until: Date) => {
+        const [tickets, todos] = await Promise.all([
+          app.db.selectFrom('ticket_time_entries').select(sql<number>`coalesce(sum(minutes), 0)`.as('minutes'))
+            .where('user_id', '=', uid).where('created_at', '>=', from).where('created_at', '<', until).executeTakeFirst(),
+          app.db.selectFrom('admin_todo_time_entries').select(sql<number>`coalesce(sum(minutes), 0)`.as('minutes'))
+            .where('user_id', '=', uid).where('created_at', '>=', from).where('created_at', '<', until).executeTakeFirst()
+        ]);
+        return Number(tickets?.minutes ?? 0) + Number(todos?.minutes ?? 0);
+      };
+      const [monthMinutes, todayMinutes, weekMinutes, ticketDays, todoDays] = await Promise.all([
+        totals(monthStart, monthEnd), totals(todayStart, now), totals(weekStart, now),
+        app.db.selectFrom('ticket_time_entries')
+          .select([sql<string>`date(created_at)`.as('day'), sql<number>`sum(minutes)`.as('minutes')])
+          .where('user_id', '=', uid).where('created_at', '>=', monthStart).where('created_at', '<', monthEnd)
+          .groupBy(sql`date(created_at)`).execute(),
+        app.db.selectFrom('admin_todo_time_entries')
+          .select([sql<string>`date(created_at)`.as('day'), sql<number>`sum(minutes)`.as('minutes')])
+          .where('user_id', '=', uid).where('created_at', '>=', monthStart).where('created_at', '<', monthEnd)
+          .groupBy(sql`date(created_at)`).execute()
+      ]);
+      const days = new Map<string, number>();
+      for (const row of [...ticketDays, ...todoDays]) {
+        const key = String(row.day);
+        days.set(key, (days.get(key) ?? 0) + Number(row.minutes));
+      }
+      reply.header('Cache-Control', 'no-store');
+      return { month: parsed.data.month, month_minutes: monthMinutes, today_minutes: todayMinutes,
+        week_minutes: weekMinutes, daily_minutes: [...days].map(([day, minutes]) => ({ day, minutes })).sort((a, b) => a.day.localeCompare(b.day)) };
+    } catch (error) { return routeError(app, reply, error); }
+  });
+
   app.get('/api/v2/work-timer', async (req, reply) => {
     try {
       const { uid } = requireAdmin(req);

@@ -66,7 +66,6 @@ function bindForm(root, onLink) {
 }
 
 Object.assign(AdminBoard, {
-    secretsAvailable: user => !!Store.modules.secrets && AdminBoard.can(user, 'secrets'),
 
     // Verwaltung: Formular, Link der zuletzt erstellten Nachricht und Liste der eigenen aktiven Nachrichten.
     renderSecretManager: async (root) => {
@@ -131,12 +130,14 @@ Object.assign(AdminBoard, {
     bindSecretButton: async () => {
         const anchor = q('#m-chat-blocks') || q('#m-chat-link');
         if (!anchor || q('#m-chat-secret')) return;
-        if (!AdminBoard.secretsAvailable(await Store.currentUser())) return;
+        // Nur das Recht entscheidet ueber den Knopf; ist das Modul aus, blendet ihn module-off-secrets aus.
+        if (!AdminBoard.can(await Store.currentUser(), 'secrets')) return;
         if (q('#m-chat-secret')) return;
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.id = 'm-chat-secret';
         btn.className = 'btn-ghost btn-icon';
+        btn.dataset.module = 'secrets';
         btn.title = Lang.t('secretInsert');
         btn.setAttribute('aria-label', Lang.t('secretInsert'));
         btn.innerHTML = Icon('lock', 16);

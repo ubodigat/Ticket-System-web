@@ -55,6 +55,11 @@ export function registerTicketListRoutes(app: FastifyInstance, deps: TicketsRout
         .$if(!!list.q, qb => qb.select('description'))
         .where('tickets.archived_at', archived ? 'is not' : 'is', null);
       if (visible) query = query.where(visible);
+      if (list.scope === 'mine') query = query.where(isAdmin ? 'tickets.assigned_to_user_id' : 'tickets.created_by_user_id', '=', session.uid);
+      if (list.scope === 'unassigned') {
+        if (!isAdmin) query = query.where('tickets.id', '=', '__not_visible__');
+        else query = query.where('tickets.assigned_to_user_id', 'is', null);
+      }
       if (list.status) query = query.where('tickets.status', '=', list.status);
       if (list.author) query = query.where('tickets.created_by_username', '=', list.author);
       if (list.from) query = query.where(column, '>=', new Date(list.from));

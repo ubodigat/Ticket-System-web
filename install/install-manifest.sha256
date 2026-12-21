@@ -196,7 +196,7 @@ ef01d1d10ddcb9766083705fec20aed99a1d9e082208380816e288d48f22fe88  app/server/src
 88bff6925dc49e9b33d92f5d2313fbdb1cde10a8ea7f5847db39cb9d3d4c6617  app/server/src/http/routes/users/profiles.ts
 1c5d1aa7db080bcccd9523b891ee9a2bb6510288d9247e40fbd407d090d8b6be  app/server/src/http/routes/users/shared.ts
 fba9da0d968c8914fd9f5e620e40fd7e741cd8b3cc1ebb205caa18e712f7ba96  app/server/src/http/routes/webhooks.ts
-0582aa0864d1c231c8ebc31e6de5fd3c6e320471d59d43d42a866e9b688ac57e  app/server/src/http/routes/workTimers.ts
+5e864f87587589ebb612ce7f3f32319ad8cc7a6607c9f351bc42033d005ee914  app/server/src/http/routes/workTimers.ts
 ed3f8bf12302f9fa2a0b3b109463321833286edd2831d192a7cf03ae743775ed  app/server/src/index.ts
 295486ec9612de0dd3076028e1f39afa40a57d3634bb22196cf4708ee758baa6  app/server/src/jobs/adminTodos.ts
 a0f34ffb75151456fe103c67fb2414c44dd07fb8994d56fc075f9722e67941ec  app/server/src/jobs/assetReminders.ts
@@ -335,7 +335,7 @@ bccd591c1cb5261efc047e2bc79e9aa59d9196f623c9a6025812edd11caa4f16  app/web/css/07
 c09dbfb027bfdbdf56523f94c81c15661ba83cae5ea4bab84ab19a9802a48601  app/web/css/10-chat.css
 190cbc911b12333e53098f285b061a4bdb61bd0ff11e02dcfb69163df3e57f74  app/web/css/11-settings.css
 214723c085de4bd2257a9123d387497bc625197c60548973af82d3d700733a50  app/web/css/12-feedback.css
-9ef7d02f9e5ec11471735fadd142af31490d49185fac2df12be39cf14a0bb556  app/web/css/13-ticket-knowledge.css
+0136ce121d3cdbbb94a60396d832198dc86876e0eb106110ddf3aaa2b44d64d5  app/web/css/13-ticket-knowledge.css
 bf56432a729c615206114c85a1cacacc471dc900591e24dd182c29f2bb5dd208  app/web/css/14-features.css
 b85e55c2ee5ce2fe026cf9eceab78a6bdb31008230dccc33392e9c35e30a341b  app/web/css/15-organisation.css
 5c2c11aad318918d48d497e29055caadfc89d295fda8a4e0cd30f10e517ab68c  app/web/css/16-assets.css
@@ -349,7 +349,7 @@ a804780fee9468151b2be71841463e4a7e086b99a3735710b85c8f8cc36014c3  app/web/invent
 dd11273778b9a8f3960d37b3059f854c0eb9f2d7d8ed56049e5d8fe4ca957a64  app/web/js/admin/attachments.js
 8602a5ee07357c9fcaf5648fa1a6650e9a797f0841c0d65fcd38a6ad36f2377d  app/web/js/admin/backup-target.js
 bceb261412b6677b6e8776ad19dbf7dfa3878313a85371f41d5bd76a1c0d2fac  app/web/js/admin/backup.js
-e750147a0ac41edd7a6c3e203f0017c40f54b052c12405da4c67fc2c179af28c  app/web/js/admin/board.js
+f7bdd2cce6c37475ac97248ef584d701767798f2507b0ac94652fe7a22928b5d  app/web/js/admin/board.js
 6c57de4dbbc511f95c69a868960ff4473a5f8b946900c2d34ba1839c91ce2a52  app/web/js/admin/communication.js
 dbb6178efa3c0f77428e6aff33e7581eb64f4f1b737d61e2e5e36059872953d8  app/web/js/admin/core.js
 fe6099d00f55fbe7741ba7be31c282d743f4d6410bae188dd072a8a1beb0755b  app/web/js/admin/dialogs.js
@@ -361,7 +361,7 @@ ee4a392bfb9a9d94d12539ead518052a0f28dfbeec737a85c1b4ff7196558e87  app/web/js/adm
 3c8b71260258cd6ff61e0b9eab913131c1fe7bdd49b6e8b96337a1b87c94a41f  app/web/js/admin/logs.js
 8b8a64b71a84ab4da3a1109e5d0d0d27f7fa614ef4de94b9f1cc6353e801bf44  app/web/js/admin/module-settings.js
 48ec4d415c9e7505bbeffab4c50af98f976c2e0e800ac82b0d2ff51f86925739  app/web/js/admin/print.js
-2b5e94e65d23aed4bc953dc37c15c65d751f68be04aaa28a855a008cfd5b9d0e  app/web/js/admin/secrets.js
+8033b53e92fcce3653c63e5912b9628f09cd01eef4348759aca7449ea7ded0ce  app/web/js/admin/secrets.js
 3042cdb6643c6cf01f2cfafa645d51c9d21e6c404fefc5a6a58b4fc15f2779d3  app/web/js/admin/settings-fill.js
 99dea32c0c4835d8778f22852a73086677bc00408fffa1e16ead9b155d3aac64  app/web/js/admin/settings-markup.js
 792e9482fe131415f8cecf37b5c4a06072eb6be60abe9a63be6742ce09c92289  app/web/js/admin/settings-save.js
