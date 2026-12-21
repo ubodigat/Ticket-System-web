@@ -429,7 +429,8 @@ export async function openLabelPrint({ target = 'device', ids = [] } = {}) {
         <div class="modal-footer modal-footer-visible"><button type="button" class="btn-primary" id="pr-go">${Icon('printer', 15)}<span>${esc(Lang.t('assetPrintNow'))}</span></button></div>`
     });
     const $ = selector => modal.querySelector(selector);
-    let printers = await Printers.list();
+    // Direkt an Netzwerkdrucker nur mit dem Recht "Etiketten" (der Server prueft das ebenfalls).
+    let printers = A.can.labels ? await Printers.list() : [];
     // Ziel fuer Thermodrucker-Daten: Datei herunterladen oder ein Netzwerkdrucker derselben Sprache.
     const fillDestinations = () => {
         const language = LANGUAGE_OF[$('#pr-output').value];
@@ -489,7 +490,7 @@ export async function openLabelPrint({ target = 'device', ids = [] } = {}) {
     refresh();
     modal.querySelectorAll('select, input').forEach(input => { if (!['pr-template', 'pr-profile'].includes(input.id)) input.addEventListener('input', refresh); });
     $('#pr-output').addEventListener('input', () => { fillDestinations(); refresh(); });
-    $('#pr-printers')?.addEventListener('click', () => openPrinterAdmin(async () => { printers = await Printers.list(); fillDestinations(); refresh(); }));
+    $('#pr-printers')?.addEventListener('click', () => openPrinterAdmin(async () => { printers = A.can.labels ? await Printers.list() : []; fillDestinations(); refresh(); }));
     $('#pr-template').onchange = async () => { template = fitting.find(t => t.id === $('#pr-template').value) || template; await buildData(); refresh(); };
     $('#pr-profile').onchange = () => {
         const chosen = profiles[Number($('#pr-profile').value)];
@@ -536,7 +537,7 @@ export async function openLabelPrint({ target = 'device', ids = [] } = {}) {
             }
             if (profile.printerId) {
                 const sent = await Printers.send(profile.printerId, bytes);
-                if (!sent.ok) return UI.toast(Lang.t(sent.error === 'printer_unreachable' ? 'assetPrinterUnreachable' : 'assetPrintDataFailed'));
+                if (!sent.ok) return UI.toast(Lang.t({ printer_unreachable: 'assetPrinterUnreachable', printer_target_forbidden: 'assetPrinterTargetForbidden' }[sent.error] || 'assetPrintDataFailed'));
                 UI.toast(Lang.t('assetSentToPrinter'));
             } else {
                 download(`etiketten-${fileStamp()}.${FILE_EXTENSION[language]}`, new Blob([bytes], { type: 'application/octet-stream' }));

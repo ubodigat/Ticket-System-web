@@ -567,8 +567,11 @@ Superadmins haben alle Rechte. Der Server prüft jedes Recht selbst, die Oberfl�
   EPL2 oder TSPL bei 152, 203, 300 oder 600 dpi, mit einstellbarem Abstand zwischen den Etiketten. Die Datei wird
   heruntergeladen oder direkt an einen Netzwerkdrucker gesendet. Netzwerkdrucker legen Superadmins im Druckdialog
   über das Zahnrad an: Name, Sprache, Auflösung, Adresse und Port. Erlaubt sind nur die RAW-Druckports 9100–9109
-  (JetDirect), der eigene Server ist als Ziel gesperrt. Der Server reicht die im Browser erzeugten Druckdaten
-  unverändert weiter. USB-Drucker druckt man über den Druckdialog des Browsers oder per heruntergeladener Datei.
+  (JetDirect). Drucken erfordert das Recht „Etiketten“. Der Server löst den Druckernamen einmal auf und verbindet sich
+  genau mit der geprüften Adresse; der eigene Rechner, Link-Local- und Multicast-Adressen sind als Ziel gesperrt, auch
+  über Hostnamen oder IPv6-Schreibweisen wie `::ffff:7f00:1`. Weitergereicht werden nur Druckdaten, wie sie die
+  Oberfläche erzeugt (Positivliste je Druckersprache); Befehle, die Netzwerk-, Speicher- oder Werkseinstellungen des
+  Druckers ändern, lehnt der Server ab. USB-Drucker druckt man über den Druckdialog des Browsers oder per heruntergeladener Datei.
   Im Designer gibt es Vorlagen für gängige Rollen und Bögen (DYMO, Brother DK, Zebra, Avery Zweckform).
 - **QR-Codes** enthalten nur die dauerhafte Adresse `https://<Ihre Adresse>/a/<Geräte-ID>`. Die Adresse kommt
   aus `PUBLIC_BASE_URL` (sonst `WEBAUTHN_ORIGIN`), nicht aus der Adresse, über die gerade gedruckt wird. Wer den

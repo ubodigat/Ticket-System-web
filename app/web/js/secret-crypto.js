@@ -12,9 +12,13 @@ Contributors: see CONTRIBUTORS.md and CHANGES.md.
 //   Kennung   id   16 Zufallsbytes (base64url, 22 Zeichen), Teil des Pfads /s/<id>
 //   Schluessel K   32 Zufallsbytes, nur im Link nach "#" (wird von Browsern nie an den Server geschickt)
 //   Passwort  P  = PBKDF2-SHA-256(Passwort, salt, 1 000 000 Runden)                  (nur wenn gesetzt)
+//   Zugang    Z  = HKDF-SHA-256(K, salt = id, info "secret-v1-access"); der Server kennt nur SHA-256(Z). Ohne den
+//                  vollstaendigen Link gibt er nichts heraus -- wer nur die Kennung kennt (etwa aus einem
+//                  Zugriffsprotokoll), kann die Nachricht weder abrufen noch verbrauchen noch Passwortversuche aufbrauchen.
 //   Nachweis  A  = HKDF-SHA-256(P, salt = id, info "secret-v1-auth"); der Server kennt nur SHA-256(A)
 //   Inhalt       = AES-256-GCM mit HKDF-SHA-256(K || P, salt, info "secret-v1-enc"), IV 12 Zufallsbytes,
-//                  AAD "v1|<id>|<Ablauf>|<0/1 Passwort>" -- Chiffretext und Angaben lassen sich nicht austauschen.
+//                  AAD "v2|<id>|<Ablauf>|<0/1 Passwort>|<0/1 einmalig>" -- Chiffretext und Angaben (auch "nach dem
+//                  Oeffnen loeschen") lassen sich nicht austauschen.
 export const PBKDF2_ROUNDS = 1_000_000;
 export const EXPIRIES = ['10m', '1h', '1d', '7d'];
 // Klartext hoechstens 64 000 Byte UTF-8 (der Server nimmt hoechstens 90 000 Zeichen Chiffretext an).
@@ -51,12 +55,19 @@ async function passwordBits(password, salt) {
     const base = await subtle().importKey('raw', encoder.encode(password.normalize('NFC')), 'PBKDF2', false, ['deriveBits']);
     return new Uint8Array(await subtle().deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: PBKDF2_ROUNDS }, base, 256));
 }
-const aad = (id, expiry, hasPassword) => encoder.encode(`v1|${id}|${expiry}|${hasPassword ? 1 : 0}`);
+const aad = (id, expiry, hasPassword, once) => encoder.encode(`v2|${id}|${expiry}|${hasPassword ? 1 : 0}|${once ? 1 : 0}`);
 async function contentKey(linkKey, passwordKey, salt, usage) {
     const material = new Uint8Array(linkKey.length + (passwordKey?.length ?? 0));
     material.set(linkKey);
     if (passwordKey) material.set(passwordKey, linkKey.length);
     try { return await hkdf(material, salt, 'secret-v1-enc', [usage]); } finally { material.fill(0); }
+}
+
+// Zugangsnachweis aus dem Link-Schluessel (Base64url, 43 Zeichen). Der Server vergleicht nur dessen SHA-256.
+export async function accessProof(linkKey, id) {
+    if (!validId(id) || !validLinkKey(linkKey)) throw new Error('invalid_link');
+    const k = fromBase64Url(linkKey, 32);
+    try { return toBase64Url(await hkdf(k, fromBase64Url(id, 16), 'secret-v1-access', 'bits')); } finally { k.fill(0); }
 }
 
 // Nachweis fuer das Zusatzpasswort (Base64url, 43 Zeichen). Der Server vergleicht nur dessen SHA-256.
@@ -66,7 +77,7 @@ export async function passwordProof(password, saltB64, id) {
 }
 
 // Verschluesselt einen Text. Ergebnis: Kennung, Link-Schluessel (nur fuer den Link) und die Daten fuer den Server.
-export async function sealSecret(text, { expiry, password = '' }) {
+export async function sealSecret(text, { expiry, password = '', once = true }) {
     if (typeof text !== 'string' || !text.trim()) throw new Error('empty');
     if (!EXPIRIES.includes(expiry)) throw new Error('invalid_expiry');
     const plain = encoder.encode(text);
@@ -77,7 +88,10 @@ export async function sealSecret(text, { expiry, password = '' }) {
     const p = hasPassword ? await passwordBits(password, salt) : null;
     try {
         const key = await contentKey(linkKey, p, salt, 'encrypt');
-        const sealed = new Uint8Array(await subtle().encrypt({ name: 'AES-GCM', iv, additionalData: aad(id, expiry, hasPassword) }, key, plain));
+        const sealed = new Uint8Array(await subtle().encrypt({ name: 'AES-GCM', iv, additionalData: aad(id, expiry, hasPassword, !!once) }, key, plain));
+        const access = await hkdf(linkKey, idBytes, 'secret-v1-access', 'bits');
+        const accessHash = hex(new Uint8Array(await subtle().digest('SHA-256', access)));
+        access.fill(0);
         let authHash = null;
         if (p) {
             const proof = await hkdf(p, idBytes, 'secret-v1-auth', 'bits');
@@ -86,7 +100,7 @@ export async function sealSecret(text, { expiry, password = '' }) {
         }
         return {
             id, linkKey: toBase64Url(linkKey),
-            payload: { id, ciphertext: toBase64Url(sealed), iv: toBase64Url(iv), salt: toBase64Url(salt), expiry, auth_hash: authHash }
+            payload: { id, ciphertext: toBase64Url(sealed), iv: toBase64Url(iv), salt: toBase64Url(salt), expiry, auth_hash: authHash, access_hash: accessHash, once: !!once }
         };
     } finally {
         plain.fill(0); linkKey.fill(0); p?.fill(0);
@@ -102,7 +116,7 @@ export async function openSecret({ id, linkKey, password = '', data }) {
     const k = fromBase64Url(linkKey, 32);
     try {
         const key = await contentKey(k, p, salt, 'decrypt');
-        const plain = await subtle().decrypt({ name: 'AES-GCM', iv: fromBase64Url(data.iv, 12), additionalData: aad(id, data.expiry, !!data.has_password) },
+        const plain = await subtle().decrypt({ name: 'AES-GCM', iv: fromBase64Url(data.iv, 12), additionalData: aad(id, data.expiry, !!data.has_password, !!data.once) },
             key, fromBase64Url(data.ciphertext));
         return new TextDecoder('utf-8', { fatal: true }).decode(plain);
     } catch {

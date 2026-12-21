@@ -10,7 +10,9 @@ Contributors: see CONTRIBUTORS.md and CHANGES.md.
 // Verschluesselt wird ausschliesslich im Browser (web/js/secret-crypto.js, AES-256-GCM). Der Schluessel steht nur im
 // Teil des Links nach "#" und erreicht den Server nie; gespeichert wird nur Chiffretext. Ist ein Zusatzpasswort
 // gesetzt, gibt der Server den Chiffretext erst nach einem Passwortnachweis heraus und loescht die Nachricht nach
-// MAX_FAILED_ATTEMPTS Fehlversuchen -- das Passwort laesst sich so nicht offline durchprobieren.
+// MAX_FAILED_ATTEMPTS Fehlversuchen -- das Passwort laesst sich so nicht offline durchprobieren. Jeder Abruf braucht
+// zusaetzlich einen aus dem Link-Schluessel abgeleiteten Zugangsnachweis: Wer nur die Kennung kennt, bekommt nichts,
+// verbraucht keine Passwortversuche und kann eine Nachricht, die nach dem Oeffnen geloescht wird, nicht verbrauchen.
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
@@ -35,9 +37,17 @@ const createSchema = z.object({
   iv: b64u(16),
   salt: b64u(22),
   expiry: z.enum(Object.keys(SECRET_EXPIRIES) as [keyof typeof SECRET_EXPIRIES]),
-  auth_hash: z.string().regex(/^[0-9a-f]{64}$/).nullable()
+  auth_hash: z.string().regex(/^[0-9a-f]{64}$/).nullable(),
+  access_hash: z.string().regex(/^[0-9a-f]{64}$/),
+  once: z.boolean()
 }).strict();
-const openSchema = z.object({ auth: b64u(43).optional() }).strict();
+const openSchema = z.object({ access: b64u(43), auth: b64u(43).optional() }).strict();
+const hashMatches = (proof: string, storedHex: string | null) => {
+  if (!storedHex) return false;
+  const actual = sha256(Buffer.from(proof, 'base64url'));
+  const expected = Buffer.from(storedHex, 'hex');
+  return expected.length === actual.length && timingSafeEqual(expected, actual);
+};
 
 // Eine Antwort fuer alles, was es nicht (mehr) gibt: unbekannt, abgelaufen, geloescht, falsches Format.
 const gone = (reply: FastifyReply) => reply.code(404).header('cache-control', 'no-store').send({ error: 'not_found' });
@@ -73,6 +83,7 @@ export function registerSecretRoutes(app: FastifyInstance): void {
       try {
         await app.db.insertInto('secrets').values({
           id: body.id, ciphertext: body.ciphertext, iv: body.iv, salt: body.salt, auth_hash: body.auth_hash, failed_attempts: 0,
+          access_hash: body.access_hash, burn_after_reading: body.once,
           expiry: body.expiry, expires_at: mysqlTimestamp(expiresAt) as any, created_by_user_id: session.uid
         }).execute();
       } catch (e: any) {
@@ -90,12 +101,12 @@ export function registerSecretRoutes(app: FastifyInstance): void {
   app.get('/api/v2/secrets', async (req, reply) => {
     try {
       const session = await requireCreator(req);
-      const rows = await app.db.selectFrom('secrets').select(['id', 'expiry', 'expires_at', 'created_at', 'auth_hash'])
+      const rows = await app.db.selectFrom('secrets').select(['id', 'expiry', 'expires_at', 'created_at', 'auth_hash', 'burn_after_reading'])
         .where('created_by_user_id', '=', session.uid).where('expires_at', '>', mysqlTimestamp(new Date()) as any)
         .orderBy('created_at', 'desc').execute();
       return reply.header('cache-control', 'no-store').send({
         secrets: rows.slice(0, MAX_ACTIVE_PER_USER).map(row => ({ id: row.id, expiry: row.expiry, expires_at: iso(row.expires_at),
-          created_at: iso(row.created_at), has_password: !!row.auth_hash }))
+          created_at: iso(row.created_at), has_password: !!row.auth_hash, once: !!row.burn_after_reading }))
       });
     } catch (e: any) {
       return routeError(app, reply, e);
@@ -162,26 +173,30 @@ export function registerSecretRoutes(app: FastifyInstance): void {
       if (!ID.test(id) || !parsed.success) return gone(reply);
       // Ausgeschaltetes Modul: dieselbe Antwort wie "nicht vorhanden".
       try { await requireModule(app.db, 'secrets'); } catch { return gone(reply); }
-      const row = await app.db.selectFrom('secrets').select(['ciphertext', 'iv', 'salt', 'auth_hash', 'failed_attempts', 'expiry', 'expires_at'])
+      const row = await app.db.selectFrom('secrets').select(['ciphertext', 'iv', 'salt', 'auth_hash', 'access_hash', 'burn_after_reading', 'failed_attempts', 'expiry', 'expires_at'])
         .where('id', '=', id).executeTakeFirst();
-      if (!row || millis(row.expires_at) <= Date.now()) return gone(reply);
+      // Ohne passenden Zugangsnachweis (vollstaendiger Link) dieselbe Antwort wie "nicht vorhanden".
+      if (!row || millis(row.expires_at) <= Date.now() || !hashMatches(parsed.data.access, row.access_hash)) return gone(reply);
       if (row.auth_hash) {
         if (!parsed.data.auth) return reply.code(401).send({ error: 'password_required', salt: row.salt, remaining: Math.max(0, MAX_FAILED_ATTEMPTS - Number(row.failed_attempts)) });
         // Erst einen der MAX_FAILED_ATTEMPTS Versuche atomar belegen, dann pruefen. So bekommen auch beliebig viele
         // parallele Anfragen zusammen nie mehr als MAX_FAILED_ATTEMPTS Versuche.
         const slot = await reserveAttempt(id);
         if (slot === null) return gone(reply);
-        const actual = sha256(Buffer.from(parsed.data.auth, 'base64url'));
-        const expected = Buffer.from(row.auth_hash, 'hex');
-        if (!(expected.length === actual.length && timingSafeEqual(expected, actual))) {
+        if (!hashMatches(parsed.data.auth, row.auth_hash)) {
           if (slot >= MAX_FAILED_ATTEMPTS) await app.db.deleteFrom('secrets').where('id', '=', id).execute();
           return reply.code(401).send({ error: 'wrong_password', salt: row.salt, remaining: Math.max(0, MAX_FAILED_ATTEMPTS - slot) });
         }
-        await releaseAttempt(id);
+        if (!row.burn_after_reading) await releaseAttempt(id);
+      }
+      // Einmal-Nachricht: erst loeschen, dann herausgeben. Bei gleichzeitigen Abrufen gewinnt genau einer.
+      if (row.burn_after_reading) {
+        const removed = await app.db.deleteFrom('secrets').where('id', '=', id).executeTakeFirst();
+        if (Number(removed.numDeletedRows ?? 0) !== 1) return gone(reply);
       }
       return reply.send({
         ciphertext: row.ciphertext, iv: row.iv, salt: row.salt, expiry: row.expiry,
-        expires_at: iso(row.expires_at), has_password: !!row.auth_hash
+        expires_at: iso(row.expires_at), has_password: !!row.auth_hash, once: !!row.burn_after_reading
       });
     } catch (e: any) {
       return routeError(app, reply, e);

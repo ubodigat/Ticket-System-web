@@ -3,6 +3,7 @@ import { customIconId, iconRefSchema } from '../src/domain/assetIcons.js';
 import { clampArea, planItemSchema, planItemUpdateSchema } from '../src/domain/floorPlans.js';
 import { scanCandidates } from '../src/http/routes/assets/shared.js';
 import { printerSchema } from '../src/http/routes/assets/printers.js';
+import { isForbiddenPrinterAddress, printDataProblem, resolvePrinterTarget } from '../src/domain/printData.js';
 import { implicitTls, mailErrorCode } from '../src/mail/mailer.js';
 // @ts-ignore -- Browsermodul ohne Typen
 import { parseDxf } from '../../web/js/assets/plan-import.js';
@@ -74,5 +75,42 @@ describe('DXF floor plans', () => {
   it('refuses broken or empty drawings', () => {
     expect(() => parseDxf('0\nSECTION\nfoo\nbar')).toThrow();
     expect(() => parseDxf(dxf('999|nothing'))).toThrow();
+  });
+});
+
+describe('label printer data and targets (R-49)', () => {
+  const zpl = '^XA^CI28^PW406^LL203^LH0,0^FO10,10^A0N,30,30^FB300,1,0,L^FH^FDIT-_5E0001^FS^FO10,60^BQN,2,4^FH^FDMA,https://x.example/a/1^FS'
+    + '^FO0,0^GB100,50,2,B,0^FS^FO0,0^GFA,2,2,1,FF00^FS^XZ\n';
+  const bitmap = (prefix: string, rowBytes: number, height: number, suffix: string, mode = '', bytes = rowBytes * height) =>
+    Buffer.concat([Buffer.from(`${prefix}${rowBytes},${height},${mode}`, 'latin1'), Buffer.alloc(bytes, 0x0a), Buffer.from(suffix, 'latin1')]);
+
+  it('passes what the interface generates', () => {
+    expect(printDataProblem('zpl', Buffer.from(zpl, 'latin1'))).toBeNull();
+    expect(printDataProblem('epl', bitmap('\nN\nq406\nQ203,16\nGW0,0,', 3, 4, '\nP1\n'))).toBeNull();
+    expect(printDataProblem('tspl', bitmap('SIZE 50.8 mm,25.4 mm\r\nGAP 2 mm,0 mm\r\nDIRECTION 1\r\nCLS\r\nBITMAP 0,0,', 3, 4, '\r\nPRINT 1,1\r\n', '0,'))).toBeNull();
+  });
+
+  it('refuses printer configuration and anything unknown', () => {
+    for (const bad of ['^XA^JUF^XZ', '~JR', '^XA^NSS,10.0.0.9,255.0.0.0^XZ', '^XA^CC!^XZ', 'hallo', '^XA^FO0,0^FD~WC^FS^XZ']) {
+      expect(printDataProblem('zpl', Buffer.from(bad, 'latin1')), bad).not.toBeNull();
+    }
+    expect(printDataProblem('epl', Buffer.from('\nN\n^@\n', 'latin1'))).not.toBeNull();
+    expect(printDataProblem('epl', bitmap('\nN\nGW0,0,', 3, 4, '\nY19,N,8,1\n'))).not.toBeNull();
+    expect(printDataProblem('epl', bitmap('\nN\nGW0,0,', 3, 400, '', '', 12))).toBe('bitmap_length');
+    expect(printDataProblem('tspl', Buffer.from('SET NET IP 10.0.0.1\r\n', 'latin1'))).not.toBeNull();
+    expect(printDataProblem('tspl', Buffer.from('CLS\r\nKILL "*"\r\n', 'latin1'))).not.toBeNull();
+    expect(printDataProblem('pcl', Buffer.from('x'))).toBe('language');
+  });
+
+  it('never connects to this server, also not through names or IPv6 notations', async () => {
+    for (const address of ['127.0.0.1', '127.9.9.9', '0.0.0.0', '169.254.169.254', '224.0.0.1', '255.255.255.255', '::1', '::', '::ffff:7f00:1',
+      '::ffff:127.0.0.1', '::127.0.0.1', '2002:7f00:1::1', '64:ff9b::7f00:1', 'fe80::1', 'ff02::1', 'kein-ip']) {
+      expect(isForbiddenPrinterAddress(address), address).toBe(true);
+    }
+    for (const address of ['192.168.1.50', '10.0.0.9', '172.16.4.2', 'fd00::50', '2001:db8::50']) expect(isForbiddenPrinterAddress(address), address).toBe(false);
+    await expect(resolvePrinterTarget('drucker.example', async () => [{ address: '192.168.1.50' }, { address: '127.0.0.1' }])).rejects.toThrow('printer_target_forbidden');
+    await expect(resolvePrinterTarget('drucker.example', async () => [])).rejects.toThrow('printer_target_forbidden');
+    expect(await resolvePrinterTarget('drucker.example', async () => [{ address: '192.168.1.50' }])).toBe('192.168.1.50');
+    expect(printerSchema.safeParse({ ...{ name: 'x', language: 'zpl', dpi: 203, port: 9100 }, host: '::ffff:7f00:1' }).success).toBe(false);
   });
 });

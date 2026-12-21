@@ -1,0 +1,12 @@
+#!/bin/sh
+# Verhindert Commits mit veraltetem Installationsmanifest (Audit R-50).
+# Aktivieren einmalig je Klon: git config core.hooksPath .githooks
+if ! command -v node >/dev/null 2>&1; then
+  echo "pre-commit: node nicht gefunden, Manifestpruefung uebersprungen (die CI prueft erneut)." >&2
+  exit 0
+fi
+if ! node app/scripts/create-install-manifest.mjs --check >/dev/null 2>&1; then
+  echo "pre-commit: install/install-manifest.sha256 ist veraltet." >&2
+  echo "  node app/scripts/create-install-manifest.mjs   ausfuehren, Aenderungen (inkl. README.md) hinzufuegen, erneut committen." >&2
+  exit 1
+fi

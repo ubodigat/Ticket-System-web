@@ -661,6 +661,7 @@ export interface Database {
   // Modul PassLink (nur Chiffretext, siehe schema.ts).
   secrets: {
     id: string; ciphertext: string; iv: string; salt: string; auth_hash: Nullable<string>; failed_attempts: Generated<number>;
+    access_hash: Nullable<string>; burn_after_reading: ColumnType<boolean, boolean | undefined, boolean>;
     expiry: string; expires_at: ColumnType<Date, Date | string, Date | string>; created_by_user_id: Nullable<string>; created_at: CreatedAt;
   };
   // Wissensdatenbank-Loesungen, die einem Ticket zugeordnet sind (Migration 0060).

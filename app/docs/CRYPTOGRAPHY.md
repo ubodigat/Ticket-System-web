@@ -177,18 +177,23 @@ Fremdbibliothek. Der Server speichert nur Chiffretext und sieht nie Klartext, Li
 | Kennung | 16 Zufallsbytes, im Pfad `/s/<kennung>` |
 | Link-Schlüssel `K` | 32 Zufallsbytes, nur im Teil des Links nach `#`. Browser schicken ihn nie an den Server; die Leseseite entfernt ihn sofort aus der Adresszeile. |
 | Zusatzpasswort `P` | PBKDF2-SHA-256, 1 000 000 Runden, 16 Byte Salt |
+| Zugriffsnachweis | `Z` = HKDF-SHA-256(`K`, Salt = Kennung, Info `secret-v1-access`); der Server speichert nur SHA-256(`Z`). Ohne vollständigen Link (Kennung allein) gibt er nichts heraus, zählt keinen Fehlversuch und löscht keine Einmal-Nachricht. |
 | Passwortnachweis | `A` = HKDF-SHA-256(`P`, Salt = Kennung, Info `secret-v1-auth`); der Server speichert nur SHA-256(`A`) |
 | Inhalt | AES-256-GCM, Schlüssel = HKDF-SHA-256(`K` ‖ `P`, Salt, Info `secret-v1-enc`), 12 Byte Zufalls-IV |
-| Zusatzdaten (AAD) | `v1\|<kennung>\|<ablauf>\|<mit passwort>`: Chiffretext und Angaben lassen sich nicht austauschen |
+| Zusatzdaten (AAD) | `v2\|<kennung>\|<ablauf>\|<mit passwort>\|<einmalig>`: Chiffretext und Angaben lassen sich nicht austauschen |
 
 Schutzmaßnahmen auf dem Server:
 
+- Der Server gibt den Chiffretext nur mit dem richtigen Zugriffsnachweis heraus (zeitkonstanter Vergleich); erst danach
+  folgt eine eventuelle Passwortprüfung.
+- **Einmal lesbar** (Voreinstellung): Die Nachricht wird beim ersten erfolgreichen Abruf in derselben Abfrage gelöscht,
+  in der sie herausgegeben wird. Auch bei parallelen Abrufen erhält nur einer den Inhalt.
 - Mit Zusatzpasswort gibt der Server den Chiffretext erst nach dem richtigen Nachweis heraus (zeitkonstanter
   Vergleich). Jeder Versuch belegt vor der Prüfung atomar einen von fünf Plätzen; nach fünf Fehlversuchen wird die
   Nachricht gelöscht, auch bei vielen parallelen Anfragen. Das Passwort lässt sich so nicht offline durchprobieren.
 - Unbekannte, abgelaufene, gelöschte und ungültige Kennungen sowie ein ausgeschaltetes Modul ergeben dieselbe
   404-Antwort.
-- Höchstlaufzeit 7 Tage (10 Minuten, 1 Stunde, 1 Tag, 7 Tage). Abgelaufene Nachrichten löscht der Wartungsjob
+- Höchstlaufzeit 7 Tage (10 Minuten, 1 Stunde, 1 Tag, 7 Tage; voreingestellt ist 1 Tag). Abgelaufene Nachrichten löscht der Wartungsjob
   alle 5 Minuten; jeder Abruf prüft den Ablauf zusätzlich.
 - Höchstens 64 KB Text, 50 aktive Nachrichten je Person und 30 neue je Stunde; Abrufe sind je Adresse begrenzt.
 - Der Abruf läuft ohne Cookies. Antworten und Leseseite werden nicht zwischengespeichert (`Cache-Control: no-store`),

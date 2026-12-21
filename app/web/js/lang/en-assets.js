@@ -1089,5 +1089,6 @@ export const enAssets = {
     assetError_invalid_icon: 'The selected icon no longer exists.',
     assetError_too_many_icons: 'There are already 300 custom icons. Please delete unused ones first.',
     assetAction_asset_icon_created: 'Custom icon uploaded',
-    assetAction_asset_icon_deleted: 'Custom icon deleted'
+    assetAction_asset_icon_deleted: 'Custom icon deleted',
+    assetPrinterTargetForbidden: 'The printer address points to this server or a blocked address. Please check the printer address.'
 };

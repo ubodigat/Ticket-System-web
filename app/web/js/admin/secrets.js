@@ -30,6 +30,8 @@ const formMarkup = () => `
             <input type="password" id="secret-new-password" autocomplete="new-password" maxlength="1024"></div>
     </div>
     <p class="hint">${Utils.esc(Lang.t('secretPasswordHint'))}</p>
+    <label class="check-row"><input type="checkbox" id="secret-new-once" checked>${Utils.esc(Lang.t('secretOnce'))}</label>
+    <p class="hint">${Utils.esc(Lang.t('secretOnceHint'))}</p>
     <div class="modal-footer modal-footer-visible"><button type="button" class="btn-primary" id="secret-new-create">${Icon('lock', 15)}${Utils.esc(Lang.t('secretCreate'))}</button></div>
     <div class="secret-link" id="secret-new-result" hidden>
         <input type="text" id="secret-new-link" readonly aria-label="${Utils.esc(Lang.t('secretLink'))}">
@@ -48,7 +50,7 @@ function bindForm(root, onLink) {
         if (new TextEncoder().encode(value).length > MAX_TEXT_BYTES) return UI.toast(Lang.t('secretTooLong'));
         create.disabled = true;
         try {
-            const sealed = await sealSecret(value, { expiry: root.querySelector('#secret-new-expiry').value, password: password.value });
+            const sealed = await sealSecret(value, { expiry: root.querySelector('#secret-new-expiry').value, password: password.value, once: root.querySelector('#secret-new-once').checked });
             const result = await Store.apiResult(fetch('/api/v2/secrets', { method: 'POST', credentials: 'same-origin', headers: json, body: JSON.stringify(sealed.payload) }));
             if (!result.ok) return UI.toast(errorText(result.error));
             // Klartext und Passwort sofort aus dem Formular entfernen.
@@ -96,7 +98,8 @@ Object.assign(AdminBoard, {
                 <div class="cat-row-main">
                     <strong>${Utils.esc(Lang.format('secretCreatedAt', { date: Utils.fmtDate(item.created_at) }))}</strong>
                     <span class="cat-row-meta"><span>${Icon('timer', 12)}${Utils.esc(Lang.format('secretExpiresAt', { date: Utils.fmtDate(item.expires_at) }))}</span>
-                        ${item.has_password ? `<span>${Icon('key-round', 12)}${Utils.esc(Lang.t('secretWithPassword'))}</span>` : ''}</span>
+                        ${item.has_password ? `<span>${Icon('key-round', 12)}${Utils.esc(Lang.t('secretWithPassword'))}</span>` : ''}
+                        ${item.once ? `<span>${Icon('flame', 12)}${Utils.esc(Lang.t('secretOnceShort'))}</span>` : ''}</span>
                 </div>
                 <div class="cat-row-actions"><button type="button" class="btn-ghost btn-icon btn-sm btn-danger" data-delete title="${Utils.esc(Lang.t('delete'))}" aria-label="${Utils.esc(Lang.t('delete'))}">${Icon('trash-2', 16)}</button></div>
             </div>`).join('') : `<div class="empty-state compact">${Utils.esc(Lang.t('secretsNone'))}</div>`;

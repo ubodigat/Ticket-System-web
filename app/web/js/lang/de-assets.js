@@ -1089,5 +1089,6 @@ export const deAssets = {
     assetError_invalid_icon: 'Das gewählte Symbol gibt es nicht mehr.',
     assetError_too_many_icons: 'Es sind bereits 300 eigene Symbole vorhanden. Bitte zuerst nicht benötigte löschen.',
     assetAction_asset_icon_created: 'Eigenes Symbol hochgeladen',
-    assetAction_asset_icon_deleted: 'Eigenes Symbol gelöscht'
+    assetAction_asset_icon_deleted: 'Eigenes Symbol gelöscht',
+    assetPrinterTargetForbidden: 'Die Druckeradresse zeigt auf diesen Server oder eine gesperrte Adresse. Bitte die Adresse des Druckers prüfen.'
 };

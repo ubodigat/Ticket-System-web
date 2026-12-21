@@ -10,12 +10,12 @@ Contributors: see CONTRIBUTORS.md and CHANGES.md.
 // verschwindet sofort aus der Adresszeile; der Klartext erscheint nur als Text (nie als HTML) und wird beim
 // Ausblenden und Verlassen der Seite geleert. Erst ein Klick holt die Daten: Link-Vorschauen in Chats, die Seiten
 // automatisch oeffnen, bekommen so nichts zu sehen.
-import { openSecret, passwordProof, validId, validLinkKey } from './secret-crypto.js';
+import { accessProof, openSecret, passwordProof, validId, validLinkKey } from './secret-crypto.js';
 
 const TEXT = {
     de: {
         title: 'PassLink', subtitle: 'Ende-zu-Ende verschlüsselt. Der Schlüssel steht nur in deinem Link.',
-        ready: 'Jemand hat dir eine vertrauliche Nachricht geschickt.', reveal: 'Nachricht anzeigen',
+        ready: 'Jemand hat dir eine vertrauliche Nachricht geschickt. Sie kann nach dem Anzeigen gelöscht werden – kopiere sie dann sofort.', reveal: 'Nachricht anzeigen',
         password: 'Passwort', passwordHint: 'Diese Nachricht ist zusätzlich mit einem Passwort geschützt.', open: 'Öffnen',
         wrong: n => `Passwort falsch. Noch ${n} Versuch${n === 1 ? '' : 'e'}, danach wird die Nachricht gelöscht.`,
         deleted: 'Zu viele Fehlversuche. Die Nachricht wurde gelöscht.',
@@ -24,11 +24,13 @@ const TEXT = {
         broken: 'Die Nachricht lässt sich mit diesem Link nicht entschlüsseln.',
         failed: 'Der Server ist gerade nicht erreichbar. Bitte später erneut versuchen.', busy: 'Wird entschlüsselt …',
         copy: 'Kopieren', copied: 'Kopiert', hide: 'Ausblenden', hidden: 'Die Nachricht ist ausgeblendet. Öffne den Link erneut, um sie wieder anzuzeigen.',
-        expires: when => `Verfügbar bis ${when}. Danach wird sie endgültig gelöscht.`
+        expires: when => `Verfügbar bis ${when}. Danach wird sie endgültig gelöscht.`,
+        burned: 'Diese Nachricht wurde beim Öffnen gelöscht und lässt sich nicht noch einmal anzeigen. Kopiere sie jetzt, wenn du sie brauchst.',
+        burnedHidden: 'Die Nachricht ist ausgeblendet. Sie wurde beim Öffnen gelöscht und lässt sich nicht noch einmal anzeigen.'
     },
     en: {
         title: 'PassLink', subtitle: 'End-to-end encrypted. The key is only in your link.',
-        ready: 'Someone has sent you a confidential message.', reveal: 'Show message',
+        ready: 'Someone has sent you a confidential message. It may be deleted once shown, so copy it right away.', reveal: 'Show message',
         password: 'Password', passwordHint: 'This message is additionally protected by a password.', open: 'Open',
         wrong: n => `Wrong password. ${n} attempt${n === 1 ? '' : 's'} left, then the message will be deleted.`,
         deleted: 'Too many failed attempts. The message has been deleted.',
@@ -37,7 +39,9 @@ const TEXT = {
         broken: 'The message cannot be decrypted with this link.',
         failed: 'The server cannot be reached right now. Please try again later.', busy: 'Decrypting …',
         copy: 'Copy', copied: 'Copied', hide: 'Hide', hidden: 'The message is hidden. Open the link again to show it once more.',
-        expires: when => `Available until ${when}. It will then be deleted for good.`
+        expires: when => `Available until ${when}. It will then be deleted for good.`,
+        burned: 'This message was deleted when it was opened and cannot be shown again. Copy it now if you need it.',
+        burnedHidden: 'The message is hidden. It was deleted when it was opened and cannot be shown again.'
     }
 };
 const lang = /^de\b/i.test(navigator.language || '') ? 'de' : 'en';
@@ -52,6 +56,7 @@ history.replaceState(null, '', location.pathname);
 const show = (...visible) => { for (const name of ['secret-start', 'secret-password-form', 'secret-result']) $(name).hidden = !visible.includes(name); };
 const status = text => { $('secret-status').textContent = text; $('secret-status').hidden = !text; };
 let salt = null;
+let burned = false;
 
 function clear() {
     $('secret-text').textContent = '';
@@ -59,11 +64,11 @@ function clear() {
     linkKey = '';
 }
 
-async function request(auth) {
+async function request(access, auth) {
     // credentials: 'omit' -- die Anfrage traegt nie ein Sitzungs-Cookie, auch wenn jemand angemeldet ist.
     const response = await fetch(`/api/v2/secrets/${encodeURIComponent(id)}/open`, {
         method: 'POST', credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer',
-        headers: { 'content-type': 'application/json' }, body: JSON.stringify(auth ? { auth } : {})
+        headers: { 'content-type': 'application/json' }, body: JSON.stringify(auth ? { access, auth } : { access })
     });
     let body = {};
     try { body = await response.json(); } catch { /* leer */ }
@@ -75,7 +80,7 @@ async function reveal(password = '') {
     show();
     try {
         const auth = password && salt ? await passwordProof(password, salt, id) : undefined;
-        const { status: code, body } = await request(auth);
+        const { status: code, body } = await request(await accessProof(linkKey, id), auth);
         if (code === 404) { clear(); return status(t.gone); }
         if (code === 401) {
             salt = typeof body.salt === 'string' ? body.salt : null;
@@ -88,7 +93,8 @@ async function reveal(password = '') {
         if (code !== 200) { show('secret-start'); return status(t.failed); }
         const text = await openSecret({ id, linkKey, password, data: body });
         $('secret-text').textContent = text;
-        $('secret-expiry').textContent = t.expires(new Date(body.expires_at).toLocaleString(lang === 'de' ? 'de-DE' : 'en-GB'));
+        burned = body.once === true;
+        $('secret-expiry').textContent = burned ? t.burned : t.expires(new Date(body.expires_at).toLocaleString(lang === 'de' ? 'de-DE' : 'en-GB'));
         status('');
         show('secret-result');
     } catch (err) {
@@ -121,7 +127,7 @@ $('secret-copy').addEventListener('click', async () => {
         setTimeout(() => { $('secret-copy').textContent = t.copy; }, 2000);
     } catch { /* Zwischenablage nicht erlaubt: Text bleibt markierbar. */ }
 });
-$('secret-hide').addEventListener('click', () => { clear(); show(); status(t.hidden); });
+$('secret-hide').addEventListener('click', () => { clear(); show(); status(burned ? t.burnedHidden : t.hidden); });
 window.addEventListener('pagehide', clear);
 
 if (!validId(id) || !validLinkKey(linkKey)) { clear(); status(t.incomplete); show(); }

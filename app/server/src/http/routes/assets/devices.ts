@@ -336,7 +336,8 @@ export function registerDeviceRoutes(app: FastifyInstance, deps: TicketsRouteDep
           eb('devices.assigned_user_id', 'in', eb.selectFrom('users').select('id').where('username', 'like', like))
         ]));
       }
-      const sortColumn = SORTS[filter.sort ?? ''] ?? 'devices.inventory_number';
+      // Object.hasOwn: Schluessel wie "constructor" kommen sonst aus dem Objekt-Prototyp.
+      const sortColumn = filter.sort && Object.hasOwn(SORTS, filter.sort) ? SORTS[filter.sort]! : 'devices.inventory_number';
       const rows = await query.orderBy(sql.ref(sortColumn), filter.dir ?? 'asc').orderBy('devices.inventory_number', 'asc')
         .offset(filter.offset ?? 0).limit(filter.limit ?? 100).execute();
       reply.header('Cache-Control', 'no-store');

@@ -1510,6 +1510,10 @@ export const TABLES: readonly TableDefinition[] = [
       ['salt', 'char(22) CHARACTER SET ascii COLLATE ascii_bin NOT NULL'],
       ['auth_hash', 'char(64) CHARACTER SET ascii COLLATE ascii_bin DEFAULT NULL'],
       ['failed_attempts', 'tinyint unsigned NOT NULL DEFAULT 0'],
+      // SHA-256 des aus dem Link-Schluessel abgeleiteten Zugangsnachweises; ohne ihn gibt es die Nachricht nicht.
+      ['access_hash', 'char(64) CHARACTER SET ascii COLLATE ascii_bin DEFAULT NULL'],
+      // Nach dem ersten erfolgreichen Abruf loeschen.
+      ['burn_after_reading', 'tinyint(1) NOT NULL DEFAULT 1'],
       ['expiry', 'varchar(4) NOT NULL'],
       ['expires_at', 'datetime NOT NULL'],
       ['created_by_user_id', 'char(36) DEFAULT NULL'],

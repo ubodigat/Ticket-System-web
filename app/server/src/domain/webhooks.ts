@@ -95,9 +95,13 @@ export function isInternalAddress(address: string): boolean {
   const p = expandV6(address);
   if (!p) return true;
   if (p.every(part => part === 0) || (p.slice(0, 7).every(part => part === 0) && p[7] === 1)) return true;
-  // IPv4 in IPv6 (::ffff:a.b.c.d, 64:ff9b::a.b.c.d) nach den IPv4-Regeln pruefen.
-  const embedded = (p.slice(0, 5).every(part => part === 0) && p[5] === 0xffff) || (p[0] === 0x64 && p[1] === 0xff9b && p.slice(2, 6).every(part => part === 0));
+  // IPv4 in IPv6 (::ffff:a.b.c.d, veraltet ::a.b.c.d, NAT64 64:ff9b::a.b.c.d) nach den IPv4-Regeln pruefen.
+  const embedded = (p.slice(0, 5).every(part => part === 0) && (p[5] === 0xffff || p[5] === 0)) || (p[0] === 0x64 && p[1] === 0xff9b && p.slice(2, 6).every(part => part === 0));
   if (embedded) return isInternalAddress(`${p[6]! >> 8}.${p[6]! & 255}.${p[7]! >> 8}.${p[7]! & 255}`);
+  // 6to4 (2002:aabb:ccdd::/48) traegt die IPv4-Adresse aabb:ccdd.
+  if (p[0] === 0x2002) return isInternalAddress(`${p[1]! >> 8}.${p[1]! & 255}.${p[2]! >> 8}.${p[2]! & 255}`);
+  // Teredo (2001:0::/32) und lokales NAT64 (64:ff9b:1::/48) fuehren ueber Umwege ins eigene Netz.
+  if ((p[0] === 0x2001 && p[1] === 0) || (p[0] === 0x64 && p[1] === 0xff9b && p[2] === 1)) return true;
   return (p[0]! & 0xfe00) === 0xfc00 || (p[0]! & 0xffc0) === 0xfe80 || (p[0]! & 0xff00) === 0xff00 || (p[0] === 0x2001 && p[1] === 0x0db8);
 }
 

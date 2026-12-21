@@ -1,5 +1,43 @@
 # Änderungen
 
+## 21.12.2026 – Korrekturen aus dem Sicherheitsaudit
+
+**Etikettendrucker (R-49)**
+
+- Direktdruck an Netzwerkdrucker erfordert jetzt das Recht „Etiketten“; ohne dieses Recht wird auch die Druckerliste
+  nicht geladen.
+- Der Server reicht nur noch Druckdaten weiter, wie sie die Oberfläche erzeugt (Positivliste für ZPL, EPL2 und TSPL
+  einschließlich der Länge eingebetteter Bilddaten). Befehle wie ZPL `~JR`, `^JU`, `^NS` oder TSPL `SET`/`KILL`
+  werden mit `invalid_print_data` abgelehnt und protokolliert.
+- Das Druckziel wird einmal aufgelöst und genau die geprüfte Adresse verbunden. Gesperrt sind der eigene Rechner,
+  unbestimmte, Link-Local- und Multicast-Adressen, auch über Hostnamen, `::ffff:7f00:1`, `::127.0.0.1`, 6to4, NAT64
+  und Teredo.
+
+**PassLink (I-27)**
+
+- Neue Option „Nur einmal lesbar“, voreingestellt: Die Nachricht wird beim ersten Abruf atomar gelöscht.
+  Voreingestellte Laufzeit 1 Tag.
+- Abrufe brauchen einen Zugriffsnachweis aus dem Link-Schlüssel. Wer nur die Kennung kennt, erhält nichts, verbraucht
+  keine Passwortversuche und kann keine Einmal-Nachricht vernichten.
+- Format v2: Die Einmal-Option ist Teil der authentifizierten Zusatzdaten. Vorher erstellte Links funktionieren nicht
+  mehr; noch offene Nachrichten bitte neu erstellen.
+
+**Webhooks (I-28)**
+
+- Zusätzlich zum Leerlauf-Limit gilt eine Gesamtfrist von 15 Sekunden je Zustellung, auch wenn die Gegenstelle
+  langsam, aber stetig Daten schickt.
+- 6to4 (`2002::/16`) mit eingebetteter interner IPv4-Adresse, IPv4-kompatible Adressen, Teredo (`2001::/32`) und
+  lokales NAT64 (`64:ff9b:1::/48`) gelten als intern.
+
+**Weitere Punkte**
+
+- Öffentliche Monitoring-Ansicht (I-29): Hinweis und Datenschutzdoku nennen jetzt, dass Namen von Kategorien und
+  Gruppen sichtbar sind, aber keine Personen oder Tickettexte.
+- Geräteliste (I-30): Ein unbekannter Sortierschlüssel wie `constructor` führt nicht mehr zu einem Serverfehler.
+- Abhängigkeiten (I-31): nodemailer 10.6.10, file-type 22.4.0, @fastify/rate-limit 11.3.1. `npm audit` meldet keine
+  Schwachstellen.
+- Installationsmanifest (R-50) neu erzeugt.
+
 ## 21.12.2026 – Installer: genaue Fehlerstelle statt pauschalem Abbruch
 
 - Der Installer meldet Fehler auch innerhalb von Funktionen und Subshells mit Exitcode,

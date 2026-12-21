@@ -70,8 +70,14 @@ export async function emitWebhookEvent(db: Kysely<Database>, event: WebhookEvent
 
 export interface SendResult { status: number; retryAfter: number | null; error: string | null }
 
-export function postWebhook(target: ResolvedTarget, body: string, headers: Record<string, string>): Promise<SendResult> {
-  return new Promise(resolve => {
+export const WEBHOOK_DEADLINE_MS = 15_000;
+
+export function postWebhook(target: ResolvedTarget, body: string, headers: Record<string, string>, deadlineMs = WEBHOOK_DEADLINE_MS): Promise<SendResult> {
+  return new Promise(settle => {
+    // Gesamtzeitlimit: Das Leerlauf-Limit (timeout) greift nicht, wenn die Gegenstelle langsam, aber stetig Daten schickt.
+    let done = false;
+    const resolve = (result: SendResult) => { if (done) return; done = true; clearTimeout(deadline); settle(result); };
+    const deadline = setTimeout(() => { req.destroy(new Error('timeout')); resolve({ status: 0, retryAfter: null, error: 'timeout' }); }, deadlineMs);
     const { url, address, family } = target;
     const send = url.protocol === 'https:' ? httpsRequest : httpRequest;
     const req = send({
@@ -93,6 +99,7 @@ export function postWebhook(target: ResolvedTarget, body: string, headers: Recor
         resolve({ status, retryAfter, error: status >= 200 && status < 300 ? null : `HTTP ${status}` });
       });
       res.on('error', () => resolve({ status: 0, retryAfter: null, error: 'connection_failed' }));
+      res.on('aborted', () => resolve({ status: 0, retryAfter: null, error: 'connection_failed' }));
     });
     req.on('timeout', () => req.destroy(new Error('timeout')));
     req.on('error', error => resolve({ status: 0, retryAfter: null, error: error.message === 'timeout' ? 'timeout' : 'connection_failed' }));

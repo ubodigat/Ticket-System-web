@@ -17,10 +17,10 @@ const resolver = (addresses: string[]) => async () => addresses.map(address => (
 describe('webhook targets', () => {
   it('treats private, loopback and special ranges as internal', () => {
     for (const address of ['10.1.2.3', '127.0.0.1', '172.16.0.1', '172.31.255.255', '192.168.1.1', '169.254.169.254', '100.64.0.1', '0.0.0.0',
-      '::1', '::', 'fe80::1', 'fd00::1', '::ffff:10.0.0.1', '::ffff:127.0.0.1', '64:ff9b::a00:1', 'not-an-ip']) {
+      '::1', '::', 'fe80::1', 'fd00::1', '::ffff:10.0.0.1', '::ffff:127.0.0.1', '64:ff9b::a00:1', '2002:7f00:1::', '2002:a00:1::1', '2002:c0a8:101::', '::127.0.0.1', '2001:0:4136:e378::1', '64:ff9b:1::1', 'not-an-ip']) {
       expect(isInternalAddress(address), address).toBe(true);
     }
-    for (const address of ['1.1.1.1', '162.159.135.232', '172.32.0.1', '2606:4700::6810:84e5', '::ffff:8.8.8.8']) {
+    for (const address of ['1.1.1.1', '162.159.135.232', '172.32.0.1', '2606:4700::6810:84e5', '::ffff:8.8.8.8', '2002:808:808::1']) {
       expect(isInternalAddress(address), address).toBe(false);
     }
   });
