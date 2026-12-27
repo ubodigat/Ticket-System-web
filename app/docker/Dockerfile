@@ -4,7 +4,7 @@
 # Hauptversion testet die CI (.github/workflows/ci.yml, Security-Audit R-22).
 # Build-Kontext ist das Verzeichnis app/; .dockerignore laesst nur die hier kopierten Dateien zu
 # (Security-Audit R-31: keine Schluessel, Sicherungen oder .env-Dateien im Build-Kontext).
-FROM node:26-trixie-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818 AS build
+FROM node:26-trixie-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e AS build
 WORKDIR /build
 COPY package.json package-lock.json ./
 COPY server/package.json server/package.json
@@ -18,7 +18,7 @@ RUN npm run build
 
 # Nur Laufzeit-Abhaengigkeiten (Security-Audit R-31): typescript, tsx, vitest und @types gehoeren
 # nicht ins Produktiv-Image.
-FROM node:26-trixie-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818 AS deps
+FROM node:26-trixie-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e AS deps
 WORKDIR /build
 COPY package.json package-lock.json ./
 COPY server/package.json server/package.json
@@ -55,7 +55,7 @@ RUN XCADDY_SETCAP=0 CGO_ENABLED=0 xcaddy build v2.11.9 --output /caddy \
     && grep -qx 'dns.providers.cloudflare' /tmp/caddy-modules \
     && /caddy version
 
-FROM node:26-trixie-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818 AS runtime
+FROM node:26-trixie-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e AS runtime
 # Der Digest oben nennt keine Version. Aelter als das Sicherheitsrelease vom 09.12.2026 (26.15.0, 17 CVEs) darf sie nicht
 # sein (Security-Audit I-19); nach einem neuen Sicherheitsrelease hier anheben.
 RUN node -e "const [major, minor] = process.versions.node.split('.').map(Number); if (major !== 26 || minor < 15) { console.error('Node ' + process.versions.node + ' ist zu alt, noetig ist 26.15.0'); process.exit(1); }"
