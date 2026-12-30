@@ -15,6 +15,14 @@ import { canAccessTicket, canReadAttachment } from '../../domain/ticketAccess.js
 import { hasPermission } from '../../domain/adminPermissions.js';
 import { requireModule } from '../../domain/modules.js';
 import { COMPANY_LOGO_MAX_BYTES, COMPANY_LOGO_MIME_TYPES, COMPANY_LOGO_PURPOSE, logoMimeFromHead, logoUploadIdFromConfig } from '../../domain/companyLogo.js';
+import { MONITORING_BACKGROUND_MAX_BYTES, MONITORING_BACKGROUND_MIME_TYPES, MONITORING_BACKGROUND_PURPOSE, backgroundMimeFromHead,
+  monitoringDisplayFromConfig } from '../../domain/monitoringDisplay.js';
+
+// Bilder fuer die Einstellungen (kein Anhang): Firmenlogo und Hintergrund der Monitoring-Seite.
+const IMAGE_PURPOSES: Record<string, { max: number; mimes: readonly string[]; mimeOf: (head: Buffer) => string | null }> = {
+  [COMPANY_LOGO_PURPOSE]: { max: COMPANY_LOGO_MAX_BYTES, mimes: COMPANY_LOGO_MIME_TYPES, mimeOf: logoMimeFromHead },
+  [MONITORING_BACKGROUND_PURPOSE]: { max: MONITORING_BACKGROUND_MAX_BYTES, mimes: MONITORING_BACKGROUND_MIME_TYPES, mimeOf: backgroundMimeFromHead }
+};
 
 export { MAX_UPLOAD_BYTES };
 const MAX_PARALLEL_COMPLETIONS = 2;
@@ -23,7 +31,7 @@ const MAX_PARALLEL_COMPLETIONS = 2;
 // Superadmin ein (uploadLimits.ts); fuer das Logo gilt zusaetzlich COMPANY_LOGO_MAX_BYTES.
 export const uploadRequestSchema = z.object({ ticket_id: z.string().uuid().optional(), article_id: z.string().uuid().optional(),
   device_id: z.string().uuid().optional(),
-  purpose: z.literal(COMPANY_LOGO_PURPOSE).optional(),
+  purpose: z.enum([COMPANY_LOGO_PURPOSE, MONITORING_BACKGROUND_PURPOSE]).optional(),
   message_id: z.string().uuid().optional(), note_id: z.string().uuid().optional(),
   filename: z.string().min(1).max(255), mime_type: z.string().max(255), size_bytes: z.number().int().min(1).max(MAX_UPLOAD_BYTES)
 }).strict().refine(value => [value.ticket_id, value.article_id, value.device_id, value.purpose].filter(Boolean).length === 1)
@@ -41,6 +49,11 @@ export function registerUploadRoutes(app: FastifyInstance, deps: ExtrasRouteDeps
     if (target.purpose === COMPANY_LOGO_PURPOSE) {
       // Logo hochladen darf, wer die Unternehmenseinstellungen aendern darf; gelesen wird es nur ueber /api/v2/branding/logo.
       if (!write || !(await hasPermission(app.db, actor, 'settingsCompany'))) throw { statusCode: 403, message: 'forbidden' };
+      return;
+    }
+    if (target.purpose === MONITORING_BACKGROUND_PURPOSE) {
+      // Der Hintergrund des Monitorings wird mit dem Freigabelink gezeigt; einstellen duerfen ihn nur Superadmins.
+      if (!write || actor.role !== 'superadmin') throw { statusCode: 403, message: 'forbidden' };
       return;
     }
     if (target.purpose) throw { statusCode: 404, message: 'not_found' };
@@ -77,11 +90,14 @@ export function registerUploadRoutes(app: FastifyInstance, deps: ExtrasRouteDeps
     const row = await app.db.selectFrom('app_settings').select('config_json').where('id', '=', 1).executeTakeFirst();
     try { return logoUploadIdFromConfig(row?.config_json ? JSON.parse(row.config_json) : {}); } catch { return null; }
   }
-  async function deleteStaleLogos() {
-    const current = await currentLogoId();
-    const stale = await app.db.selectFrom('file_uploads').select('id').where('purpose', '=', COMPANY_LOGO_PURPOSE)
+  async function deleteStaleImages(purpose: string) {
+    const row = await app.db.selectFrom('app_settings').select('config_json').where('id', '=', 1).executeTakeFirst();
+    let config: Record<string, any> = {};
+    try { config = row?.config_json ? JSON.parse(row.config_json) : {}; } catch { config = {}; }
+    const current = purpose === COMPANY_LOGO_PURPOSE ? logoUploadIdFromConfig(config) : monitoringDisplayFromConfig(config).imageUploadId;
+    const stale = await app.db.selectFrom('file_uploads').select('id').where('purpose', '=', purpose)
       .where('created_at', '<', new Date(Date.now() - 86400000)).execute();
-    for (const row of stale) if (row.id !== current) await app.db.deleteFrom('file_uploads').where('id', '=', row.id).execute();
+    for (const item of stale) if (item.id !== current) await app.db.deleteFrom('file_uploads').where('id', '=', item.id).execute();
   }
   app.post('/api/v2/uploads', { config: { rateLimit: { max: 12, timeWindow: '1 hour' } } }, async (req, reply) => {
     try {
@@ -91,12 +107,12 @@ export function registerUploadRoutes(app: FastifyInstance, deps: ExtrasRouteDeps
       const target: UploadTarget = { ticket_id: data.ticket_id || null, article_id: data.article_id || null, device_id: data.device_id || null, purpose: data.purpose || null };
       await parentAccess(actor, target);
       await targetAccess(actor, data.ticket_id || null, data.message_id || null, data.note_id || null);
-      const limit = Math.min(await loadUploadLimitBytes(app.db), data.purpose ? COMPANY_LOGO_MAX_BYTES : MAX_UPLOAD_BYTES);
+      const limit = Math.min(await loadUploadLimitBytes(app.db), data.purpose ? IMAGE_PURPOSES[data.purpose]!.max : MAX_UPLOAD_BYTES);
       if (data.size_bytes > limit) return reply.code(413).send({ error: 'file_too_large', max_bytes: limit });
       // Reclaim unfinished uploads. Completed data is part of the attachment and its backup.
       await app.db.deleteFrom('file_uploads').where('completed', '=', false).where('created_at', '<', new Date(Date.now() - 86400000)).execute();
-      // Hochgeladene, aber nie gespeicherte Logos nach einem Tag verwerfen (das aktuelle bleibt).
-      if (data.purpose) await deleteStaleLogos();
+      // Hochgeladene, aber nie gespeicherte Bilder nach einem Tag verwerfen (das aktuelle bleibt).
+      if (data.purpose) await deleteStaleImages(data.purpose);
       const id = randomUUID(); const dek = await ensureDek(app.db, deps.keyProvider, 'file_uploads.filename');
       await app.db.transaction().execute(async trx => {
         await trx.selectFrom('users').select('id').where('id', '=', actor.uid).forUpdate().executeTakeFirstOrThrow();
@@ -163,7 +179,8 @@ export function registerUploadRoutes(app: FastifyInstance, deps: ExtrasRouteDeps
         if (!Number.isSafeInteger(upload.size_bytes) || upload.size_bytes < 1 || upload.size_bytes > MAX_UPLOAD_BYTES) throw new Error('invalid_stored_upload_size');
         // Wurde das Limit seit Beginn des Uploads gesenkt, gilt der neue Wert.
         if (upload.size_bytes > await loadUploadLimitBytes(trx)) throw { statusCode: 413, message: 'file_too_large' };
-        if (upload.purpose && upload.size_bytes > COMPANY_LOGO_MAX_BYTES) throw { statusCode: 413, message: 'file_too_large' };
+        const image = upload.purpose ? IMAGE_PURPOSES[upload.purpose] : undefined;
+        if (upload.purpose && (!image || upload.size_bytes > image.max)) throw { statusCode: 413, message: 'file_too_large' };
         await targetAccess(actor, upload.ticket_id, upload.message_id, upload.note_id);
         const fileDek = await ensureDek(trx, deps.keyProvider, 'file_uploads.filename');
         const filename = fieldCipher.decryptField(upload.filename, fileDek, ctx(id, 'filename'));
@@ -175,9 +192,9 @@ export function registerUploadRoutes(app: FastifyInstance, deps: ExtrasRouteDeps
         // Vollstaendiger Durchlauf: Virenscan und zugleich Pruefung aller gespeicherten Teilstuecke.
         if (deps.env.CLAMAV_SOCKET) await scanIfConfigured(deps.env, chunks());
         else for await (const chunk of chunks()) void chunk;
-        if (upload.purpose === COMPANY_LOGO_PURPOSE) {
-          // Nur echte PNG-/JPEG-Bilder; uebernommen wird das Logo erst beim Speichern der Einstellungen.
-          if (!COMPANY_LOGO_MIME_TYPES.includes(validated.mimeType) || logoMimeFromHead(head) !== validated.mimeType) throw { statusCode: 400, message: 'extension_not_allowed' };
+        if (image) {
+          // Nur echte PNG-/JPEG-Bilder; uebernommen wird das Bild erst beim Speichern der Einstellungen.
+          if (!image.mimes.includes(validated.mimeType) || image.mimeOf(head) !== validated.mimeType) throw { statusCode: 400, message: 'extension_not_allowed' };
           await trx.updateTable('file_uploads').set({ completed: true, mime_type: validated.mimeType }).where('id', '=', id).execute();
           return { id, filename, mime_type: validated.mimeType, size_bytes: size };
         }

@@ -491,6 +491,8 @@ export const TABLES: readonly TableDefinition[] = [
       ['ticket_number', 'varchar(32) DEFAULT NULL'],
       ['message', 'mediumblob DEFAULT NULL'],
       ['is_read', 'tinyint(1) NOT NULL DEFAULT 0'],
+      ['web_enabled', 'tinyint(1) NOT NULL DEFAULT 1'],
+      ['mobile_enabled', 'tinyint(1) NOT NULL DEFAULT 1'],
       ['created_at', 'timestamp NOT NULL DEFAULT current_timestamp()']
     ],
     primaryKey: ['id'],
@@ -571,7 +573,10 @@ export const TABLES: readonly TableDefinition[] = [
       ['revoked_at', 'timestamp NULL DEFAULT NULL'],
       ['last_seen_at', 'timestamp NULL DEFAULT NULL']
     ],
-    primaryKey: ['id']
+    primaryKey: ['id'],
+    indexes: [
+      { name: 'idx_sessions_active', columns: ['revoked_at', 'expires_at', 'user_id'] }
+    ]
   },
   {
     name: 'text_blocks',
@@ -781,7 +786,10 @@ export const TABLES: readonly TableDefinition[] = [
       ['ticket_id', 'char(36) DEFAULT NULL'],
       ['todo_id', 'char(36) DEFAULT NULL'],
       ['started_at', 'datetime NOT NULL'],
-      ['stopped_at', 'datetime DEFAULT NULL']
+      ['stopped_at', 'datetime DEFAULT NULL'],
+      // Pause: laufende Pause seit paused_at; paused_ms = Summe abgeschlossener Pausen (zaehlt nicht als Arbeitszeit).
+      ['paused_at', 'datetime DEFAULT NULL'],
+      ['paused_ms', 'int NOT NULL DEFAULT 0']
     ],
     primaryKey: ['user_id'],
     indexes: [
@@ -867,6 +875,9 @@ export const TABLES: readonly TableDefinition[] = [
       { name: 'ticket_number', columns: ['ticket_number'], unique: true },
       // Listen (neueste zuerst bzw. Archiv), Auswertung nach Zeitraum, Sichtbarkeit und Loeschfristen.
       { name: 'idx_tickets_list', columns: ['archived_at', 'created_at', 'id'] },
+      { name: 'idx_tickets_priority_list', columns: ['archived_at', 'priority', 'created_at', 'id'] },
+      { name: 'idx_tickets_category_list', columns: ['archived_at', 'category', 'created_at', 'id'] },
+      { name: 'idx_tickets_location_list', columns: ['location_id', 'archived_at', 'created_at', 'id'] },
       { name: 'idx_tickets_created', columns: ['created_at'] },
       { name: 'idx_tickets_closed', columns: ['closed_at'] },
       { name: 'idx_tickets_author', columns: ['created_by_user_id', 'created_at'] },
@@ -1543,6 +1554,24 @@ export const TABLES: readonly TableDefinition[] = [
     indexes: [
       { name: 'user_id', columns: ['user_id'] }
     ],
+    foreignKeys: [
+      { columns: ['user_id'], references: 'users', referencedColumns: ['id'], onDelete: 'CASCADE' }
+    ]
+  },
+  {
+    // Wiederholte Anfragen mit gleichem Idempotency-Key (Mobil-App bei Netzabbruch) liefern die erste Antwort erneut,
+    // statt doppelt zu buchen. Antwort verschluesselt, Eintraege verfallen nach 24 Stunden (http/idempotency.ts).
+    name: 'idempotency_keys',
+    columns: [
+      ['user_id', 'char(36) NOT NULL'],
+      ['idem_key', 'varchar(64) NOT NULL'],
+      ['fingerprint', 'char(64) NOT NULL'],
+      ['status', 'smallint DEFAULT NULL'],
+      ['response_enc', 'mediumblob DEFAULT NULL'],
+      ['created_at', 'datetime NOT NULL DEFAULT current_timestamp()']
+    ],
+    primaryKey: ['user_id', 'idem_key'],
+    indexes: [{ name: 'idempotency_created', columns: ['created_at'] }],
     foreignKeys: [
       { columns: ['user_id'], references: 'users', referencedColumns: ['id'], onDelete: 'CASCADE' }
     ]

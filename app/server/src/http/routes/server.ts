@@ -16,6 +16,7 @@ import type { Env } from '../../config/env.js';
 import type { KeyProvider } from '../../crypto/keyProvider.js';
 import type { ServerRuntime } from '../../domain/serverRuntime.js';
 import { webConfigSchema } from '../../domain/serverConfig.js';
+import { antivirusSelfTest, antivirusStats, clamdVersion } from '../../domain/antivirus.js';
 import { requireSuperadmin } from './session.js';
 import { requireStepUp } from './stepUp.js';
 import { routeError } from './routeError.js';
@@ -64,6 +65,30 @@ export function registerServerRoutes(app: FastifyInstance, deps: ServerRouteDeps
       await server.setAntivirus(parsed.data.enabled);
       await audit(session, 'server.antivirus', { enabled: parsed.data.enabled });
       return reply.send({ ok: true });
+    } catch (error) { return routeError(app, reply, error); }
+  });
+
+  // Auswertung des Virenscanners: Engine, Signaturstand, Pruefungen seit dem Start und letzte Funde.
+  app.get('/api/v2/server/antivirus/report', async (req, reply) => {
+    try {
+      requireSuperadmin(req);
+      const socket = deps.env.CLAMAV_SOCKET;
+      return reply.header('cache-control', 'no-store').send({
+        active: !!socket, scanner: socket ? await clamdVersion(socket) : null, stats: antivirusStats()
+      });
+    } catch (error) { return routeError(app, reply, error); }
+  });
+
+  // Selbsttest mit der EICAR-Testdatei: zeigt, dass der Scanner wirklich erkennt und blockiert.
+  app.post('/api/v2/server/antivirus/self-test', { config: { rateLimit: { max: 6, timeWindow: '10 minutes' } } }, async (req, reply) => {
+    try {
+      const session = requireSuperadmin(req);
+      const socket = deps.env.CLAMAV_SOCKET;
+      if (!socket) return reply.code(409).send({ error: 'antivirus_not_active' });
+      let result: Awaited<ReturnType<typeof antivirusSelfTest>>;
+      try { result = await antivirusSelfTest(socket); } catch { return reply.code(503).send({ error: 'antivirus_unavailable' }); }
+      await audit(session, 'server.antivirus_self_test', { detected: result.detected });
+      return reply.header('cache-control', 'no-store').send(result);
     } catch (error) { return routeError(app, reply, error); }
   });
 

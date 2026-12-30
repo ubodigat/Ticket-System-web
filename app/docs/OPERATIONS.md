@@ -319,6 +319,12 @@ Arbeitsspeicher und Internet für die Signaturen. Einrichtung und Aktualisierung
 Ticketsystem bleibt erreichbar. Ab der ersten erfolgreichen Einrichtung werden Dateien nur noch geprüft
 angenommen; fällt der Scanner aus, werden Uploads abgelehnt, bis er wieder läuft oder ausgeschaltet wird.
 
+Ist der Scanner bereit, zeigt die Seite eine Auswertung: Scanner- und Signaturstand (mit Warnung, wenn die Signaturen
+älter als zwei Tage sind), geprüfte, saubere und blockierte Dateien sowie Prüffehler seit dem letzten Start und die
+letzten zehn Funde mit Signaturname und Zeitpunkt. Dateinamen, Inhalte oder Personen werden dabei nicht erfasst.
+**Selbsttest** prüft die harmlose EICAR-Testdatei und zeigt, ob der Scanner sie erkennt; der Test steht im
+Systemprotokoll (`server.antivirus_self_test`).
+
 ## Datenbankschema
 
 Es gibt keine Migrationsdateien. `app/server/src/db/schema.ts` beschreibt das vollständige Schema,
@@ -618,6 +624,9 @@ Unter **Systemeinstellungen › Webhooks & Monitoring**.
 
 ### Monitoring-Seite
 
+Das Monitoring ist ein Modul (**Systemeinstellungen › Module**, voreingestellt an). Ausgeschaltet sind Seite,
+Menüeintrag und Freigabelink gesperrt.
+
 `monitoring.html` zeigt offene Tickets nach Status, Priorität, Kategorie, Gruppe und Alter, die Kennzahlen „ohne
 Bearbeitung“, „Frist überschritten“, „heute neu“ und „heute geschlossen“, durchschnittliche erste Antwort und
 Bearbeitungszeit sowie den Anteil eingehaltener Fristen der letzten 30 Tage, den Verlauf der letzten 14 Tage und, bei
@@ -629,10 +638,14 @@ aktualisiert sich jede Minute.
   Systems (Laufzeit, Mailwarteschlange, Fehler in Hintergrundaufgaben, Webhooks) sehen nur Superadmins.
 - **Freigabelink für einen Bildschirm:** Ein Superadmin erzeugt einen Link der Form
   `https://<Adresse>/monitoring.html#key=…`. Er zeigt das Monitoring ohne Anmeldung, aber nur mit Zahlen über alle
-  Tickets, ohne Namen, Tickettexte, Bearbeiter und Systemzustand. Der Schlüssel steht im Fragment und wird deshalb nicht
+  Tickets, mit den Namen von Kategorien und Gruppen, aber ohne Personen, Tickettexte und Systemzustand. Der Schlüssel steht im Fragment und wird deshalb nicht
   in Server- oder Proxyprotokollen gespeichert; die Datenbank enthält nur seinen SHA-256-Hash. Ein neuer Link macht den
   alten ungültig, „Link zurückziehen“ sperrt ihn sofort. Abrufe sind auf 30 je Minute begrenzt. Erzeugen und
   Zurückziehen stehen im Systemprotokoll (`monitoring.share_created`, `monitoring.share_removed`).
+- **Darstellung:** Auf Bildschirmen ab 1000 × 700 Pixeln passt die Seite ohne Scrollen auf eine Seite; lange Listen
+  zeigen die größten Einträge und „+ N weitere“. Der Hintergrund wird unter „Hintergrund der Monitoring-Seite“ eigens
+  festgelegt (wie das Portal, Sternenhimmel, schlicht, eine Vorlage oder ein eigenes PNG-/JPEG-Bild bis 10 MB). Das
+  Bild wird wie jeder Upload geprüft und verschlüsselt gespeichert; der Freigabelink lädt es mit seinem Schlüssel.
 
 ### Webhooks
 

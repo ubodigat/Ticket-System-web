@@ -14,6 +14,7 @@ export interface SessionContext {
   uid: string;
   username: string;
   role: 'user' | 'admin' | 'superadmin';
+  client?: 'web' | 'mobile';
 }
 
 declare module 'fastify' {

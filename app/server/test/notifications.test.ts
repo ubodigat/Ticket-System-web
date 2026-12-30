@@ -29,8 +29,14 @@ describe('central notification delivery', () => {
     await notifyUser(deps(b.db), { recipientUserId: 'u1', type: 'statusChange', message: 'x', actorUserId: 'u1' });
     expect(b.inserted).toHaveLength(0);
   });
-  it('respects a personal "app off" preference', async () => {
+  it('stores a mobile-only notification when the web channel is disabled', async () => {
     const { db, inserted } = fakeDb(person({ notif_prefs_json: JSON.stringify({ statusChange: { app: false } }) }));
+    await notifyUser(deps(db), { recipientUserId: 'u1', type: 'statusChange', message: 'x' });
+    expect(inserted).toHaveLength(1);
+    expect(inserted[0]).toMatchObject({ web_enabled: false, mobile_enabled: true });
+  });
+  it('stores no notification when both app channels are disabled', async () => {
+    const { db, inserted } = fakeDb(person({ notif_prefs_json: JSON.stringify({ statusChange: { app: false, mobile: false } }) }));
     await notifyUser(deps(db), { recipientUserId: 'u1', type: 'statusChange', message: 'x' });
     expect(inserted).toHaveLength(0);
   });

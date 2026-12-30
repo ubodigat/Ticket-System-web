@@ -29,6 +29,9 @@
 .asset-back { display: inline-flex; align-items: center; gap: 6px; width: fit-content; color: var(--text-sec); font-size: var(--fs-sm); text-decoration: none; }
 .asset-back:hover { color: var(--text); }
 .asset-card { padding: var(--space-4) var(--space-5); }
+/* Mehrere Karten untereinander (z. B. Wartungsplaene und durchgefuehrte Massnahmen auf der Geraeteseite) */
+#dv-pane { display: flex; flex-direction: column; gap: var(--space-4); }
+#dv-pane > .card { margin: 0; }
 .asset-card-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--space-2); margin-bottom: var(--space-3); }
 .asset-card-head .hint { margin: 2px 0 0; }
 .asset-card-title { margin: 0 0 var(--space-3); font-size: var(--fs-md); font-weight: 600; }
@@ -145,6 +148,22 @@ a.asset-kpi:hover { border-color: var(--hover-border); background: var(--hover-b
 .asset-columns { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 4px var(--space-2); margin: 0; padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-md); }
 .asset-columns legend { padding: 0 6px; color: var(--text-sec); font-size: var(--fs-sm); }
 .asset-check-list { display: flex; flex-direction: column; gap: 2px; max-height: 50vh; overflow-y: auto; }
+/* Auswahlliste (z. B. Standort-Etiketten): ganze Zeile klickbar, gewaehlte Zeilen hervorgehoben */
+.asset-pick { display: flex; flex-direction: column; gap: var(--space-3); }
+.asset-pick-bar { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: 0 var(--space-2) var(--space-2); border-bottom: 1px solid var(--border); }
+.asset-pick-all { display: inline-flex; align-items: center; gap: var(--space-2); margin: 0; color: var(--text); font-size: var(--fs-sm); font-weight: 600; text-transform: none; letter-spacing: normal; cursor: pointer; }
+.asset-pick-count { color: var(--text-sec); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
+.asset-pick .asset-check-list { gap: 4px; padding-right: 2px; }
+.asset-check-item { display: flex; align-items: center; gap: var(--space-2); margin: 0; padding: 9px var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--field-bg); color: var(--text); font-size: var(--fs-base); font-weight: 500; text-transform: none; letter-spacing: normal; cursor: pointer; transition: background-color .15s, border-color .15s; }
+.asset-check-item:hover { border-color: var(--hover-border); background: var(--hover-bg); }
+.asset-check-item:has(input:checked) { border-color: var(--sel-border); background: var(--sel-bg); }
+.asset-check-item:has(input:focus-visible) { outline: 2px solid var(--primary-solid); outline-offset: 1px; }
+.asset-check-icon { display: inline-flex; color: var(--text-sec); }
+.asset-check-item:has(input:checked) .asset-check-icon { color: var(--primary-solid); }
+.asset-check-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.asset-check-item code { color: var(--text-sec); font-size: var(--fs-xs); }
+.asset-pick-hint { display: flex; align-items: center; gap: 6px; margin: 0; }
+#asset-location-pick #lp-go.is-ready { background: var(--sel-bg); color: var(--primary-solid); }
 .asset-checklist { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; list-style: none; }
 .asset-checklist li { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: 4px 0; border-bottom: 1px dashed var(--border); }
 .asset-checklist select { width: auto; min-width: 140px; height: var(--control-h-sm); }

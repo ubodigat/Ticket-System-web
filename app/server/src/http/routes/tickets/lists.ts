@@ -8,12 +8,17 @@ Contributors: see CONTRIBUTORS.md and CHANGES.md.
 */
 // Ticketlisten (Board und Archiv), seitenweise
 import type { FastifyInstance } from 'fastify';
+import type { ExpressionBuilder, ExpressionWrapper, SqlBool } from 'kysely';
+import type { Database } from '../../../db/types.js';
 import { requireSession } from '../session.js';
 import { routeError } from '../routeError.js';
 import { afterCursor, decodeCursor, encodeCursor, SEARCH_BATCH, SEARCH_MAX_SCANNED, ticketListSchema, visibleTickets, type PageCursor, type TicketListQuery } from '../../../domain/ticketQuery.js';
 import { loadModules, maskTicketModules } from '../../../domain/modules.js';
 import { loadTicketScope, scopeAllowsTicket } from '../../../domain/ticketAccess.js';
 import { type TicketsRouteDeps, loadTicketDeks, decryptTicketField, decryptTicketRow } from './shared.js';
+
+type TicketCountExpression = ExpressionBuilder<Database, 'tickets'>;
+type TicketCondition = ExpressionWrapper<Database, 'tickets', SqlBool>;
 
 export function registerTicketListRoutes(app: FastifyInstance, deps: TicketsRouteDeps): void {
   // Eine Seite der Ticketliste. Ohne Beschreibung und Zusatzfelder -- die liefert GET /api/v2/tickets/:id.
@@ -61,6 +66,9 @@ export function registerTicketListRoutes(app: FastifyInstance, deps: TicketsRout
         else query = query.where('tickets.assigned_to_user_id', 'is', null);
       }
       if (list.status) query = query.where('tickets.status', '=', list.status);
+      if (list.priority) query = query.where('tickets.priority', '=', list.priority);
+      if (list.category) query = query.where('tickets.category', '=', list.category);
+      if (list.location_id) query = query.where('tickets.location_id', '=', list.location_id);
       if (list.author) query = query.where('tickets.created_by_username', '=', list.author);
       if (list.from) query = query.where(column, '>=', new Date(list.from));
       if (list.until) query = query.where(column, '<=', new Date(list.until));
@@ -110,6 +118,37 @@ export function registerTicketListRoutes(app: FastifyInstance, deps: TicketsRout
       const list = ticketListSchema.safeParse(req.query);
       if (!list.success) return reply.code(400).send({ error: 'invalid_query' });
       return reply.send(await ticketPage(session, list.data, false));
+    } catch (e: any) {
+      return routeError(app, reply, e);
+    }
+  });
+
+  // GET /api/v2/tickets/overview - exakte Zaehler fuer die mobile Startseite, serverseitig per COUNT statt
+  // ueber geladene Seiten geschaetzt. 'offen' = nicht archiviert und Status != 'Geschlossen'; dieselbe
+  // Sichtbarkeit wie die Liste (visibleTickets). Skaliert auch bei sehr vielen Tickets, weil nie Zeilen in
+  // die App geladen werden.
+  app.get('/api/v2/tickets/overview', async (req, reply) => {
+    try {
+      const session = requireSession(req);
+      const isAdmin = session.role === 'admin' || session.role === 'superadmin';
+      const scope = await loadTicketScope(app.db, session);
+      const visible = visibleTickets(scope);
+      const countOpen = async (extra?: (eb: TicketCountExpression) => TicketCondition): Promise<number> => {
+        let query = app.db.selectFrom('tickets').select(eb => eb.fn.countAll<number>().as('n'))
+          .where('tickets.archived_at', 'is', null)
+          .where('tickets.status', '!=', 'Geschlossen');
+        if (visible) query = query.where(visible);
+        if (extra) query = query.where(extra);
+        return Number((await query.executeTakeFirst())?.n ?? 0);
+      };
+      const [open, mine, unassigned] = await Promise.all([
+        countOpen(),
+        countOpen(eb => eb(isAdmin ? 'tickets.assigned_to_user_id' : 'tickets.created_by_user_id', '=', session.uid)),
+        // 'Nicht zugewiesen' ist eine Support-Sicht; normale Konten sehen keine fremden Tickets und damit 0.
+        isAdmin ? countOpen(eb => eb('tickets.assigned_to_user_id', 'is', null)) : Promise.resolve(0)
+      ]);
+      reply.header('Cache-Control', 'no-store');
+      return reply.send({ open, mine, unassigned });
     } catch (e: any) {
       return routeError(app, reply, e);
     }

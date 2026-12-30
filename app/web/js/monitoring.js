@@ -19,6 +19,11 @@ const REFRESH_MS = 60_000;
 const key = new URLSearchParams(location.hash.replace(/^#/, '')).get('key') || '';
 let timer = null;
 let lastOk = 0;
+let portalSettings = null;
+let appliedDisplay = '';
+let backgroundUrl = null;
+// Auf einer Seite: lange Listen zeigen die groessten Eintraege und "+ N weitere".
+const BAR_LIMIT = 6;
 
 const esc = value => Utils.esc(value);
 const n = value => new Intl.NumberFormat(Lang.current === 'en' ? 'en-GB' : 'de-DE').format(Number(value) || 0);
@@ -41,12 +46,46 @@ async function load() {
 }
 
 const kpi = (label, value, note = '', tone = '') => `<div class="mon-kpi${tone ? ` is-${tone}` : ''}"><span>${esc(label)}</span><strong>${esc(value)}</strong>${note ? `<small>${esc(note)}</small>` : ''}</div>`;
-function bars(rows, { labelOf = row => row.key, toneOf = () => '' } = {}) {
+function bars(rows, { labelOf = row => row.key, toneOf = () => '', limit = BAR_LIMIT } = {}) {
     if (!rows.length) return `<p class="hint">${esc(Lang.t('monitoringNothing'))}</p>`;
     const max = Math.max(1, ...rows.map(row => row.count));
-    return `<ul class="mon-bars">${rows.map(row => `<li class="mon-bar"><span class="mon-bar-label" title="${esc(labelOf(row))}">${esc(labelOf(row))}</span>
+    const shown = rows.length > limit ? rows.slice(0, limit - 1) : rows;
+    const rest = rows.slice(shown.length);
+    const more = rest.length ? `<li class="mon-bar-more">${esc(Lang.format('monitoringMore', { count: rest.length, tickets: n(rest.reduce((sum, row) => sum + row.count, 0)) }))}</li>` : '';
+    return `<ul class="mon-bars">${shown.map(row => `<li class="mon-bar"><span class="mon-bar-label" title="${esc(labelOf(row))}">${esc(labelOf(row))}</span>
         <span class="mon-bar-track"><span class="mon-bar-fill${Utils.esc(toneOf(row) ? ` tone-${toneOf(row)}` : '')}" data-width="${(row.count / max) * 100}"></span></span>
-        <span class="mon-bar-value">${n(row.count)}</span></li>`).join('')}</ul>`;
+        <span class="mon-bar-value">${n(row.count)}</span></li>`).join('')}${more}</ul>`;
+}
+
+// Hintergrund wie in den Systemeinstellungen festgelegt (nicht die persoenliche Einstellung). Ein eigenes Bild wird
+// mit dem Freigabeschluessel bzw. der Anmeldung geladen und als blob:-Adresse gesetzt.
+async function applyDisplay(display = { background: 'portal' }) {
+    const signature = `${display.background}:${display.image || ''}`;
+    if (signature === appliedDisplay || !portalSettings) return;
+    appliedDisplay = signature;
+    const base = { ...portalSettings };
+    let next = base;
+    if (display.background === 'stars') next = { ...base, bgType: 'default', bgValue: '' };
+    else if (display.background === 'plain') next = { ...base, bgType: 'plain', bgValue: '' };
+    else if (display.background.startsWith('bg-')) next = { ...base, bgType: 'class', bgValue: display.background };
+    else if (display.background === 'image' && display.image) {
+        const res = await fetch('/api/v2/monitoring/background', { credentials: key ? 'omit' : 'same-origin', ...(key ? { headers: { 'x-monitoring-key': key } } : {}) }).catch(() => null);
+        const blob = res?.ok ? await res.blob().catch(() => null) : null;
+        if (blob && /^image\/(png|jpeg)$/.test(blob.type)) {
+            if (backgroundUrl) URL.revokeObjectURL(backgroundUrl);
+            backgroundUrl = URL.createObjectURL(blob);
+            next = { ...base, bgType: 'image', bgValue: backgroundUrl };
+        }
+    }
+    Settings.apply(next);
+    if (next.bgType === 'plain') {
+        document.body.style.background = '';
+        const stars = q('#stars');
+        if (stars) stars.style.display = 'none';
+    }
+    // Settings.apply setzt die Klassen des body zurueck.
+    document.body.classList.add('mon-body');
+    if (key) document.body.classList.add('mon-public');
 }
 
 // Balkendiagramm der letzten 14 Tage: neu (links) und geschlossen (rechts) je Tag.
@@ -75,6 +114,10 @@ function render(payload) {
     const t = s.tickets;
     const sla = t.last30.withDeadline ? Math.round((t.last30.deadlineMet / t.last30.withDeadline) * 100) : null;
     const updated = new Date(s.generatedAt).toLocaleTimeString(Lang.current === 'en' ? 'en-GB' : 'de-DE', { hour: '2-digit', minute: '2-digit' });
+    applyDisplay(payload.display);
+    // Unterste Reihe: so viele Felder, wie es gibt, gleich breit.
+    const lastRow = 2 + (s.staff ? 1 : 0) + (s.system ? 1 : 0);
+    const rowClass = `is-span-${12 / lastRow}`;
     q('#mon-portal').textContent = payload.portal || Lang.t('monitoringTitle');
     document.title = `${payload.portal ? `${payload.portal} | ` : ''}${Lang.t('monitoringTitle')}`;
     q('#mon-root').innerHTML = `
@@ -93,24 +136,24 @@ function render(payload) {
             ${sla !== null ? kpi(Lang.t('monitoringSlaMet'), `${sla} %`, Lang.t('monitoringLast30'), sla >= 90 ? 'ok' : sla >= 70 ? 'warn' : 'bad') : ''}
         </section>
         <div class="mon-grid">
-            <section class="mon-panel"><h2>${esc(Lang.t('monitoringByStatus'))}</h2>${bars(t.byStatus, { labelOf: row => Lang.status(row.key), toneOf: row => STATUS_TONE[row.key] || (row.key.startsWith('Warten') ? 'wait' : '') })}</section>
-            <section class="mon-panel"><h2>${esc(Lang.t('monitoringTrend'))}</h2>${chart(t.daily)}</section>
+            <section class="mon-panel is-span-4"><h2>${esc(Lang.t('monitoringByStatus'))}</h2>${bars(t.byStatus, { labelOf: row => Lang.status(row.key), toneOf: row => STATUS_TONE[row.key] || (row.key.startsWith('Warten') ? 'wait' : '') })}</section>
+            <section class="mon-panel is-span-8 mon-trend"><h2>${esc(Lang.t('monitoringTrend'))}</h2>${chart(t.daily)}</section>
             <section class="mon-panel is-third"><h2>${esc(Lang.t('monitoringByPriority'))}</h2>${bars(t.byPriority, { labelOf: row => Lang.prio(row.key) })}</section>
             <section class="mon-panel is-third"><h2>${esc(Lang.t('monitoringByCategory'))}</h2>${bars(t.byCategory, { labelOf: row => row.key || Lang.t('monitoringNoCategory') })}</section>
             <section class="mon-panel is-third"><h2>${esc(Lang.t('monitoringByGroup'))}</h2>${bars(t.byGroup, { labelOf: row => row.key || Lang.t('monitoringNoGroup') })}</section>
-            <section class="mon-panel"><h2>${esc(Lang.t('monitoringAge'))}</h2>${bars([
+            <section class="mon-panel ${rowClass}"><h2>${esc(Lang.t('monitoringAge'))}</h2>${bars([
                 { key: Lang.t('monitoringAgeDay'), count: t.age.day }, { key: Lang.t('monitoringAgeWeek'), count: t.age.week },
                 { key: Lang.t('monitoringAgeMonth'), count: t.age.month }, { key: Lang.t('monitoringAgeOlder'), count: t.age.older }])}
                 <p class="hint">${esc(Lang.format('monitoringOldest', { age: duration(t.oldestOpenSeconds) }))}</p></section>
-            <section class="mon-panel"><h2>${esc(Lang.t('monitoringLast30Title'))}</h2><dl class="mon-facts">
+            <section class="mon-panel ${rowClass}"><h2>${esc(Lang.t('monitoringLast30Title'))}</h2><dl class="mon-facts">
                 <div><dt>${esc(Lang.t('monitoringCreated'))}</dt><dd>${n(t.last30.created)}</dd></div>
                 <div><dt>${esc(Lang.t('monitoringClosed'))}</dt><dd>${n(t.last30.closed)}</dd></div>
                 ${s.satisfaction ? `<div><dt>${esc(Lang.t('monitoringSatisfaction'))}</dt><dd>${Utils.esc(s.satisfaction.average === null ? '–' : `${String(s.satisfaction.average).replace('.', Lang.current === 'en' ? '.' : ',')} / 5`)}</dd></div>` : ''}
                 ${s.devices ? `<div><dt>${esc(Lang.t('monitoringDevicesMaintenance'))}</dt><dd>${n(s.devices.maintenance)}</dd></div>
                     <div><dt>${esc(Lang.t('monitoringDevicesDefective'))}</dt><dd>${n(s.devices.defective)}</dd></div>
                     <div><dt>${esc(Lang.t('monitoringDevicesOverdue'))}</dt><dd>${n(s.devices.maintenanceOverdue)}</dd></div>` : ''}</dl></section>
-            ${s.staff ? `<section class="mon-panel"><h2>${esc(Lang.t('monitoringByStaff'))}</h2>${bars(s.staff)}</section>` : ''}
-            ${s.system ? `<section class="mon-panel"><h2>${esc(Lang.t('monitoringSystem'))}</h2><dl class="mon-facts">
+            ${s.staff ? `<section class="mon-panel ${rowClass}"><h2>${esc(Lang.t('monitoringByStaff'))}</h2>${bars(s.staff)}</section>` : ''}
+            ${s.system ? `<section class="mon-panel ${rowClass}"><h2>${esc(Lang.t('monitoringSystem'))}</h2><dl class="mon-facts">
                 <div><dt>${esc(Lang.t('monitoringUptime'))}</dt><dd>${esc(duration(s.system.uptimeSeconds))}</dd></div>
                 <div><dt>${esc(Lang.t('monitoringMailQueued'))}</dt><dd>${n(s.system.mailQueued)}</dd></div>
                 <div><dt>${esc(Lang.t('monitoringMailFailed'))}</dt><dd>${n(s.system.mailFailed)}</dd></div>
@@ -124,7 +167,7 @@ function render(payload) {
 }
 
 function renderError(result) {
-    const text = result.status === 401 && key ? 'monitoringKeyInvalid' : result.status === 403 ? 'monitoringNoPermission' : 'monitoringLoadFailed';
+    const text = result.error === 'module_disabled' ? 'monitoringDisabled' : result.status === 401 && key ? 'monitoringKeyInvalid' : result.status === 403 ? 'monitoringNoPermission' : 'monitoringLoadFailed';
     q('#mon-root').innerHTML = `<section class="card asset-card mon-error">${Icon('circle-alert', 20)} <strong>${esc(Lang.t(text))}</strong></section>`;
     if (window.lucide) lucide.createIcons();
 }
@@ -140,7 +183,9 @@ async function refresh() {
 
 document.addEventListener('DOMContentLoaded', async () => {
     await Lang.init();
-    Settings.apply(await Store.getSettings());
+    portalSettings = await Store.getSettings();
+    Settings.apply(portalSettings);
+    document.body.classList.add('mon-body');
     if (key) {
         document.body.classList.add('mon-public');
     } else {

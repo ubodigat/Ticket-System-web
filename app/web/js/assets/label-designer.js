@@ -99,19 +99,45 @@ export async function renderLabels(root) {
     icons();
 }
 
+// Auswahl der Standorte; gedruckt wird ueber das Drucker-Symbol im Kopf des Dialogs.
 function pickLocations(done) {
-    const modal = dialog({
-        id: 'asset-location-pick', icon: 'map-pin', size: 'md', title: Lang.t('assetPrintLocationLabels'),
-        body: `<div class="asset-check-list">${treeOrder(A.locations.filter(place => !place.archived)).map(({ node, depth }) => `
-            <label class="asset-check-item asset-depth-${Math.min(depth, 6)}"><input type="checkbox" value="${esc(node.id)}"><span>${esc(node.name)}${node.code ? ` <code>${esc(node.code)}</code>` : ''}</span></label>`).join('') || `<p class="hint">${esc(Lang.t('assetNoLocations'))}</p>`}</div>
-            <div class="modal-footer modal-footer-visible"><button type="button" class="btn-primary" id="lp-go">${Icon('printer', 15)}<span>${esc(Lang.t('assetContinue'))}</span></button></div>`
-    });
-    modal.querySelector('#lp-go').onclick = () => {
-        const ids = [...modal.querySelectorAll('input:checked')].map(box => box.value);
-        if (!ids.length) return UI.toast(Lang.t('assetNothingSelected'));
+    const places = treeOrder(A.locations.filter(place => !place.archived));
+    const go = () => {
+        const ids = [...modal.querySelectorAll('[data-location]:checked')].map(box => box.value);
+        if (!ids.length) return UI.toast(Lang.t('assetNoLocationSelected'));
         modal.remove();
         done(ids);
     };
+    const modal = dialog({
+        id: 'asset-location-pick', icon: 'map-pin', size: 'md', title: Lang.t('assetPrintLocationLabels'),
+        headerButtons: places.length ? [{ id: 'lp-go', icon: 'printer', title: Lang.t('assetPrintSelectedLocations'), onClick: go }] : [],
+        body: places.length ? `<div class="asset-pick">
+            <div class="asset-pick-bar">
+                <label class="asset-pick-all"><input type="checkbox" id="lp-all"><span>${esc(Lang.t('assetSelectAllLocations'))}</span></label>
+                <span class="asset-pick-count" id="lp-count" aria-live="polite"></span>
+            </div>
+            <div class="asset-check-list">${places.map(({ node, depth }) => `
+                <label class="asset-check-item asset-depth-${Math.min(depth, 6)}">
+                    <input type="checkbox" data-location value="${esc(node.id)}">
+                    <span class="asset-check-icon">${Icon(depth ? 'corner-down-right' : 'map-pin', 14)}</span>
+                    <span class="asset-check-name">${esc(node.name)}</span>${node.code ? `<code>${esc(node.code)}</code>` : ''}
+                </label>`).join('')}</div>
+            <p class="hint asset-pick-hint">${Icon('printer', 13)}<span>${esc(Lang.t('assetLocationPrintHint'))}</span></p>
+        </div>` : emptyState('map-pin', Lang.t('assetNoLocations'))
+    });
+    const boxes = [...modal.querySelectorAll('[data-location]')];
+    const all = modal.querySelector('#lp-all');
+    const count = modal.querySelector('#lp-count');
+    const update = () => {
+        const checked = boxes.filter(box => box.checked).length;
+        if (count) count.textContent = Lang.format('assetSelectedCount', { count: checked });
+        if (all) { all.checked = checked === boxes.length; all.indeterminate = checked > 0 && checked < boxes.length; }
+        modal.querySelector('#lp-go')?.classList.toggle('is-ready', checked > 0);
+    };
+    boxes.forEach(box => box.addEventListener('change', update));
+    all?.addEventListener('change', () => { boxes.forEach(box => { box.checked = all.checked; }); update(); });
+    update();
+    icons();
 }
 
 function openNewTemplate() {

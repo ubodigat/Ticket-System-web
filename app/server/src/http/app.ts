@@ -18,6 +18,8 @@ import type { Env } from '../config/env.js';
 import type { Database } from '../db/types.js';
 import type { KeyProvider } from '../crypto/keyProvider.js';
 import { registerHealthRoutes } from './routes/health.js';
+import { registerAppInfoRoutes } from './routes/appInfo.js';
+import { registerIdempotency } from './idempotency.js';
 import { registerSetupRoutes } from './routes/setup.js';
 import { registerAuthRoutes } from './routes/auth.js';
 import { csrfCookieName, csrfCookieOptions, sessionCookieName } from './cookies.js';
@@ -204,7 +206,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
         return;
       }
       const dbSession = await deps.db.selectFrom('sessions')
-        .select(['revoked_at', 'expires_at', 'last_seen_at'])
+        .select(['revoked_at', 'expires_at', 'last_seen_at', 'user_agent'])
         .where('id', '=', parsed.sid)
         .where('user_id', '=', parsed.uid)
         .executeTakeFirst();
@@ -237,7 +239,10 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
         req.ticketSession = null;
         return;
       }
-      req.ticketSession = { uid: parsed.uid, username: row.username, role: row.role };
+      req.ticketSession = {
+        uid: parsed.uid, username: row.username, role: row.role,
+        client: /^ubodigat-Ticket-App\/[^\s]+ \((Android|iOS)\)$/.test(dbSession.user_agent ?? '') ? 'mobile' : 'web'
+      };
       req.csrfToken = csrfTokenFor(deps.env.COOKIE_SECRET, parsed.sid);
       // Fehlt das Token im Browser oder gehoert es zu einer anderen Sitzung, beim naechsten Lesen neu setzen.
       if (!MUTATING_METHODS.has(req.method) && req.cookies[csrfCookieName(req)] !== req.csrfToken) {
@@ -299,8 +304,11 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   // Ticket-Zugriff serverseitig fuer jede Route unter /api/v2/tickets/:id, alle Rollen
   // (domain/ticketAccess.ts ticketRouteGuard).
   app.addHook('preHandler', ticketRouteGuard(deps.db));
+  // Nach der Zugriffspruefung: eine wiederholte Antwort bekommt nur, wer die Route auch jetzt noch nutzen darf.
+  registerIdempotency(app, { env: deps.env, keyProvider: deps.keyProvider });
 
   registerHealthRoutes(app);
+  registerAppInfoRoutes(app);
   registerSetupRoutes(app, { env: deps.env, keyProvider: deps.keyProvider, server });
   registerAuthRoutes(app, { env: deps.env, keyProvider: deps.keyProvider });
 
@@ -351,7 +359,7 @@ declare module 'fastify' {
     db: Kysely<Database>;
   }
   interface FastifyRequest {
-    ticketSession: { uid: string; username: string; role: 'user' | 'admin' | 'superadmin' } | null;
+    ticketSession: { uid: string; username: string; role: 'user' | 'admin' | 'superadmin'; client?: 'web' | 'mobile' } | null;
     // Optionale Zusatzangaben fuer das Systemprotokoll (z.B. Ticketnummer eines neu angelegten Tickets).
     auditDetail: Record<string, unknown> | null;
     // Zur Sitzung gehoerendes CSRF-Token (requestGuards.ts), nur bei gueltiger Anmeldung.

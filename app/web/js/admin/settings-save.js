@@ -165,7 +165,7 @@ export async function saveSystemSettings(modal, { isSuper, can }) {
                 priorityMode: q('input[name="sys-prio-mode"]:checked')?.value === 'priority' ? 'priority' : 'impact',
                 showServiceBar: q('#sys-show-service-bar').checked
             },
-            modules: { sla: q('#sys-module-sla').checked, approvals: q('#sys-module-approvals').checked, ...moduleToggles() },
+            modules: { sla: q('#sys-module-sla').checked, approvals: q('#sys-module-approvals').checked, monitoring: q('#sys-module-monitoring').checked, ...moduleToggles() },
             ...readModuleSettings(modal),
             approvalWorkflow: {
                 enabled: q('#sys-appr-enabled').checked,
@@ -183,7 +183,6 @@ export async function saveSystemSettings(modal, { isSuper, can }) {
         if (!allowed.has('portalName')) delete payload.portalName;
         // Nur Kategorien/Tipps freigegeben: die speichern sofort, hier gibt es nichts zu senden.
         if (!Object.keys(payload.config).length && payload.companyName === undefined && payload.portalName === undefined) {
-            modal.classList.remove('open');
             return UI.toast(Lang.t('systemSettingsSaved'));
         }
     }
@@ -217,12 +216,12 @@ export async function saveSystemSettings(modal, { isSuper, can }) {
         Settings.apply(await Store.getSettings());
     }
     if (isSuper) {
-        Store.applyModules({ sla: q('#sys-module-sla').checked, approvals: q('#sys-module-approvals').checked, ...moduleToggles() });
+        Store.applyModules({ sla: q('#sys-module-sla').checked, approvals: q('#sys-module-approvals').checked, monitoring: q('#sys-module-monitoring').checked, ...moduleToggles() });
         AdminBoard.applyModuleNavigation?.();
         await AdminBoard.renderAnnouncementBanners?.();
     }
     if (q('.kanban-board')) await AdminBoard.render();
     if (q('#user-tickets')) await UserDash.renderList();
-    modal.classList.remove('open');
+    // Der Dialog bleibt offen: Man kann direkt weiter einstellen; geschlossen wird ueber das X.
     UI.toast(Lang.t('systemSettingsSaved'));
 }

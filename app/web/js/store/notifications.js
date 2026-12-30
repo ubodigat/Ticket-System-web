@@ -90,11 +90,12 @@ Object.assign(Store, {
         const policy = await Store.getNotifPolicy();
         const role = Store.roleGroup(user);
         const rule = policy[type]?.[role];
-        if (!rule) return { app: true, email: false };
+        if (!rule) return { app: true, email: false, mobile: true };
         const personal = user?.notifPrefs?.[type] || {};
         return {
             app: rule.appLocked ? rule.defaultApp : (typeof personal.app === 'boolean' ? personal.app : rule.defaultApp),
-            email: rule.emailLocked ? rule.defaultEmail : (typeof personal.email === 'boolean' ? personal.email : rule.defaultEmail)
+            email: rule.emailLocked ? rule.defaultEmail : (typeof personal.email === 'boolean' ? personal.email : rule.defaultEmail),
+            mobile: rule.mobileLocked ? rule.defaultMobile !== false : (typeof personal.mobile === 'boolean' ? personal.mobile : rule.defaultMobile !== false)
         };
     },
 
@@ -113,7 +114,7 @@ Object.assign(Store, {
             const person = users.find(u => u.username === username);
             if (!person) continue;
             const pref = await Store.resolveNotifPref(person, type);
-            if (pref.app) allowed.push(person.id);
+            if (pref.app || pref.email || pref.mobile) allowed.push(person.id);
         }
         if (!allowed.length) return;
         await fetch('/api/v2/notifications', {

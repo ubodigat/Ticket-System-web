@@ -38,7 +38,7 @@ Object.assign(AdminBoard, {
                 <div id="cat-auto-group"></div>
             </div>
             <label class="check-row"><input type="checkbox" id="cat-show-portal"${category?.showInPortal === false ? '' : ' checked'}><span class="check-text"><strong>${Lang.t('showInServiceBar')}</strong><span>${Lang.t('showInServiceBarHint')}</span></span></label>
-            ${category ? `<div class="setting-row"><span class="hint">${Utils.esc(Lang.format((category.faq?.items?.length || 0) === 1 ? 'faqTipCountOne' : 'faqTipCount', { count: category.faq?.items?.length || 0 }))}</span>
+            ${category ? `<div class="setting-row cat-faq-row"><span class="hint">${Utils.esc(Lang.format((category.faq?.items?.length || 0) === 1 ? 'faqTipCountOne' : 'faqTipCount', { count: category.faq?.items?.length || 0 }))}</span>
                 <button type="button" class="btn-secondary btn-sm" id="cat-edit-faq">${Icon('lightbulb', 15)}${Lang.t('faqEdit')}</button></div>` : ''}
             <div class="field field-wide">
                 <label>${Lang.t('customFieldsForCategory')}</label>

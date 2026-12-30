@@ -331,7 +331,7 @@ body.no-avatars .tl-avatar-slot { display: none; }
 .module-card.is-upcoming { cursor: default; opacity: .6; }
 .module-off-sla [data-module="sla"], .module-off-approvals [data-module="approvals"], .module-off-devices [data-module="devices"],
 .module-off-satisfaction [data-module="satisfaction"], .module-off-announcements [data-module="announcements"],
-.module-off-secrets [data-module="secrets"] { display: none !important; }
+.module-off-secrets [data-module="secrets"], .module-off-monitoring [data-module="monitoring"] { display: none !important; }
 .code-copy { position: relative; }
 .code-copy .update-guide-code { padding-right: 44px; }
 .code-copy > .code-copy-btn { position: absolute; top: 6px; right: 6px; background: var(--card-bg); }

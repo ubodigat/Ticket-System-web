@@ -12,9 +12,15 @@ Contributors: see CONTRIBUTORS.md and CHANGES.md.
 import { q, Icon, Utils } from './utils.js';
 import { Lang } from './lang.js';
 import { UI } from './ui.js';
+import { Store } from './store.js';
 
 const t = (key, values) => Utils.esc(values ? Lang.format(key, values) : Lang.t(key));
 const KINDS = { discord: 'message-circle', slack: 'hash', teams: 'users', generic: 'webhook' };
+// Beispiel-Adresse je Dienst als Platzhalter (nur das Format, keine echte Adresse).
+const URL_EXAMPLES = {
+    discord: 'https://discord.com/api/webhooks/…', slack: 'https://hooks.slack.com/services/…',
+    teams: 'https://….logic.azure.com/workflows/…', generic: 'https://example.com/webhook'
+};
 const EVENTS = ['ticket.created', 'ticket.status_changed', 'ticket.closed', 'ticket.assigned', 'ticket.sla_breached', 'asset.reminder', 'system.alert', 'daily.summary'];
 const PRIORITIES = ['Niedrig', 'Normal', 'Hoch', 'Kritisch'];
 const ERRORS = {
@@ -40,10 +46,48 @@ const api = {
     test: id => request('POST', `/api/v2/webhooks/${encodeURIComponent(id)}/test`, {}),
     retry: id => request('POST', `/api/v2/webhook-deliveries/${encodeURIComponent(id)}/retry`, {}),
     share: body => request('PUT', '/api/v2/monitoring/share', body),
+    display: body => request('PUT', '/api/v2/monitoring/display', body),
     unshare: () => request('DELETE', '/api/v2/monitoring/share')
 };
 
 let deps = null;
+
+// Hintergrund der Monitoring-Seite (Server: domain/monitoringDisplay.ts).
+const BACKGROUNDS = [['portal', 'monitoringBgPortal'], ['stars', 'monitoringBgStars'], ['plain', 'monitoringBgPlain'], ['bg-aurora', null],
+    ['bg-nebula', 'bgPresetNebula'], ['bg-ocean', 'bgPresetOcean'], ['bg-forest', 'bgPresetForest'], ['bg-ember', 'bgPresetEmber'],
+    ['bg-sand', 'bgPresetSand'], ['bg-graphite', 'bgPresetGraphite'], ['image', 'monitoringBgImage']];
+const BACKGROUND_MAX_BYTES = 10 * 1024 * 1024;
+let display = { background: 'portal', imageUploadId: null };
+
+function renderDisplay() {
+    const select = q('#wh-mon-bg');
+    if (!select) return;
+    select.value = display.background;
+    q('#wh-mon-bg-image').hidden = display.background !== 'image';
+    q('#wh-mon-bg-state').textContent = Lang.t(display.imageUploadId ? 'monitoringBgImageSet' : 'monitoringBgImageMissing');
+}
+
+async function saveDisplay(next) {
+    const result = await api.display(next);
+    if (!result.ok) { UI.toast(Lang.t(result.error === 'invalid_background' ? 'monitoringBgImageInvalid' : 'saveFailed')); renderDisplay(); return false; }
+    display = { background: next.background, imageUploadId: next.background === 'image' ? next.imageUploadId : null };
+    renderDisplay();
+    UI.toast(Lang.t('monitoringBgSaved'));
+    return true;
+}
+
+async function uploadBackground(file) {
+    if (!['image/png', 'image/jpeg'].includes(file.type)) return UI.toast(Lang.t('monitoringBgImageType'));
+    if (file.size > BACKGROUND_MAX_BYTES) return UI.toast(Lang.t('monitoringBgImageTooLarge'));
+    q('#wh-mon-bg-state').textContent = Lang.t('monitoringBgUploading');
+    try {
+        const saved = await Store.saveChunkedAttachment(file, { purpose: 'monitoring_background' });
+        await saveDisplay({ background: 'image', imageUploadId: saved.id });
+    } catch (error) {
+        UI.toast(Store.uploadErrorMessage(Object.assign(error || {}, { fileName: file.name })));
+        renderDisplay();
+    }
+}
 
 function stateHtml(hook) {
     if (!hook.active) return `<span class="wh-state">${Icon('pause', 12)}${t('webhookInactive')}</span>`;
@@ -86,6 +130,7 @@ async function render() {
                 <td>${entry.failed_at ? `<button type="button" class="btn-ghost btn-sm" data-retry="${Utils.esc(entry.id)}">${Icon('rotate-ccw', 13)}${t('webhookRetry')}</button>` : ''}</td></tr>`).join('')}</tbody></table></div></details>` : ''}`;
     q('#wh-share-state').textContent = Lang.t(data.monitoring.public_enabled ? 'monitoringShareOn' : 'monitoringShareOff');
     q('#wh-unshare').hidden = !data.monitoring.public_enabled;
+    if (data.monitoring.display) { display = data.monitoring.display; renderDisplay(); }
     box.querySelector('#wh-add').onclick = () => openEditor(null);
     box.querySelectorAll('.wh-item').forEach(item => {
         const hook = data.webhooks.find(entry => entry.id === item.dataset.id);
@@ -136,7 +181,7 @@ function openEditor(hook) {
                 <div class="field"><label for="wh-kind">${t('webhookKind')}</label><select id="wh-kind">${Object.keys(KINDS).map(kind => `<option value="${kind}"${kind === h.kind ? ' selected' : ''}>${t(`webhookKind_${kind}`)}</option>`).join('')}</select></div>
             </div>
             <div class="field"><label for="wh-url">${t('webhookUrl')}</label><input id="wh-url" type="url" maxlength="2048" autocomplete="off" spellcheck="false"
-                placeholder="${editing ? t('webhookUrlKeep') : 'https://discord.com/api/webhooks/…'}"><p class="hint" id="wh-url-hint"></p></div>
+                placeholder="${editing ? t('webhookUrlKeep') : Utils.esc(URL_EXAMPLES[h.kind] || URL_EXAMPLES.generic)}"><p class="hint" id="wh-url-hint"></p></div>
             <div class="field" id="wh-secret-field"><label for="wh-secret">${t('webhookSecret')}</label><input id="wh-secret" type="password" maxlength="200" autocomplete="new-password"
                 placeholder="${t(editing && h.has_secret ? 'webhookSecretKeep' : 'webhookSecretAuto')}"><p class="hint">${t('webhookSecretHint')}</p></div>
             <div class="settings-section-title">${t('webhookEvents')}</div>
@@ -158,6 +203,8 @@ function openEditor(hook) {
         const kind = form.querySelector('#wh-kind').value;
         form.querySelector('#wh-secret-field').hidden = kind !== 'generic';
         form.querySelector('#wh-url-hint').textContent = Lang.t(`webhookUrlHint_${kind}`);
+        // Beim Bearbeiten bleibt "leer lassen = unveraendert" stehen; sonst passt der Platzhalter zum gewaehlten Dienst.
+        if (!editing) form.querySelector('#wh-url').placeholder = URL_EXAMPLES[kind] || URL_EXAMPLES.generic;
         form.querySelector('#wh-hour-field').hidden = !form.querySelector('.wh-events input[value="daily.summary"]').checked;
     };
     form.querySelector('#wh-kind').onchange = sync;
@@ -205,6 +252,7 @@ function showSecret(secret) {
 
 export const WebhookSettings = {
     markup: () => `
+        <div data-module="monitoring">
         <div class="settings-section-title">${Icon('activity', 15)}${t('monitoringTitle')}</div>
         <p class="hint">${t('monitoringSettingsHint')}</p>
         <div class="setting-row"><a class="btn-secondary btn-sm" href="monitoring.html" target="_blank" rel="noopener">${Icon('external-link', 15)}${t('monitoringOpenPage')}</a></div>
@@ -215,6 +263,14 @@ export const WebhookSettings = {
             <button type="button" class="btn-ghost btn-sm" id="wh-unshare" hidden>${Icon('link-2-off', 15)}${t('monitoringShareRemove')}</button></div>
         <div class="monitoring-link-box" id="wh-share-link" hidden><input type="text" readonly id="wh-share-url" aria-label="${t('monitoringShareTitle')}">
             <button type="button" class="btn-secondary btn-sm" id="wh-share-copy">${Icon('copy', 15)}${t('copyToClipboard')}</button></div>
+        <div class="settings-section-title">${Icon('image', 15)}${t('monitoringBgTitle')}</div>
+        <p class="hint">${t('monitoringBgHint')}</p>
+        <div class="form-grid"><div class="field"><label for="wh-mon-bg">${t('monitoringBgLabel')}</label><select id="wh-mon-bg">${BACKGROUNDS.map(([value, label]) =>
+            `<option value="${value}">${label ? t(label) : 'Aurora'}</option>`).join('')}</select></div></div>
+        <div class="setting-row" id="wh-mon-bg-image" hidden><span class="hint" id="wh-mon-bg-state" role="status"></span>
+            <label class="btn-secondary btn-sm" for="wh-mon-bg-file">${Icon('image-up', 15)}<span>${t('monitoringBgUpload')}</span></label>
+            <input type="file" id="wh-mon-bg-file" accept="image/png,image/jpeg"></div>
+        </div>
         <div class="settings-section-title">${Icon('webhook', 15)}${t('webhookTitle')}</div>
         <p class="hint">${t('webhookHint')}</p>
         <p class="hint">${t('webhookPrivacyHint')}</p>
@@ -232,6 +288,17 @@ export const WebhookSettings = {
             render();
         };
         q('#wh-share-copy').onclick = () => UI.copyText(q('#wh-share-url').value);
+        q('#wh-mon-bg').onchange = async event => {
+            const background = event.target.value;
+            // Eigenes Bild: erst nach dem Hochladen speichern (ohne Bild bleibt die bisherige Einstellung).
+            if (background === 'image' && !display.imageUploadId) { q('#wh-mon-bg-image').hidden = false; q('#wh-mon-bg-state').textContent = Lang.t('monitoringBgImageMissing'); return; }
+            await saveDisplay({ background, imageUploadId: background === 'image' ? display.imageUploadId : null });
+        };
+        q('#wh-mon-bg-file').onchange = event => {
+            const file = event.target.files?.[0];
+            event.target.value = '';
+            if (file) uploadBackground(file);
+        };
         q('#wh-unshare').onclick = () => UI.confirm(Lang.t('monitoringShareRemoveConfirm'), async () => {
             const result = await api.unshare();
             if (!result.ok) return UI.toast(errorText(result.error));

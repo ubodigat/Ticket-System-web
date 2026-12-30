@@ -235,6 +235,14 @@ export interface TicketTimeEntriesTable {
 }
 
 export interface UserPreferencesTable { user_id: string; value_enc: Buffer; }
+export interface IdempotencyKeysTable {
+  user_id: string;
+  idem_key: string;
+  fingerprint: string;
+  status: ColumnType<number | null, number | null | undefined, number | null>;
+  response_enc: ColumnType<Buffer | null, Buffer | null | undefined, Buffer | null>;
+  created_at: ColumnType<Date, Date | undefined, never>;
+}
 export interface TicketWorkTimersTable {
   user_id: string;
   id: string;
@@ -242,6 +250,8 @@ export interface TicketWorkTimersTable {
   todo_id: Nullable<string>;
   started_at: ColumnType<Date, Date, never>;
   stopped_at: ColumnType<Date | null, Date | null, Date | null>;
+  paused_at: ColumnType<Date | null, Date | null | undefined, Date | null>;
+  paused_ms: ColumnType<number, number | undefined, number>;
 }
 
 export interface TextBlocksTable {
@@ -482,6 +492,8 @@ export interface NotificationsTable {
   ticket_number: Nullable<string>;
   message: Nullable<Buffer>;
   is_read: ColumnType<boolean, boolean, boolean>;
+  web_enabled: Generated<boolean>;
+  mobile_enabled: Generated<boolean>;
   created_at: CreatedAt;
 }
 
@@ -690,6 +702,7 @@ export interface Database {
   mfa_devices: { token_hash: string; user_id: string; verified_at: ColumnType<Date, Date, Date> };
   mfa_recovery_codes: { user_id: string; code_hash: string };
   ticket_work_timers: TicketWorkTimersTable;
+  idempotency_keys: IdempotencyKeysTable;
   attachments: AttachmentsTable;
   kb_article_attachments: KbArticleAttachmentsTable;
   ticket_audit_log: TicketAuditLogTable;

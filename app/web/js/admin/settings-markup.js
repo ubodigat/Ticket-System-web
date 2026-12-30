@@ -225,8 +225,6 @@ export const settingsMarkup = () => `
                         </div>
 
                         <div id="sys-update" class="tab-content">
-                            <div class="settings-section-title">${Lang.t('sysInfoTitle')}</div>
-                            <div id="sys-info"><div class="empty-state compact">${Lang.t('notCheckedYet')}</div></div>
                             <div class="settings-section-title">${Lang.t('update')}</div>
                             <div class="update-status" id="sys-update-status">
                                 <div class="empty-state compact">${Lang.t('notCheckedYet')}</div>
@@ -236,6 +234,8 @@ export const settingsMarkup = () => `
                                 <button class="btn-primary" id="sys-update-run" type="button" hidden>${Icon('download-cloud', 16)}${Lang.t('updRunNow')}</button>
                             </div>
                             <div id="sys-update-guide">${AdminBoard.updateGuideMarkup()}</div>
+                            <div class="settings-section-title">${Lang.t('sysInfoTitle')}</div>
+                            <div id="sys-info"><div class="empty-state compact">${Lang.t('notCheckedYet')}</div></div>
                         </div>
 
                         <!-- LDAP -->
@@ -394,6 +394,7 @@ export const settingsMarkup = () => `
                             <div class="module-search">${Icon('search', 16)}<input type="search" id="sys-module-search" class="section-search" placeholder="${Lang.t('moduleSearchPlaceholder')}" aria-label="${Lang.t('moduleSearchPlaceholder')}"></div>
                             <div class="module-list">
                                 <label class="module-card"><input type="checkbox" id="sys-module-sla"><span class="module-icon">${Icon('timer', 20)}</span><span class="module-text"><strong>${Lang.t('moduleSla')}</strong><span>${Lang.t('moduleSlaHint')}</span></span><span class="module-switch" aria-hidden="true"></span></label>
+                                <label class="module-card"><input type="checkbox" id="sys-module-monitoring"><span class="module-icon">${Icon('activity', 20)}</span><span class="module-text"><strong>${Lang.t('moduleMonitoring')}</strong><span>${Lang.t('moduleMonitoringHint')}</span></span><span class="module-switch" aria-hidden="true"></span></label>
                                 <label class="module-card"><input type="checkbox" id="sys-module-approvals"><span class="module-icon">${Icon('badge-check', 20)}</span><span class="module-text"><strong>${Lang.t('moduleApprovals')}</strong><span>${Lang.t('moduleApprovalsHint')}</span></span><span class="module-switch" aria-hidden="true"></span></label>
                                 ${moduleCardsMarkup()}
                             </div>
