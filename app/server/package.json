@@ -25,7 +25,7 @@
     "file-type": "^22.4.0",
     "jsqr": "1.4.0",
     "kysely": "^0.29.10",
-    "ldapts": "^9.3.6",
+    "ldapts": "^9.3.11",
     "mysql2": "^3.27.0",
     "nodemailer": "^10.6.10",
     "otpauth": "^9.6.0",
