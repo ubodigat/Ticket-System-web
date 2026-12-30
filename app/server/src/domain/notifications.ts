@@ -30,10 +30,10 @@ export async function notifyUser(deps: NotifyDeps, params: NotifyParams, log?: F
     .where('id', '=', params.recipientUserId).executeTakeFirst();
   if (!recipient || recipient.account_archived || recipient.locked_permanent || isAccountExpired(recipient.account_valid_until)) return;
   const prefs = await resolveNotificationPrefs(deps.db, recipient, params.type);
-  if (!prefs.app && !prefs.email) return;
+  if (!prefs.app && !prefs.email && !prefs.mobile) return;
   const lang = await userLanguage(deps, recipient.id);
   const text = localize(params.message, lang);
-  if (prefs.app) {
+  if (prefs.app || prefs.mobile) {
     const id = randomUUID();
     const dek = await ensureDek(deps.db, deps.keyProvider, 'notifications.message');
     const message = fieldCipher.encryptField(text, dek, {
@@ -42,7 +42,8 @@ export async function notifyUser(deps: NotifyDeps, params: NotifyParams, log?: F
     });
     await deps.db.insertInto('notifications').values({
       id, recipient_user_id: recipient.id, recipient_username: recipient.username, type: params.type,
-      ticket_id: params.ticketId ?? null, ticket_number: params.ticketNumber ?? null, message, is_read: false
+      ticket_id: params.ticketId ?? null, ticket_number: params.ticketNumber ?? null, message, is_read: false,
+      web_enabled: prefs.app, mobile_enabled: prefs.mobile
     }).execute();
   }
   if (prefs.email) {

@@ -13,6 +13,12 @@ async function request(path = '', body) {
     return value;
 }
 const pad = value => String(value).padStart(2, '0');
+// Gearbeitete Zeit ohne Pausen (abgeschlossene Pausen in paused_ms, laufende seit paused_at).
+const workedMs = (timer, now = Date.now()) => {
+    const end = timer.stopped_at ? new Date(timer.stopped_at).getTime() : now;
+    const openPause = timer.paused_at && !timer.stopped_at ? Math.max(0, now - new Date(timer.paused_at).getTime()) : 0;
+    return Math.max(0, end - new Date(timer.started_at).getTime() - Number(timer.paused_ms || 0) - openPause);
+};
 const stamp = value => `${Utils.fmtDateOnly(value)} ${Utils.fmtTimeOnly(value)}`;
 // Eintragsarten wie im Loesungs-Tab des Tickets.
 const SOLUTION_TYPES = [['Ursache', 'noteTypeCause', 'search', 'cause'], ['Maßnahme', 'noteTypeMeasure', 'wrench', 'measure'], ['Lösung', 'noteTypeSolution', 'lightbulb', 'solution']];
@@ -74,26 +80,40 @@ export const WorkTimer = {
             host.insertBefore(pill, host.firstChild);
         }
         const stopped = !!timer.stopped_at;
+        const paused = !stopped && !!timer.paused_at;
         pill.classList.toggle('is-pending', stopped);
+        pill.classList.toggle('is-paused', paused);
         const ticketEl = pill.querySelector('.work-timer-ticket');
         ticketEl.textContent = WorkTimer.ticket?.ticketNumber || '';
         ticketEl.hidden = !ticketEl.textContent;
         const timeEl = pill.querySelector('.work-timer-time');
         const update = () => {
             if (stopped) { timeEl.textContent = t('Tätigkeit dokumentieren', 'Document activity'); return; }
-            const seconds = Math.max(0, Math.floor((Date.now() - new Date(timer.started_at).getTime()) / 1000));
-            timeEl.textContent = `${pad(Math.floor(seconds / 3600))}:${pad(Math.floor(seconds / 60) % 60)}:${pad(seconds % 60)}`;
+            const seconds = Math.floor(workedMs(timer) / 1000);
+            const time = `${pad(Math.floor(seconds / 3600))}:${pad(Math.floor(seconds / 60) % 60)}:${pad(seconds % 60)}`;
+            timeEl.textContent = paused ? `${t('Pause', 'Paused')} · ${time}` : time;
         };
         update();
         const label = stopped
             ? t(`Zeiterfassung gestoppt – Tätigkeit dokumentieren (${WorkTimer.ticketLabel()})`, `Timer stopped – document activity (${WorkTimer.ticketLabel()})`)
-            : t(`Zeiterfassung läuft seit ${stamp(timer.started_at)} – ${WorkTimer.ticketLabel()}`, `Timer running since ${stamp(timer.started_at)} – ${WorkTimer.ticketLabel()}`);
+            : paused
+                ? t(`Zeiterfassung pausiert seit ${stamp(timer.paused_at)} – ${WorkTimer.ticketLabel()}`, `Timer paused since ${stamp(timer.paused_at)} – ${WorkTimer.ticketLabel()}`)
+                : t(`Zeiterfassung läuft seit ${stamp(timer.started_at)} – ${WorkTimer.ticketLabel()}`, `Timer running since ${stamp(timer.started_at)} – ${WorkTimer.ticketLabel()}`);
         pill.title = label;
         pill.setAttribute('aria-label', label);
         // Auf dem Benutzer-Dashboard gibt es kein Admin-Ticketfenster -- dann zum Admin-Board wechseln.
         pill.onclick = () => stopped ? WorkTimer.requireActivity() : timer.todo_id ? WorkTimer.toggleTarget({ todoId: timer.todo_id })
             : q('#ticket-modal') ? AdminBoard.openModal(timer.ticket_id) : window.location.assign('admin.html');
-        if (!stopped) WorkTimer.indicatorTick = setInterval(update, 1000);
+        if (!stopped && !paused) WorkTimer.indicatorTick = setInterval(update, 1000);
+    },
+    // Pause umschalten; die Pausenzeit zaehlt nicht zur gebuchten Arbeitszeit (Server rechnet verbindlich).
+    async togglePause() {
+        const timer = WorkTimer.timer;
+        if (!timer || timer.stopped_at) return;
+        WorkTimer.timer = (await request(`/${timer.id}/${timer.paused_at ? 'resume' : 'pause'}`, {})).timer;
+        WorkTimer.renderButton(); WorkTimer.renderIndicator();
+        document.dispatchEvent(new Event('work-timer-changed'));
+        UI.toast(WorkTimer.timer.paused_at ? t('Zeiterfassung pausiert.', 'Timer paused.') : t('Zeiterfassung läuft weiter.', 'Timer resumed.'));
     },
     async toggleTarget(target) {
         await WorkTimer.refresh();
@@ -120,6 +140,24 @@ export const WorkTimer = {
         button.innerHTML = Icon(timer ? 'square' : 'play', 18);
         const label = timer ? t('Zeiterfassung beenden und Tätigkeit dokumentieren', 'Stop timer and document activity') : t('Zeiterfassung starten', 'Start timer');
         button.title = label; button.setAttribute('aria-label', label);
+        // Pausieren nur fuer die laufende Zeiterfassung dieses Tickets.
+        let pause = document.querySelector('#m-work-timer-pause');
+        const canPause = !!timer && !timer.stopped_at && timer.ticket_id === ticketId;
+        if (canPause && !pause) {
+            pause = document.createElement('button'); pause.id = 'm-work-timer-pause'; pause.type = 'button'; pause.className = 'btn-ghost btn-icon';
+            button.before(pause);
+        }
+        if (!canPause) pause?.remove();
+        else {
+            const pauseLabel = timer.paused_at ? t('Zeiterfassung fortsetzen', 'Resume timer') : t('Zeiterfassung pausieren', 'Pause timer');
+            pause.innerHTML = Icon(timer.paused_at ? 'play' : 'pause', 18);
+            pause.title = pauseLabel; pause.setAttribute('aria-label', pauseLabel);
+            pause.onclick = async () => {
+                pause.disabled = true;
+                try { await WorkTimer.togglePause(); } catch (error) { UI.toast(error.message); await WorkTimer.refresh(); }
+                finally { pause.disabled = false; }
+            };
+        }
         button.onclick = async () => {
             button.disabled = true;
             try {
@@ -136,7 +174,7 @@ export const WorkTimer = {
         const overlay = document.createElement('div'); overlay.id = 'work-timer-required'; overlay.className = 'modal-overlay open work-timer-dialog';
         const start = new Date(timer.started_at);
         const end = new Date(timer.stopped_at);
-        const minutes = Math.max(1, Math.ceil((end - start) / 60000));
+        const minutes = Math.max(1, Math.ceil(workedMs(timer) / 60000));
         const period = Utils.fmtPeriod(start, end);
         overlay.innerHTML = `<form class="modal" role="dialog" aria-modal="true" aria-labelledby="work-timer-title">
             <div class="modal-header"><h3 id="work-timer-title">${Utils.esc(t('Tätigkeit dokumentieren', 'Document activity'))}</h3></div>

@@ -82,6 +82,9 @@ export const ENCRYPTED_COLUMNS: readonly EncryptedColumn[] = [
   ...['title', 'description', 'approval_text', 'custom_fields_json', 'incident_notice', 'waiting_message']
     .map(field => col(`tickets.${field}`, 'tickets', field, field)),
   col('users.preferences', 'user_preferences', 'value_enc', 'value', { key: ['user_id'] }),
+  col('idempotency_keys.response', 'idempotency_keys', 'response_enc', 'response', {
+    key: ['user_id', 'idem_key'], recordId: row => `${row.user_id}:${row.idem_key}`
+  }),
   col('users.name', 'users', 'name_enc', 'name'),
   col('users.email', 'users', 'email_enc', 'email'),
   col('users.totp_secret', 'users', 'totp_secret_enc', 'totp_secret'),

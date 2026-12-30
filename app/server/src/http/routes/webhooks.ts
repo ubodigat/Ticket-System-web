@@ -16,6 +16,7 @@ import type { Env } from '../../config/env.js';
 import type { KeyProvider } from '../../crypto/keyProvider.js';
 import { mysqlTimestamp } from '../../db/date.js';
 import { companyTimeZone } from '../../domain/slaCalendar.js';
+import { monitoringDisplayFromConfig } from '../../domain/monitoringDisplay.js';
 import { parseEvents, resolveTarget, urlHint, webhookInputSchema, WebhookError, type WebhookKind } from '../../domain/webhooks.js';
 import { deliver, webhookCipher } from '../../jobs/webhooks.js';
 import { requireSuperadmin } from './session.js';
@@ -50,10 +51,12 @@ export function registerWebhookRoutes(app: FastifyInstance, deps: { env: Env; ke
         app.db.selectFrom('webhooks').selectAll().orderBy('name', 'asc').execute(),
         app.db.selectFrom('webhook_deliveries').select(['id', 'webhook_id', 'event', 'attempts', 'next_attempt_at', 'delivered_at', 'failed_at', 'status_code', 'error', 'created_at'])
           .orderBy('created_at', 'desc').limit(40).execute(),
-        app.db.selectFrom('app_settings').select('monitoring_token_hash').where('id', '=', 1).executeTakeFirst()
+        app.db.selectFrom('app_settings').select(['monitoring_token_hash', 'config_json']).where('id', '=', 1).executeTakeFirst()
       ]);
       return reply.header('cache-control', 'no-store').send({
-        webhooks: hooks.map(present), deliveries, monitoring: { public_enabled: !!settings?.monitoring_token_hash }
+        webhooks: hooks.map(present), deliveries, monitoring: { public_enabled: !!settings?.monitoring_token_hash, display: (() => {
+          try { return monitoringDisplayFromConfig(settings?.config_json ? JSON.parse(settings.config_json) : {}); } catch { return monitoringDisplayFromConfig({}); }
+        })() }
       });
     } catch (error) { return routeError(app, reply, error); }
   });

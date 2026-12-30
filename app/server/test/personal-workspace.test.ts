@@ -3,7 +3,7 @@ import cookie from '@fastify/cookie';
 import { describe, it, expect, vi } from 'vitest';
 import { randomBytes, createHash } from 'node:crypto';
 import { registerPreferenceRoutes } from '../src/http/routes/preferences.js';
-import { registerWorkTimerRoutes, timerMinutes } from '../src/http/routes/workTimers.js';
+import { registerWorkTimerRoutes, timerMinutes, historyPage, encodeHistoryCursor, decodeHistoryCursor } from '../src/http/routes/workTimers.js';
 import { registerTodoRoutes } from '../src/http/routes/todos.js';
 import { beginAdvancedMfa, registerPasskeyRoutes } from '../src/http/routes/passkeys.js';
 import { mfaSatisfied } from '../src/domain/mfaPolicy.js';
@@ -147,6 +147,30 @@ describe('personal workspace routes', () => {
   it('rounds elapsed durations up to minutes without accepting client durations', () => {
     expect(timerMinutes(new Date(0), new Date(1))).toBe(1);
     expect(timerMinutes(new Date(0), new Date(60001))).toBe(2);
+  });
+  it('pages the merged time history newest-first with a stable cursor and only when more remain', () => {
+    const rows = [
+      { id: 'a', created_at: '2026-05-10T09:00:00.000Z', kind: 'ticket' },
+      { id: 'b', created_at: '2026-05-10T09:00:00.000Z', kind: 'todo' },
+      { id: 'c', created_at: '2026-05-11T09:00:00.000Z', kind: 'ticket' }
+    ];
+    const first = historyPage(rows, 2);
+    // Neuester zuerst; bei gleichem Zeitstempel entscheidet die id absteigend -- deterministisch ueber beide Tabellen.
+    expect(first.entries.map(r => r.id)).toEqual(['c', 'b']);
+    expect(first.next_cursor).not.toBeNull();
+    const cursor = decodeHistoryCursor(first.next_cursor);
+    expect(cursor).toMatchObject({ t: new Date('2026-05-10T09:00:00.000Z').getTime(), i: 'b' });
+    // Keine naechste Seite, wenn genau alle verbleibenden Eintraege passen.
+    expect(historyPage(rows, 3).next_cursor).toBeNull();
+    expect(historyPage(rows, 2).entries).toHaveLength(2);
+    expect(historyPage([], 50)).toEqual({ entries: [], next_cursor: null });
+  });
+  it('round-trips a history cursor and rejects malformed input', () => {
+    const encoded = encodeHistoryCursor('2026-05-10T09:00:00.000Z', 'xyz');
+    expect(decodeHistoryCursor(encoded)).toEqual({ t: new Date('2026-05-10T09:00:00.000Z').getTime(), i: 'xyz' });
+    for (const bad of [undefined, '', 'not-base64!!', Buffer.from('{}').toString('base64url'), Buffer.from('{"t":"x","i":1}').toString('base64url'), 'a'.repeat(300)]) {
+      expect(decodeHistoryCursor(bad)).toBeNull();
+    }
   });
 });
 describe('MFA policy enforcement', () => {

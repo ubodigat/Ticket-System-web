@@ -46,6 +46,17 @@ Object.assign(Store, {
     },
     saveServerWeb: (data, stepUp) => Store.saveServerSetting('web', data, stepUp),
     saveServerAntivirus: (enabled, stepUp) => Store.saveServerSetting('antivirus', { enabled }, stepUp),
+    // Auswertung (Engine, Signaturen, Pruefungen seit dem Start, letzte Funde) und Selbsttest mit der EICAR-Testdatei.
+    getAntivirusReport: async () => {
+        const res = await fetch('/api/v2/server/antivirus/report', { credentials: 'same-origin' }).catch(() => null);
+        return res && res.ok ? res.json().catch(() => null) : null;
+    },
+    runAntivirusSelfTest: async () => {
+        const res = await fetch('/api/v2/server/antivirus/self-test', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: '{}' }).catch(() => null);
+        if (!res) return { httpStatus: 0 };
+        const body = await res.json().catch(() => ({}));
+        return { ...body, httpStatus: res.status };
+    },
     setUpdatePolicy: async (policy, { password, totpCode }) => {
         const res = await fetch('/api/v2/update/policy', {
             method: 'POST', credentials: 'same-origin',

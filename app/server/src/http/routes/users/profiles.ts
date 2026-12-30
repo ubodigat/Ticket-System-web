@@ -17,6 +17,7 @@ import { fieldCipher, blindIndexCandidates, type ResolvedDek } from '../../../cr
 import { routeError } from '../routeError.js';
 import { BOOLEAN_PERMISSIONS, loadContactVisibility } from '../../../domain/adminPermissions.js';
 import { loadLocationIds } from '../../../domain/locations.js';
+import { loadSecurityPolicy } from '../../../domain/securityPolicy.js';
 import { type UsersRouteDeps, loadContactDeks, decryptContactFields, parseJsonObject, type UserHelpers } from './shared.js';
 
 function safeUserProfileFields(app: FastifyInstance, deps: UsersRouteDeps, row: Record<string, any>, nameDek: ResolvedDek, emailDek: ResolvedDek): { name: string; email: string } {
@@ -218,6 +219,23 @@ export function registerUserProfileRoutes(app: FastifyInstance, deps: UsersRoute
       const groupIds = await loadGroupIds();
       const locationIds = await loadLocationIds(app.db);
       const profileDek = await ensureDek(app.db, deps.keyProvider, 'users.profile');
+      const securityPolicy = await loadSecurityPolicy(app.db);
+      const activeSince = Date.now() - securityPolicy.idleTimeoutMinutes * 60_000;
+      const activeAppSessions = await app.db.selectFrom('sessions')
+        .select(['user_id', 'user_agent', 'created_at', 'last_seen_at'])
+        .where('revoked_at', 'is', null)
+        .where('expires_at', '>', new Date())
+        .where('user_agent', 'like', 'ubodigat-Ticket-App/%')
+        .execute();
+      const appSessionsByUser = new Map<string, { platform: string; last_seen_at: Date | null }[]>();
+      for (const appSession of activeAppSessions) {
+        if (new Date(appSession.last_seen_at ?? appSession.created_at).getTime() <= activeSince) continue;
+        const platform = /^ubodigat-Ticket-App\/[^\s]+ \((Android|iOS)\)$/.exec(appSession.user_agent ?? '')?.[1];
+        if (!platform) continue;
+        const sessions = appSessionsByUser.get(appSession.user_id) ?? [];
+        sessions.push({ platform, last_seen_at: appSession.last_seen_at });
+        appSessionsByUser.set(appSession.user_id, sessions);
+      }
       const users = rows.map(({ avatar_preset, avatar_mime, avatar_updated_at, profile_enc, ...row }) => {
         const profile = safeUserProfileFields(app, deps, row, nameDek, emailDek);
         return {
@@ -225,6 +243,7 @@ export function registerUserProfileRoutes(app: FastifyInstance, deps: UsersRoute
           profile: decryptUserProfile(profile_enc, { installationId: deps.env.INSTALLATION_ID, recordId: row.id, dek: profileDek }),
           group_ids: groupIds.get(row.id) ?? [],
           location_ids: locationIds.get(row.id) ?? [],
+          mobile_sessions: appSessionsByUser.get(row.id) ?? [],
           avatar: avatarDescriptor({ avatar_preset, avatar_mime, avatar_updated_at }),
           name_enc: undefined,
           email_enc: undefined,

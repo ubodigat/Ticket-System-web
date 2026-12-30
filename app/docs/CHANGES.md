@@ -1,5 +1,42 @@
 # Änderungen
 
+## 30.12.2026 – Monitoring, Virenscanner-Auswertung und Oberfläche
+
+**Monitoring**
+
+- Die Monitoring-Seite passt auf Bildschirmen ab 1000 × 700 Pixeln ohne Scrollen auf eine Seite: Kennzahlen in einer
+  Zeile, darunter drei Reihen, lange Listen mit „+ N weitere“.
+- Eigener Hintergrund für die Monitoring-Seite und den Freigabelink (wie das Portal, Sternenhimmel, schlicht, Vorlage
+  oder eigenes Bild), unabhängig von den persönlichen Einstellungen.
+- Neues Modul „Monitoring“ (voreingestellt an). Ausgeschaltet sind Seite, Menüeintrag und Freigabelink gesperrt.
+- Webhooks: Der Platzhalter der Adresse passt jetzt zum gewählten Ziel (Discord, Slack, Teams, eigenes System).
+
+**Virenscanner**
+
+- Statt nur „Bereit“ zeigt die Seite eine Auswertung: Scanner- und Signaturstand mit Warnung bei veralteten
+  Signaturen, geprüfte, saubere und blockierte Dateien, Prüffehler und die letzten Funde.
+- Selbsttest mit der EICAR-Testdatei.
+
+**E-Mail**
+
+- Ein hinterlegtes Firmenlogo erscheint im Kopf jeder Mail (eingebettet, nicht nachgeladen; höchstens 1 MB). Ist ein
+  Logo hinterlegt, bekommt die Mail dafür einen HTML-Teil; der Textteil bleibt erhalten. Gilt auch für S/MIME.
+
+**Oberfläche**
+
+- Info & Updates: Das Update steht jetzt über der Systeminfo.
+- Systemeinstellungen bleiben nach dem Speichern geöffnet.
+- Genehmigungsworkflow: Bei Ersatzpersonen je Gruppe oder Kategorie haben Ziel- und Personenauswahl eine Suche.
+- Kategorie bearbeiten: mehr Abstand unter der Zeile „Tipps“.
+- Hover-Effekte für bisher starre Elemente, u. a. die Liste „Überfällige Tickets“, Auswahlkarten, aufklappbare
+  Abschnitte, Dateianhänge im Chat und Filter.
+- Gebäudeplan: Jeder Standort kann einen Plan bekommen. Neu angelegte Standorte erscheinen sofort, auch ohne
+  Unterstandorte. Standorte lassen sich direkt im Gebäudeplan anlegen, auch wenn noch keiner existiert.
+- Standort-Etiketten: neu gestaltete Auswahl mit „Alle Standorte“, Zähler und Drucker-Symbol im Kopf statt „Weiter“.
+- Etikettendruck: Brother QL-800 (USB) steht als vorhandener Drucker und Druckprofil bereit (Druck über den
+  Browser-Druckdialog mit dem Brother-Treiber).
+- Geräteseite: Abstand zwischen „Wartungspläne“ und „Durchgeführte Maßnahmen“.
+
 ## 21.12.2026 – Korrekturen aus dem Sicherheitsaudit
 
 **Etikettendrucker (R-49)**

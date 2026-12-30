@@ -106,6 +106,12 @@ export const Printers = {
 };
 
 // Verwaltung der Netzwerkdrucker (nur Superadmins; der Server prueft das ebenfalls).
+// Fest hinterlegte USB-Etikettendrucker. Sie sprechen kein ZPL/EPL/TSPL und haengen nicht im Netzwerk; gedruckt wird
+// als Druckprofil ueber den Druckdialog des Browsers mit dem Herstellertreiber (Etikettengroesse im Treiber waehlen).
+export const BUILTIN_PROFILES = [
+    { name: 'Brother QL-800 (USB)', layout: 'single', output: 'print', dpi: 300, rotate: false }
+];
+
 export async function openPrinterAdmin(onChange = () => {}) {
     const modal = dialog({ id: 'asset-printers', icon: 'printer', size: 'md', title: Lang.t('assetLabelPrinters'), body: '<div id="lp-body"></div>' });
     const body = modal.querySelector('#lp-body');
@@ -117,7 +123,11 @@ export async function openPrinterAdmin(onChange = () => {}) {
                     <div class="cat-row-main"><strong>${esc(p.name)}</strong><span class="cat-row-meta"><span>${esc(p.language.toUpperCase())} · ${esc(p.dpi)} dpi · ${esc(p.host)}:${esc(p.port)}</span></span></div>
                     <div class="cat-row-actions"><button type="button" class="btn-ghost btn-icon btn-sm" data-edit title="${esc(Lang.t('edit'))}" aria-label="${esc(Lang.t('edit'))}">${Icon('pencil', 15)}</button>
                         <button type="button" class="btn-ghost btn-icon btn-sm btn-danger" data-delete title="${esc(Lang.t('delete'))}" aria-label="${esc(Lang.t('delete'))}">${Icon('trash-2', 15)}</button></div></div>`).join('')
-            : `<div class="empty-state compact">${esc(Lang.t('assetNoLabelPrinters'))}</div>`}</div>
+            : ''}${BUILTIN_PROFILES.map(p => `
+                <div class="cat-row is-builtin"><span class="cat-row-icon">${Icon('usb', 18)}</span>
+                    <div class="cat-row-main"><strong>${esc(p.name)}</strong><span class="cat-row-meta"><span>${esc(Lang.format('assetBuiltinPrinterMeta', { dpi: p.dpi }))}</span></span></div>
+                    <span class="badge">${esc(Lang.t('assetBuiltinPrinterBadge'))}</span></div>`).join('')}</div>
+            <p class="hint">${esc(Lang.t('assetBuiltinPrinterHint'))}</p>
             <h3 class="asset-card-title" id="lp-form-title">${esc(Lang.t('assetAddLabelPrinter'))}</h3>
             <div class="form-grid">
                 <div class="field"><label for="lp-name">${esc(Lang.t('name'))}</label><input type="text" id="lp-name" maxlength="64"></div>

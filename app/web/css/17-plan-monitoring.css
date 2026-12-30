@@ -142,7 +142,11 @@
 .mon-grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: var(--space-4); }
 .mon-panel { grid-column: span 6; padding: var(--space-4) var(--space-5); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--card-bg); }
 .mon-panel.is-wide { grid-column: span 12; }
-.mon-panel.is-third { grid-column: span 4; }
+.mon-panel.is-third, .mon-panel.is-span-4 { grid-column: span 4; }
+.mon-panel.is-span-3 { grid-column: span 3; }
+.mon-panel.is-span-6 { grid-column: span 6; }
+.mon-panel.is-span-8 { grid-column: span 8; }
+.mon-bar-more { color: var(--text-sec); font-size: var(--fs-xs); }
 .mon-panel h2 { margin: 0 0 var(--space-3); font-size: var(--fs-md); }
 .mon-bars { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
 .mon-bar { display: grid; grid-template-columns: minmax(110px, 38%) minmax(0, 1fr) 44px; align-items: center; gap: var(--space-2); font-size: var(--fs-sm); }
@@ -171,5 +175,25 @@
 body.mon-public .topbar-right { display: none; }
 body.mon-public .mon-kpi strong { font-size: 2.6rem; }
 @media (max-width: 980px) {
-    .mon-panel, .mon-panel.is-third { grid-column: span 12; }
+    .mon-panel, .mon-panel.is-third, .mon-panel[class*="is-span-"] { grid-column: span 12; }
+}
+/* Alles auf einer Seite (Wandbildschirm, Desktop): feste Hoehe, Kennzahlen in einer Zeile, drei Reihen Felder,
+   die sich die Hoehe teilen. Unten bleibt Platz fuer den Herkunftshinweis. Kleine Bildschirme scrollen wie bisher. */
+@media (min-width: 1000px) and (min-height: 700px) {
+    .mon-page { display: flex; flex-direction: column; max-width: 1800px; height: calc(100dvh - 60px); padding: var(--space-3) var(--space-5) 56px; overflow: hidden; }
+    .mon-head { flex: none; margin: 0 0 var(--space-3); }
+    .mon-head .hint { display: none; }
+    .mon-kpis { flex: none; grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: var(--space-2); margin-bottom: var(--space-3); }
+    .mon-kpi { padding: var(--space-2) var(--space-3); }
+    .mon-kpi strong, body.mon-public .mon-kpi strong { font-size: clamp(1.4rem, 3.4vh, 2.6rem); }
+    .mon-grid { flex: 1; min-height: 0; grid-template-rows: repeat(3, minmax(0, 1fr)); gap: var(--space-3); }
+    .mon-panel { display: flex; flex-direction: column; min-height: 0; overflow: hidden; padding: var(--space-3) var(--space-4); }
+    .mon-panel h2 { flex: none; margin-bottom: var(--space-2); font-size: var(--fs-base); }
+    .mon-panel > .hint { margin: var(--space-1) 0 0; }
+    .mon-bars { gap: clamp(2px, .5vh, 8px); min-height: 0; overflow: hidden; }
+    .mon-trend .mon-chart { flex: 1; min-height: 0; height: auto; }
+    .mon-trend .mon-legend { flex: none; }
+    .mon-facts { gap: var(--space-1) var(--space-3); }
+    .mon-facts div { padding: 4px 0; }
+    .mon-facts dd { font-size: var(--fs-md); }
 }

@@ -96,6 +96,7 @@ Object.assign(Store, {
         lockedUntil: u.locked_until ? new Date(u.locked_until).getTime() : null,
         failedLogins: 0,
         twoFactorEnabled: !!u.totp_enabled,
+        mobileSessions: Array.isArray(u.mobile_sessions) ? u.mobile_sessions : [],
         // Granulare Zusatzrechte fuer normale Admin-Konten -- echte, vom Superadmin vergebene
         // Werte (users.ts permissions_json), nicht mehr pauschal auf true gesetzt. Superadmin
         // bekommt ohnehin ueberall zusaetzlich "isSuper ||" davor (siehe AdminBoard.init/can),

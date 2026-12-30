@@ -198,14 +198,16 @@ Object.assign(AdminBoard, {
         const rows = [];
         Object.entries(Store.notifTypeMeta).forEach(([type, meta]) => {
             meta.roles.forEach(role => {
-                const rule = policy[type]?.[role] || { appLocked: false, emailLocked: false, defaultApp: true, defaultEmail: false };
+                const rule = policy[type]?.[role] || { appLocked: false, emailLocked: false, mobileLocked: false, defaultApp: true, defaultEmail: false, defaultMobile: true };
                 rows.push(`
                     <div class="notif-matrix-row" data-notif-type="${type}" data-notif-role="${role}">
                         <div class="notif-matrix-label"><strong>${Utils.esc(meta.label)}</strong><span>${Utils.esc(AdminBoard.roleLabel[role])}</span></div>
                         <label class="check-row compact"><input type="checkbox" class="nm-default-app" ${rule.defaultApp ? 'checked' : ''}>${Utils.esc(Lang.t('notifInAppDefault'))}</label>
                         <label class="check-row compact"><input type="checkbox" class="nm-default-email" ${rule.defaultEmail ? 'checked' : ''}>${Utils.esc(Lang.t('notifEmailDefault'))}</label>
+                        <label class="check-row compact"><input type="checkbox" class="nm-default-mobile" ${rule.defaultMobile !== false ? 'checked' : ''}>${Utils.esc(Lang.t('notifMobileDefault'))}</label>
                         <label class="check-row compact"><input type="checkbox" class="nm-app-configurable" ${!rule.appLocked ? 'checked' : ''}>${Utils.esc(Lang.t('notifInAppConfigurable'))}</label>
                         <label class="check-row compact"><input type="checkbox" class="nm-email-configurable" ${!rule.emailLocked ? 'checked' : ''}>${Utils.esc(Lang.t('notifEmailConfigurable'))}</label>
+                        <label class="check-row compact"><input type="checkbox" class="nm-mobile-configurable" ${!rule.mobileLocked ? 'checked' : ''}>${Utils.esc(Lang.t('notifMobileConfigurable'))}</label>
                     </div>`);
             });
         });
@@ -230,8 +232,10 @@ Object.assign(AdminBoard, {
             policy[type][role] = {
                 defaultApp: row.querySelector('.nm-default-app').checked,
                 defaultEmail: row.querySelector('.nm-default-email').checked,
+                defaultMobile: row.querySelector('.nm-default-mobile').checked,
                 appLocked: !row.querySelector('.nm-app-configurable').checked,
-                emailLocked: !row.querySelector('.nm-email-configurable').checked
+                emailLocked: !row.querySelector('.nm-email-configurable').checked,
+                mobileLocked: !row.querySelector('.nm-mobile-configurable').checked
             };
         });
         return policy;

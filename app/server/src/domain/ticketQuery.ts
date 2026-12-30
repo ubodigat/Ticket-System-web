@@ -63,6 +63,9 @@ export const ticketListSchema = z.object({
     return cursor;
   }).optional(),
   status: z.string().max(64).optional(),
+  priority: z.string().max(64).optional(),
+  category: z.string().max(255).optional(),
+  location_id: z.uuid().optional(),
   author: z.string().max(64).optional(),
   scope: z.enum(['mine', 'unassigned']).optional(),
   from: date.optional(),

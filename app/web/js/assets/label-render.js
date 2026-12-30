@@ -13,7 +13,7 @@ import { Icon } from '../utils.js';
 import { Lang } from '../lang.js';
 import { Store } from '../store.js';
 import { UI } from '../ui.js';
-import { LANGUAGE_OF, FILE_EXTENSION, Printers, RASTER_OUTPUTS, SHEET_FORMATS, openPrinterAdmin, rasterDocument, rasterize } from './label-output.js';
+import { BUILTIN_PROFILES, LANGUAGE_OF, FILE_EXTENSION, Printers, RASTER_OUTPUTS, SHEET_FORMATS, openPrinterAdmin, rasterDocument, rasterize } from './label-output.js';
 import { A, Api, categoryName, conditionLabel, dialog, download, esc, fail, fileStamp, fmtDay, icons, label, pathOf, statusLabel,
     todayIso, userName } from './core.js';
 
@@ -348,6 +348,7 @@ export async function zplDocument(design, dataList, dpi = 203) {
 // --- Druckprofile (je Browser gespeichert) ---------------------------------------------------------------------
 const DEFAULT_PROFILE = { name: '', layout: 'single', output: 'print', dpi: 203, copies: 1, outlines: false, rotate: false, destination: 'download',
     printerId: '', gapMm: 2, sheet: { format: 'A4', pageW: 210, pageH: 297, top: 10, bottom: 10, left: 8, right: 8, gapX: 2.5, gapY: 0, start: 1 } };
+const builtinProfile = value => (/^b\d+$/.test(value || '') ? BUILTIN_PROFILES[Number(value.slice(1))] : null);
 export function loadProfiles() {
     try { const list = JSON.parse(localStorage.getItem(PROFILE_KEY) || '[]'); return Array.isArray(list) ? list.slice(0, 30) : []; } catch { return []; }
 }
@@ -397,7 +398,8 @@ export async function openLabelPrint({ target = 'device', ids = [] } = {}) {
         body: `<div class="asset-print">
             <div class="asset-print-options">
                 <div class="field"><label for="pr-template">${esc(Lang.t('assetTemplate'))}</label><select id="pr-template">${fitting.map(t => `<option value="${esc(t.id)}"${t.id === template.id ? ' selected' : ''}>${esc(t.name)} (${esc(label('assetLabelKind_', t.kind))}, v${Utils.esc(t.version)})</option>`).join('')}</select></div>
-                <div class="field"><label for="pr-profile">${esc(Lang.t('assetPrintProfile'))}</label><div class="asset-inline"><select id="pr-profile"><option value="">${esc(Lang.t('assetProfileDefault'))}</option>${profiles.map((p, i) => `<option value="${i}"${i === 0 ? ' selected' : ''}>${esc(p.name)}</option>`).join('')}</select>
+                <div class="field"><label for="pr-profile">${esc(Lang.t('assetPrintProfile'))}</label><div class="asset-inline"><select id="pr-profile"><option value="">${esc(Lang.t('assetProfileDefault'))}</option>${profiles.map((p, i) => `<option value="${i}"${i === 0 ? ' selected' : ''}>${esc(p.name)}</option>`).join('')}
+                    <optgroup label="${esc(Lang.t('assetBuiltinPrinters'))}">${BUILTIN_PROFILES.map((p, i) => `<option value="b${i}">${esc(p.name)}</option>`).join('')}</optgroup></select>
                     <button type="button" class="btn-ghost btn-icon btn-sm" id="pr-profile-save" title="${esc(Lang.t('assetProfileSave'))}" aria-label="${esc(Lang.t('assetProfileSave'))}">${Icon('save', 14)}</button>
                     <button type="button" class="btn-ghost btn-icon btn-sm" id="pr-profile-delete" title="${esc(Lang.t('delete'))}" aria-label="${esc(Lang.t('delete'))}">${Icon('trash-2', 14)}</button></div></div>
                 <div class="field"><label for="pr-output">${esc(Lang.t('assetOutput'))}</label><select id="pr-output">
@@ -493,7 +495,8 @@ export async function openLabelPrint({ target = 'device', ids = [] } = {}) {
     $('#pr-printers')?.addEventListener('click', () => openPrinterAdmin(async () => { printers = A.can.labels ? await Printers.list() : []; fillDestinations(); refresh(); }));
     $('#pr-template').onchange = async () => { template = fitting.find(t => t.id === $('#pr-template').value) || template; await buildData(); refresh(); };
     $('#pr-profile').onchange = () => {
-        const chosen = profiles[Number($('#pr-profile').value)];
+        const value = $('#pr-profile').value;
+        const chosen = builtinProfile(value) || (value === '' ? null : profiles[Number(value)]);
         profile = JSON.parse(JSON.stringify({ ...DEFAULT_PROFILE, ...(chosen || {}), sheet: { ...DEFAULT_PROFILE.sheet, ...(chosen?.sheet || {}) } }));
         applyProfile(); refresh();
     };
@@ -509,6 +512,7 @@ export async function openLabelPrint({ target = 'device', ids = [] } = {}) {
     $('#pr-profile-delete').onclick = () => {
         const index = $('#pr-profile').value;
         if (index === '') return;
+        if (builtinProfile(index)) return UI.toast(Lang.t('assetBuiltinProfileFixed'));
         const list = loadProfiles(); list.splice(Number(index), 1); saveProfiles(list);
         $('#pr-profile').querySelector(`option[value="${index}"]`)?.remove();
         $('#pr-profile').value = '';

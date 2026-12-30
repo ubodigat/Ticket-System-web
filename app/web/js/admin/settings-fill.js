@@ -242,6 +242,7 @@ async function fillAccess({ settings, general, isSuper, modal }) {
 async function fillModules({ settings, modal }) {
     q('#sys-module-sla').checked = settings.modules?.sla !== false;
     q('#sys-module-approvals').checked = settings.modules?.approvals !== false;
+    q('#sys-module-monitoring').checked = settings.modules?.monitoring !== false;
     fillModuleSettings(modal, settings);
     q('#sys-module-search').oninput = () => {
         const term = q('#sys-module-search').value.trim().toLocaleLowerCase();
@@ -269,7 +270,7 @@ async function fillModules({ settings, modal }) {
             group: ruleGroups.map(g => ({ value: g.id, label: g.label || g.name })),
             category: ruleCategories.filter(c => !c.archived).map(c => ({ value: c.name, label: c.name }))
         };
-        const options = (list, selected, empty) => `<option value="">${Utils.esc(empty)}</option>` + list.map(o => `<option value="${Utils.esc(o.value)}"${o.value === selected ? ' selected' : ''}>${Utils.esc(o.label)}</option>`).join('');
+        const people = apprFallbackUsers.map(u => ({ value: u.id, label: u.name || u.username }));
         const rules = (appr.fallbackRules || []).map(rule => ({ ...rule }));
         const list = q('#sys-appr-rules');
         const renderRules = () => {
@@ -279,15 +280,18 @@ async function fillModules({ settings, modal }) {
                         <option value="group"${rule.type === 'group' ? ' selected' : ''}>${Utils.esc(Lang.t('fallbackRuleGroup'))}</option>
                         <option value="category"${rule.type === 'category' ? ' selected' : ''}>${Utils.esc(Lang.t('fallbackRuleCategory'))}</option>
                     </select>
-                    <select class="appr-rule-target" aria-label="${Utils.esc(Lang.t('fallbackRuleTarget'))}">${options(targets[rule.type] || [], rule.target, Lang.t('pleaseChoose'))}</select>
-                    <select class="appr-rule-user" aria-label="${Utils.esc(Lang.t('fallbackRuleUser'))}">${options(apprFallbackUsers.map(u => ({ value: u.id, label: u.name || u.username })), rule.userId, Lang.t('pleaseChoose'))}</select>
+                    <div class="appr-rule-target" aria-label="${Utils.esc(Lang.t('fallbackRuleTarget'))}"></div>
+                    <div class="appr-rule-user" aria-label="${Utils.esc(Lang.t('fallbackRuleUser'))}"></div>
                     <button type="button" class="btn-ghost btn-icon btn-sm btn-danger appr-rule-remove" title="${Utils.esc(Lang.t('fallbackRuleRemove'))}" aria-label="${Utils.esc(Lang.t('fallbackRuleRemove'))}">${Icon('trash-2', 15)}</button>
                 </div>`).join('') : `<p class="hint">${Utils.esc(Lang.t('fallbackRulesEmpty'))}</p>`;
             list.querySelectorAll('.appr-rule-row').forEach(row => {
                 const rule = rules[Number(row.dataset.index)];
                 row.querySelector('.appr-rule-type').onchange = event => { rule.type = event.target.value; rule.target = ''; renderRules(); };
-                row.querySelector('.appr-rule-target').onchange = event => { rule.target = event.target.value; };
-                row.querySelector('.appr-rule-user').onchange = event => { rule.userId = event.target.value; };
+                // Auswahl mit Suche (viele Gruppen, Kategorien und Personen).
+                UI.createMultiSelect(row.querySelector('.appr-rule-target'), targets[rule.type] || [], rule.target || '',
+                    value => { rule.target = value || ''; }, { single: true, emptyLabel: Lang.t('pleaseChoose') });
+                UI.createMultiSelect(row.querySelector('.appr-rule-user'), people, rule.userId || '',
+                    value => { rule.userId = value || ''; }, { single: true, emptyLabel: Lang.t('pleaseChoose') });
                 row.querySelector('.appr-rule-remove').onclick = () => { rules.splice(Number(row.dataset.index), 1); renderRules(); };
             });
             if (window.lucide) lucide.createIcons();

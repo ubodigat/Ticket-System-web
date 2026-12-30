@@ -344,6 +344,11 @@
     white-space: nowrap;
 }
 
+/* Kategorie bearbeiten: Zeile "Tipps" mit Abstand zum folgenden Feld */
+.setting-row.cat-faq-row {
+    margin: var(--space-3) 0 var(--space-5);
+}
+
 /* Systemeinstellungen */
 .sys-settings-shell {
     display: grid;
@@ -729,3 +734,19 @@
 }
 
 
+
+/* Virenscanner: Auswertung (Servereinstellungen) */
+.av-report { margin-top: var(--space-3); }
+.av-report .settings-summary-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.av-report .summary-card strong { font-size: var(--fs-xl); font-variant-numeric: tabular-nums; }
+.summary-card.is-success strong { color: var(--success); }
+.summary-card.is-danger { border-color: rgba(var(--danger-rgb), .45); }
+.summary-card.is-danger strong { color: var(--danger); }
+.summary-card.is-warning { border-color: rgba(var(--warning-rgb), .45); }
+.summary-card.is-warning strong { color: var(--warning); }
+.av-detections { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.av-detections li { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; }
+.av-detections span { color: var(--text-sec); font-size: var(--fs-sm); }
+.hint.is-success { color: var(--success); }
+.hint.is-danger { color: var(--danger); }
+@media (max-width: 700px) { .av-report .settings-summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

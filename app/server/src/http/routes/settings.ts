@@ -228,8 +228,10 @@ const settingsConfigSchema = z.object({
   notifPolicy: z.record(z.string().regex(/^[A-Za-z0-9_-]{1,64}$/), z.partialRecord(z.enum(['user', 'admin', 'superadmin']), z.object({
     defaultApp: z.boolean().optional(),
     defaultEmail: z.boolean().optional(),
+    defaultMobile: z.boolean().optional(),
     appLocked: z.boolean().optional(),
-    emailLocked: z.boolean().optional()
+    emailLocked: z.boolean().optional(),
+    mobileLocked: z.boolean().optional()
   }))).refine(value => Object.keys(value).length <= 100, 'too_many_entries').optional(),
   emailAdvancedConfig: z.object({
     replyTo: emailOrEmpty.nullable().optional(),

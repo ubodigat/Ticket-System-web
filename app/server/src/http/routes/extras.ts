@@ -97,6 +97,7 @@ export function registerExtrasV2Routes(app: FastifyInstance, deps: ExtrasRouteDe
       const rows = await app.db.selectFrom('notifications')
         .selectAll()
         .where('recipient_user_id', '=', session.uid)
+        .where(session.client === 'mobile' ? 'mobile_enabled' : 'web_enabled', '=', true)
         .orderBy('created_at', 'desc')
         .limit(100)
         .execute();

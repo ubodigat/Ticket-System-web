@@ -90,9 +90,68 @@ export async function scanIfConfigured(env: { CLAMAV_SOCKET?: string | undefined
   try {
     result = await scanBuffer(env.CLAMAV_SOCKET, buffer);
   } catch {
+    record('failed');
     throw { statusCode: 503, message: 'antivirus_unavailable' };
   }
+  record(result.clean ? 'clean' : 'infected', result.signature);
   if (!result.clean) {
     throw { statusCode: 400, message: 'infected_file', signature: result.signature };
   }
+}
+
+// --- Auswertung fuer die Systemeinstellungen ----------------------------------------------------------------
+// Zaehler seit dem Start des Servers (nur Anzahl, Zeitpunkt und Signaturname -- nie Dateinamen, Inhalte oder Personen).
+export interface AntivirusStats {
+  since: string; scanned: number; clean: number; infected: number; failed: number; lastScanAt: string | null;
+  recentDetections: Array<{ at: string; signature: string }>;
+}
+const stats: AntivirusStats = { since: new Date().toISOString(), scanned: 0, clean: 0, infected: 0, failed: 0, lastScanAt: null, recentDetections: [] };
+
+function record(outcome: 'clean' | 'infected' | 'failed', signature?: string): void {
+  stats.scanned += 1;
+  stats[outcome] += 1;
+  stats.lastScanAt = new Date().toISOString();
+  if (outcome === 'infected') {
+    stats.recentDetections.unshift({ at: stats.lastScanAt, signature: String(signature || 'unknown').replace(/[^\w.:/+-]/g, '').slice(0, 120) });
+    stats.recentDetections.length = Math.min(stats.recentDetections.length, 10);
+  }
+}
+
+export function antivirusStats(): AntivirusStats {
+  return { ...stats, recentDetections: stats.recentDetections.map(item => ({ ...item })) };
+}
+
+// Ein kurzer Befehl an clamd ("zVERSION", "zPING"); liefert die Antwort ohne Nullzeichen.
+function clamdCommand(target: string | { host: string; port: number }, command: string, timeoutMs = 5000): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const socket = new Socket();
+    let response = '';
+    const timer = setTimeout(() => { socket.destroy(); reject(new Error('clamav_timeout')); }, timeoutMs);
+    socket.on('error', error => { clearTimeout(timer); socket.destroy(); reject(error); });
+    socket.on('data', chunk => { response += chunk.toString('utf8'); if (response.length > 4096) socket.destroy(); });
+    socket.on('close', () => { clearTimeout(timer); resolve(response.replaceAll('\0', '').trim()); });
+    socket.connect(typeof target === 'string' ? { path: target } : target, () => socket.write(`z${command}\0`));
+  });
+}
+
+// "ClamAV 1.4.2/27500/Mon Dec 29 08:25:02 2026" -> Engine, Signaturstand und dessen Datum.
+export function parseClamdVersion(text: string): { engine: string | null; signatures: string | null; signaturesDate: string | null } {
+  const match = /^ClamAV\s+([\w.-]{1,40})(?:\/(\d{1,10})\/(.{1,40}))?$/.exec(text.trim());
+  if (!match) return { engine: null, signatures: null, signaturesDate: null };
+  const date = match[3] ? new Date(match[3]) : null;
+  return { engine: match[1]!, signatures: match[2] ?? null, signaturesDate: date && !Number.isNaN(date.getTime()) ? date.toISOString() : null };
+}
+
+export async function clamdVersion(target: string): Promise<ReturnType<typeof parseClamdVersion> & { reachable: boolean }> {
+  try { return { reachable: true, ...parseClamdVersion(await clamdCommand(target, 'VERSION')) }; }
+  catch { return { reachable: false, engine: null, signatures: null, signaturesDate: null }; }
+}
+
+// Selbsttest mit der EICAR-Testdatei (harmloser Standard-Prueftext, den jeder Scanner erkennen muss). Sie wird erst
+// zur Laufzeit zusammengesetzt, damit Virenscanner auf Entwicklungsrechnern diese Quelldatei nicht melden.
+const EICAR_PARTS = ['X5O!P%@AP[4\\PZX54(P^)7CC)7}$', 'EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*'];
+export async function antivirusSelfTest(target: string): Promise<{ detected: boolean; signature: string | null; ms: number }> {
+  const started = Date.now();
+  const result = await scanBuffer(target, Buffer.from(EICAR_PARTS.join(''), 'ascii'));
+  return { detected: !result.clean, signature: result.signature ?? null, ms: Date.now() - started };
 }

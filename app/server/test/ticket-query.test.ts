@@ -60,5 +60,8 @@ describe('Blaettern', () => {
     expect(ticketListSchema.safeParse({ limit: '501' }).success).toBe(false);
     expect(ticketListSchema.safeParse({ cursor: 'x' }).success).toBe(false);
     expect(ticketListSchema.safeParse({ foo: '1' }).success).toBe(false);
+    expect(ticketListSchema.parse({ priority: 'Hoch', category: 'IT', location_id: '123e4567-e89b-42d3-a456-426614174000' }))
+      .toMatchObject({ priority: 'Hoch', category: 'IT', location_id: '123e4567-e89b-42d3-a456-426614174000' });
+    expect(ticketListSchema.safeParse({ location_id: 'not-an-id' }).success).toBe(false);
   });
 });

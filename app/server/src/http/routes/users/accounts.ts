@@ -85,7 +85,8 @@ const updateUserSchema = z.object({
   profile: userProfileSchema.optional(),
   notif_prefs: z.record(z.string().regex(/^[A-Za-z0-9_-]{1,64}$/), z.object({
     app: z.boolean().optional(),
-    email: z.boolean().optional()
+    email: z.boolean().optional(),
+    mobile: z.boolean().optional()
   })).refine(value => Object.keys(value).length <= 100, 'too_many_entries').optional()
 });
 

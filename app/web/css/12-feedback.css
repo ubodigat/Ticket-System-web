@@ -80,6 +80,7 @@
   background: rgba(var(--danger-rgb), .16); color: var(--danger); font-weight: 700; font-variant-numeric: tabular-nums; cursor: pointer; white-space: nowrap; }
 .work-timer-indicator:hover, .work-timer-indicator:focus-visible { background: rgba(var(--danger-rgb), .26); }
 .work-timer-indicator.is-pending { background: var(--danger); color: #fff; }
+.work-timer-indicator.is-paused .work-timer-dot { animation: none; opacity: .5; }
 .work-timer-dot { width: 9px; height: 9px; border-radius: 50%; background: currentColor; box-shadow: 0 0 0 0 rgba(var(--danger-rgb), .7); animation: work-timer-pulse 1.6s infinite; }
 .work-timer-ticket { padding-left: 8px; border-left: 1px solid currentColor; font-weight: 600; opacity: .9; }
 @keyframes work-timer-pulse { 0% { box-shadow: 0 0 0 0 rgba(var(--danger-rgb), .7); } 70% { box-shadow: 0 0 0 7px rgba(var(--danger-rgb), 0); } 100% { box-shadow: 0 0 0 0 rgba(var(--danger-rgb), 0); } }

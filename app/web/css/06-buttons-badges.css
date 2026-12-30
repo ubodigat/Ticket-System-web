@@ -477,3 +477,135 @@ button:disabled {
 }
 
 
+
+/* ============================================================
+   Hover fuer klickbare Eintraege ohne eigene Hover-Regel
+   (Popups, Listen, Auswahlkarten). Ausgewaehlte Zustaende behalten
+   durch hoehere Spezifitaet ihre eigene Darstellung.
+   ============================================================ */
+.sla-overdue-item,
+.reply-reminder-item,
+.wizard-step,
+.asset-choice-item > span,
+.choice-card,
+.note-option,
+button.file-chip,
+.ld-layer-main {
+    transition: background-color .15s, border-color .15s, color .15s, transform .15s;
+}
+
+.sla-overdue-item:hover {
+    border-color: rgba(var(--danger-rgb), 0.6);
+    background: rgba(var(--danger-rgb), 0.14);
+    transform: translateY(-1px);
+}
+
+.reply-reminder-item:hover,
+.ld-layer-main:hover {
+    background: var(--hover-bg);
+}
+
+.ld-layer-main:hover {
+    border-radius: var(--radius-sm);
+}
+
+.wizard-step:not(:disabled):not(.is-active):hover {
+    border-color: var(--hover-border);
+    color: var(--text);
+}
+
+.asset-choice-item:hover > span,
+.module-card:hover,
+.note-option:hover,
+button.file-chip:hover {
+    border-color: var(--hover-border);
+    background: var(--hover-bg);
+}
+
+.choice-card:hover {
+    border-color: var(--hover-border);
+}
+
+.note-option {
+    cursor: pointer;
+}
+
+.note-option:hover,
+.asset-sort:hover,
+.asset-multi-item:hover,
+.cat-row-switch:hover {
+    color: var(--text);
+}
+
+.asset-multi-item {
+    cursor: pointer;
+}
+
+.perm-group-head:hover,
+.kb-article > summary:hover {
+    color: var(--primary-solid);
+}
+
+.icon-choice-remove:hover {
+    border-color: var(--danger);
+    background: var(--danger);
+    color: #fff;
+}
+
+/* Aufklappbare Abschnitte (details > summary) und weitere klickbare Texte */
+.faq-item > summary,
+.settings-section > summary,
+.sla-site summary,
+.srv-ca summary,
+.upd-changes summary,
+.update-log summary,
+.group-chip-more summary,
+.todo-float-filter button,
+.msg-file,
+.ticket-todo label {
+    transition: background-color .15s, border-color .15s, color .15s;
+}
+
+.faq-item > summary:hover {
+    border-radius: 12px;
+    background: var(--hover-bg);
+}
+
+.settings-section > summary:hover,
+.sla-site summary:hover,
+.srv-ca summary:hover,
+.upd-changes summary:hover,
+.update-log summary:hover,
+.group-chip-more summary:hover,
+.todo-ticket-title[role="button"]:hover,
+.asset-pick-all:hover {
+    color: var(--primary-solid);
+}
+
+.todo-float-filter button:not(.is-active):hover {
+    border-color: var(--hover-border);
+    background: var(--hover-bg);
+    color: var(--text);
+}
+
+.msg-file:hover {
+    border-color: var(--hover-border);
+    background: var(--hover-bg);
+}
+
+.msg-img {
+    transition: opacity .15s, box-shadow .15s;
+}
+
+.msg-img:hover {
+    box-shadow: 0 0 0 2px var(--hover-border);
+    opacity: .92;
+}
+
+.ticket-todo label:hover {
+    color: var(--primary-solid);
+}
+
+.asset-upload:hover {
+    border-color: var(--hover-border);
+}

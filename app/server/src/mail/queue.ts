@@ -31,7 +31,7 @@ export async function queueMailIfConfigured(deps: MailDeps, to: string, subject:
 
 // Spiegelt Store.defaultNotifPolicy() im Frontend: wer welchen Kanal selbst abschalten darf und
 // was gilt, solange weder Richtlinie noch persoenliche Einstellung etwas festlegen.
-type NotifRule = { appLocked?: boolean; emailLocked?: boolean; defaultApp?: boolean; defaultEmail?: boolean };
+type NotifRule = { appLocked?: boolean; emailLocked?: boolean; mobileLocked?: boolean; defaultApp?: boolean; defaultEmail?: boolean; defaultMobile?: boolean };
 const DEFAULT_NOTIF_POLICY: Record<string, Partial<Record<'user' | 'admin', NotifRule>>> = {
   newTicket: { admin: { appLocked: true, emailLocked: false, defaultApp: true, defaultEmail: true } },
   ticketAssigned: { admin: { appLocked: true, emailLocked: false, defaultApp: true, defaultEmail: true } },
@@ -46,8 +46,8 @@ const DEFAULT_NOTIF_POLICY: Record<string, Partial<Record<'user' | 'admin', Noti
 };
 
 export async function resolveNotificationPrefs(db: MailDeps['db'], user: { role: string; notif_prefs_json: string | null },
-  type: string): Promise<{ app: boolean; email: boolean }> {
-  let prefs: Record<string, { app?: unknown; email?: unknown }> = {};
+  type: string): Promise<{ app: boolean; email: boolean; mobile: boolean }> {
+  let prefs: Record<string, { app?: unknown; email?: unknown; mobile?: unknown }> = {};
   try { prefs = user.notif_prefs_json ? JSON.parse(user.notif_prefs_json) : {}; } catch { prefs = {}; }
   const settings = await db.selectFrom('app_settings').select('config_json').where('id', '=', 1).executeTakeFirst();
   let config: { notifPolicy?: Record<string, Record<string, NotifRule>> } = {};
@@ -56,16 +56,16 @@ export async function resolveNotificationPrefs(db: MailDeps['db'], user: { role:
   const base = DEFAULT_NOTIF_POLICY[type]?.[role];
   const saved = config.notifPolicy?.[type]?.[role];
   // Nicht personalisierbare Ereignisse (Genehmigungen, Aufgaben, Abwesenheit, ...) immer zustellen.
-  if (!base && !saved) return { app: true, email: true };
+  if (!base && !saved) return { app: true, email: true, mobile: true };
   const rule: NotifRule = { ...base, ...saved };
-  const pick = (channel: 'app' | 'email') => {
-    const locked = channel === 'app' ? rule.appLocked : rule.emailLocked;
-    const fallback = (channel === 'app' ? rule.defaultApp : rule.defaultEmail) ?? true;
+  const pick = (channel: 'app' | 'email' | 'mobile') => {
+    const locked = channel === 'app' ? rule.appLocked : channel === 'email' ? rule.emailLocked : rule.mobileLocked;
+    const fallback = (channel === 'app' ? rule.defaultApp : channel === 'email' ? rule.defaultEmail : rule.defaultMobile) ?? true;
     if (locked) return fallback;
     const personal = prefs[type]?.[channel];
     return typeof personal === 'boolean' ? personal : fallback;
   };
-  return { app: pick('app'), email: pick('email') };
+  return { app: pick('app'), email: pick('email'), mobile: pick('mobile') };
 }
 
 export async function queueUserMail(deps: MailDeps, userId: string, subject: LocalizedText, text: LocalizedText, type = 'statusChange'): Promise<void> {

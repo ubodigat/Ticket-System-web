@@ -1011,6 +1011,7 @@ Object.assign(AdminBoard, {
             btn.type = 'button';
             btn.className = 'btn-ghost';
             if (perm === 'approvals' || perm === 'secrets') btn.dataset.module = perm;
+            if (id === 'btn-monitoring') btn.dataset.module = 'monitoring';
             btn.innerHTML = `${Icon(icon, 16)}${Utils.esc(label)}`;
             btn.onclick = handler;
             body.appendChild(btn);

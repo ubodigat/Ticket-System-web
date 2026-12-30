@@ -144,6 +144,57 @@ function renderAntivirus(antivirus) {
             <button class="btn-secondary btn-sm" id="srv-antivirus" type="button"${tooSmall ? ' disabled' : ''}>${t(antivirus.enabled ? 'serverAvDisable' : 'serverAvEnable')}</button></div>`;
     q('#srv-antivirus').onclick = () => toggleAntivirus(!antivirus.enabled);
     if (antivirus.enabled && antivirus.state !== 'ready') schedule(5000);
+    if (antivirus.enabled && antivirus.state === 'ready') {
+        q('#sys-domain-antivirus').insertAdjacentHTML('beforeend', '<div id="srv-av-report" class="av-report"></div>');
+        renderAntivirusReport();
+    }
+}
+
+// Signaturen aelter als zwei Tage gelten als veraltet (freshclam aktualisiert normalerweise mehrmals taeglich).
+const SIGNATURES_STALE_MS = 2 * 86400000;
+async function renderAntivirusReport() {
+    const box = q('#srv-av-report');
+    if (!box) return;
+    const report = await Store.getAntivirusReport();
+    if (!q('#srv-av-report')) return;
+    if (!report) { box.innerHTML = `<div class="callout callout-warning">${t('serverAvReportFailed')}</div>`; return; }
+    const scanner = report.scanner || {};
+    const stats = report.stats || {};
+    const date = value => (value ? Utils.esc(Utils.fmtDate(value)) : '–');
+    const age = scanner.signaturesDate ? Date.now() - new Date(scanner.signaturesDate).getTime() : null;
+    const stale = age !== null && age > SIGNATURES_STALE_MS;
+    const card = (label, value, small = '', tone = '') => `<div class="summary-card${tone ? ` is-${tone}` : ''}"><span>${t(label)}</span><strong>${value}</strong><small>${small}</small></div>`;
+    box.innerHTML = `
+        ${!scanner.reachable ? `<div class="callout callout-danger">${t('serverAvUnreachable')}</div>` : ''}
+        ${stale ? `<div class="callout callout-warning">${t('serverAvSignaturesStale', { date: Utils.fmtDate(scanner.signaturesDate) })}</div>` : ''}
+        <div class="settings-summary-grid">
+            ${card('serverAvScanned', Utils.esc(String(stats.scanned ?? 0)), t('serverAvSince', { date: Utils.fmtDate(stats.since) }))}
+            ${card('serverAvClean', Utils.esc(String(stats.clean ?? 0)), '', 'success')}
+            ${card('serverAvBlocked', Utils.esc(String(stats.infected ?? 0)), '', stats.infected ? 'danger' : '')}
+            ${card('serverAvErrors', Utils.esc(String(stats.failed ?? 0)), '', stats.failed ? 'warning' : '')}
+        </div>
+        <dl class="sys-info-list">
+            <div class="sys-info-row"><dt>${t('serverAvEngine')}</dt><dd>${Utils.esc(scanner.engine ? `ClamAV ${scanner.engine}` : '–')}</dd></div>
+            <div class="sys-info-row"><dt>${t('serverAvSignatures')}</dt><dd>${Utils.esc(scanner.signatures || '–')}${scanner.signaturesDate ? ` · ${date(scanner.signaturesDate)}` : ''}</dd></div>
+            <div class="sys-info-row"><dt>${t('serverAvLastScan')}</dt><dd>${date(stats.lastScanAt)}</dd></div>
+            <div class="sys-info-row"><dt>${t('serverAvRecent')}</dt><dd>${(stats.recentDetections || []).length
+                ? `<ul class="av-detections">${stats.recentDetections.map(item => `<li><code>${Utils.esc(item.signature)}</code><span>${date(item.at)}</span></li>`).join('')}</ul>`
+                : t('serverAvNoDetections')}</dd></div>
+        </dl>
+        <div class="setting-row"><span class="hint" id="srv-av-test-result">${t('serverAvSelfTestHint')}</span>
+            <button class="btn-secondary btn-sm" id="srv-av-test" type="button"${scanner.reachable ? '' : ' disabled'}>${Icon('shield-check', 15)}${t('serverAvSelfTest')}</button></div>`;
+    q('#srv-av-test').onclick = async () => {
+        const button = q('#srv-av-test');
+        const result = q('#srv-av-test-result');
+        button.disabled = true;
+        result.textContent = Lang.t('serverAvSelfTestRunning');
+        const outcome = await Store.runAntivirusSelfTest();
+        button.disabled = false;
+        if (outcome.httpStatus !== 200) { result.textContent = Lang.t('serverAvSelfTestFailed'); result.className = 'hint is-danger'; return; }
+        result.textContent = Lang.format(outcome.detected ? 'serverAvSelfTestOk' : 'serverAvSelfTestMissed', { ms: outcome.ms });
+        result.className = `hint ${outcome.detected ? 'is-success' : 'is-danger'}`;
+    };
+    icons();
 }
 
 // Formular nur beim Oeffnen und nach dem Speichern neu fuellen, nie waehrend jemand tippt.

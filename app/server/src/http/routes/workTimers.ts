@@ -9,8 +9,43 @@ import { fieldCipher } from '../../crypto/fieldCrypto.js';
 import { routeError } from './routeError.js';
 import { canAccessTicket } from '../../domain/ticketAccess.js';
 
-export function timerMinutes(start: Date, stop: Date) {
-  return Math.max(1, Math.ceil((stop.getTime() - start.getTime()) / 60000));
+// Arbeitszeit ohne Pausen (pausedMs = Summe abgeschlossener Pausen).
+export function timerMinutes(start: Date, stop: Date, pausedMs = 0) {
+  return Math.max(1, Math.ceil((stop.getTime() - start.getTime() - Math.max(0, pausedMs)) / 60000));
+}
+
+// Laufende Pause abschliessen: Dauer zu paused_ms addieren.
+function closePause(row: { paused_at: Date | string | null; paused_ms: number | null }, at: Date) {
+  const open = row.paused_at ? Math.max(0, at.getTime() - new Date(row.paused_at).getTime()) : 0;
+  return { paused_at: null, paused_ms: Number(row.paused_ms ?? 0) + open };
+}
+
+// Stabiler Keyset-Cursor fuer die Monatshistorie: (created_at, id) eindeutig ueber beide Zeittabellen. Rein
+// serverseitig ausgewertet, damit sehr grosse Bestaende nicht in die App geladen werden. Ein manipulierter oder
+// veralteter Cursor liefert hoechstens eine andere Seite, nie fremde Daten (user_id bleibt serverseitig gebunden).
+type HistoryCursor = { t: number; i: string };
+export function encodeHistoryCursor(createdAt: Date | string, id: string): string {
+  return Buffer.from(JSON.stringify({ t: new Date(createdAt).getTime(), i: id })).toString('base64url');
+}
+export function decodeHistoryCursor(raw: unknown): HistoryCursor | null {
+  if (typeof raw !== 'string' || raw.length > 256) return null;
+  try {
+    const parsed = JSON.parse(Buffer.from(raw, 'base64url').toString('utf8')) as { t?: unknown; i?: unknown };
+    if (typeof parsed.t === 'number' && Number.isFinite(parsed.t) && typeof parsed.i === 'string') return { t: parsed.t, i: parsed.i };
+  } catch { /* ungueltiger Cursor -> von vorn */ }
+  return null;
+}
+// Beide Tabellen liefern je limit+1 Zeilen hinter dem Cursor; hier werden sie stabil nach (created_at, id)
+// absteigend gemischt, auf limit gekuerzt und der Cursor fuer die naechste Seite gesetzt. Reine Funktion
+// (kein DB-Zugriff), damit Reihenfolge und Blaetterlogik unabhaengig von MariaDB testbar sind.
+export function historyPage<T extends { created_at: Date | string; id: string }>(rows: T[], limit: number): { entries: T[]; next_cursor: string | null } {
+  const sorted = rows.slice().sort((a, b) => {
+    const diff = new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
+    return diff !== 0 ? diff : (a.id < b.id ? 1 : a.id > b.id ? -1 : 0);
+  });
+  const entries = sorted.slice(0, limit);
+  const last = entries[entries.length - 1];
+  return { entries, next_cursor: sorted.length > limit && last ? encodeHistoryCursor(last.created_at, last.id) : null };
 }
 // minutes: optional angepasste Dauer (z.B. vergessenes Stoppen); Obergrenze 14 Tage. Abweichungen von
 // der serverseitig gemessenen Zeit werden im Ticket-Protokoll festgehalten.
@@ -66,6 +101,73 @@ export function registerWorkTimerRoutes(app: FastifyInstance, deps: UsersRouteDe
       ].sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()).slice(0, 20);
       reply.header('Cache-Control', 'no-store');
       return { entries };
+    } catch (error) { return routeError(app, reply, error); }
+  });
+
+  // Vollstaendige, serverseitig nach Monat gefilterte und paginierte Historie der eigenen Buchungen. Anders als
+  // /work-time-entries (feste letzte 20) blaettert die App hier beliebig weit zurueck, ohne alles zu laden. Jede
+  // Tabelle liefert nur die naechsten limit+1 Zeilen hinter dem Cursor; der Mehr-Eintrag entscheidet ueber next_cursor.
+  app.get('/api/v2/work-time-entries/history', async (req, reply) => {
+    try {
+      const { uid } = requireAdmin(req);
+      const parsed = z.object({
+        month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/),
+        limit: z.coerce.number().int().min(1).max(100).default(100),
+        cursor: z.string().max(256).optional()
+      }).strict().safeParse(req.query);
+      if (!parsed.success) return reply.code(400).send({ error: 'invalid_query' });
+      const cursor = parsed.data.cursor === undefined ? null : decodeHistoryCursor(parsed.data.cursor);
+      if (parsed.data.cursor !== undefined && !cursor) return reply.code(400).send({ error: 'invalid_cursor' });
+      const limit = parsed.data.limit;
+      const monthStart = new Date(`${parsed.data.month}-01T00:00:00.000Z`);
+      const monthEnd = new Date(Date.UTC(monthStart.getUTCFullYear(), monthStart.getUTCMonth() + 1, 1));
+      // Keyset ueber (created_at, id) absteigend; dieselbe Reihenfolge in beiden Tabellen, damit das Mischen stabil bleibt.
+      const keyset = <T>(q: any): T => {
+        let query = q.where('created_at', '>=', monthStart).where('created_at', '<', monthEnd);
+        if (cursor) {
+          const ts = new Date(cursor.t);
+          query = query.where((eb: any) => eb.or([
+            eb('created_at', '<', ts),
+            eb.and([eb('created_at', '=', ts), eb('id', '<', cursor.i)])
+          ]));
+        }
+        return query.orderBy('created_at', 'desc').orderBy('id', 'desc').limit(limit + 1);
+      };
+      const [ticketRows, todoRows] = await Promise.all([
+        keyset(app.db.selectFrom('ticket_time_entries as e')
+          .leftJoin('tickets as t', 't.id', 'e.ticket_id')
+          .selectAll('e').select('t.ticket_number')
+          .where('e.user_id', '=', uid)) as any,
+        keyset(app.db.selectFrom('admin_todo_time_entries')
+          .selectAll().where('user_id', '=', uid)) as any
+      ]);
+      const [ticketDek, todoDek] = await Promise.all([
+        ensureDek(app.db, deps.keyProvider, 'ticket_time_entries.note'),
+        ensureDek(app.db, deps.keyProvider, 'admin_todo_time_entries.note')
+      ]);
+      const context = (tableName: string, recordId: string) => ({
+        installationId: deps.env.INSTALLATION_ID, tableName, recordId, fieldName: 'note'
+      });
+      const merged = [
+        ...ticketRows.map((row: any) => ({
+          id: row.id, kind: 'ticket' as const, ticket_id: row.ticket_id, todo_id: null,
+          ticket_number: row.ticket_number, minutes: row.minutes, started_at: row.started_at,
+          ended_at: row.ended_at, created_at: row.created_at,
+          activity: row.note_enc
+            ? fieldCipher.decryptField(row.note_enc, ticketDek, context('ticket_time_entries', row.id))
+            : row.note ?? ''
+        })),
+        ...todoRows.map((row: any) => ({
+          id: row.id, kind: 'todo' as const, ticket_id: null, todo_id: row.todo_id,
+          ticket_number: null, minutes: row.minutes, started_at: row.started_at,
+          ended_at: row.ended_at, created_at: row.created_at,
+          activity: row.note_enc
+            ? fieldCipher.decryptField(row.note_enc, todoDek, context('admin_todo_time_entries', row.id))
+            : ''
+        }))
+      ];
+      reply.header('Cache-Control', 'no-store');
+      return historyPage(merged, limit);
     } catch (error) { return routeError(app, reply, error); }
   });
 
@@ -141,7 +243,7 @@ export function registerWorkTimerRoutes(app: FastifyInstance, deps: UsersRouteDe
           if (!ticket || ticket.archived_at) return null;
         }
         const timer = { id: randomUUID(), user_id: uid, ticket_id: parsed.data.ticketId || null,
-          todo_id: parsed.data.todoId || null, started_at: new Date(), stopped_at: null };
+          todo_id: parsed.data.todoId || null, started_at: new Date(), stopped_at: null, paused_at: null, paused_ms: 0 };
         await trx.insertInto('ticket_work_timers').values(timer).execute();
         return { conflict: false, timer };
       });
@@ -157,10 +259,47 @@ export function registerWorkTimerRoutes(app: FastifyInstance, deps: UsersRouteDe
         if (!row) return null;
         if (row.stopped_at) return row;
         const stopped_at = new Date();
-        await trx.updateTable('ticket_work_timers').set({ stopped_at }).where('user_id', '=', uid).where('id', '=', id).execute();
-        return { ...row, stopped_at };
+        // Eine laufende Pause endet mit dem Stopp und zaehlt nicht als Arbeitszeit.
+        const pause = closePause(row, stopped_at);
+        await trx.updateTable('ticket_work_timers').set({ stopped_at, ...pause }).where('user_id', '=', uid).where('id', '=', id).execute();
+        return { ...row, stopped_at, ...pause };
       });
       return timer ? { timer } : reply.code(404).send({ error: 'timer_not_found' });
+    } catch (error) { return routeError(app, reply, error); }
+  });
+  // Pausieren/Fortsetzen (z. B. Mittagspause). Wiederholte Aufrufe aendern nichts (sicher bei Netzabbruechen).
+  app.post('/api/v2/work-timer/:id/pause', async (req, reply) => {
+    try {
+      const { uid } = requireAdmin(req); const { id } = req.params as { id: string };
+      const timer = await app.db.transaction().execute(async trx => {
+        const row = await trx.selectFrom('ticket_work_timers').selectAll().where('user_id', '=', uid).where('id', '=', id).forUpdate().executeTakeFirst();
+        if (!row) return null;
+        if (row.stopped_at) return { stopped: true as const };
+        if (row.paused_at) return row;
+        const paused_at = new Date();
+        await trx.updateTable('ticket_work_timers').set({ paused_at }).where('user_id', '=', uid).where('id', '=', id).execute();
+        return { ...row, paused_at };
+      });
+      if (!timer) return reply.code(404).send({ error: 'timer_not_found' });
+      if ('stopped' in timer) return reply.code(409).send({ error: 'timer_stopped' });
+      return { timer };
+    } catch (error) { return routeError(app, reply, error); }
+  });
+  app.post('/api/v2/work-timer/:id/resume', async (req, reply) => {
+    try {
+      const { uid } = requireAdmin(req); const { id } = req.params as { id: string };
+      const timer = await app.db.transaction().execute(async trx => {
+        const row = await trx.selectFrom('ticket_work_timers').selectAll().where('user_id', '=', uid).where('id', '=', id).forUpdate().executeTakeFirst();
+        if (!row) return null;
+        if (row.stopped_at) return { stopped: true as const };
+        if (!row.paused_at) return row;
+        const pause = closePause(row, new Date());
+        await trx.updateTable('ticket_work_timers').set(pause).where('user_id', '=', uid).where('id', '=', id).execute();
+        return { ...row, ...pause };
+      });
+      if (!timer) return reply.code(404).send({ error: 'timer_not_found' });
+      if ('stopped' in timer) return reply.code(409).send({ error: 'timer_stopped' });
+      return { timer };
     } catch (error) { return routeError(app, reply, error); }
   });
   app.post('/api/v2/work-timer/:id/complete', async (req, reply) => {
@@ -179,7 +318,7 @@ export function registerWorkTimerRoutes(app: FastifyInstance, deps: UsersRouteDe
         const timer = await trx.selectFrom('ticket_work_timers').selectAll().where('user_id', '=', session.uid).where('id', '=', id).forUpdate().executeTakeFirst();
         if (!timer?.stopped_at) return null;
         req.auditDetail = { ticketId: timer.ticket_id };
-        const entryId = randomUUID(); const measured = timerMinutes(new Date(timer.started_at), new Date(timer.stopped_at));
+        const entryId = randomUUID(); const measured = timerMinutes(new Date(timer.started_at), new Date(timer.stopped_at), Number(timer.paused_ms ?? 0));
         const minutes = parsed.data.minutes ?? measured;
         if (timer.todo_id) {
           if (parsed.data.solution) return { invalidSolution: true };

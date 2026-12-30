@@ -639,11 +639,13 @@ export const Settings = {
             const personal = user.notifPrefs?.[type] || {};
             const appValue = rule.appLocked ? rule.defaultApp : (typeof personal.app === 'boolean' ? personal.app : rule.defaultApp);
             const emailValue = rule.emailLocked ? rule.defaultEmail : (typeof personal.email === 'boolean' ? personal.email : rule.defaultEmail);
+            const mobileValue = rule.mobileLocked ? rule.defaultMobile !== false : (typeof personal.mobile === 'boolean' ? personal.mobile : rule.defaultMobile !== false);
             rows.push(`
-                <div class="notif-personal-row${rule.appLocked && rule.emailLocked ? ' locked' : ''}" data-notif-type="${type}">
-                    <div class="notif-matrix-label"><strong>${Utils.esc(meta.label)}</strong>${rule.appLocked && rule.emailLocked ? `<span>${Lang.t('setByAdmin')}</span>` : ''}</div>
+                <div class="notif-personal-row${rule.appLocked && rule.emailLocked && rule.mobileLocked ? ' locked' : ''}" data-notif-type="${type}">
+                    <div class="notif-matrix-label"><strong>${Utils.esc(meta.label)}</strong>${rule.appLocked && rule.emailLocked && rule.mobileLocked ? `<span>${Lang.t('setByAdmin')}</span>` : ''}</div>
                     <label class="check-row compact"><input type="checkbox" class="sn-app" ${appValue ? 'checked' : ''} ${rule.appLocked ? 'disabled' : ''}>In-App</label>
                     <label class="check-row compact"><input type="checkbox" class="sn-email" ${emailValue ? 'checked' : ''} ${rule.emailLocked ? 'disabled' : ''}>${Lang.t('email')}</label>
+                    <label class="check-row compact"><input type="checkbox" class="sn-mobile" ${mobileValue ? 'checked' : ''} ${rule.mobileLocked ? 'disabled' : ''}>${Lang.t('mobileApp')}</label>
                 </div>`);
         });
         area.innerHTML = rows.join('') || `<div class="empty-state compact">${Lang.t('noPersonalizableNotifications')}</div>`;
@@ -651,17 +653,19 @@ export const Settings = {
             const type = row.dataset.notifType;
             const appBox = row.querySelector('.sn-app');
             const emailBox = row.querySelector('.sn-email');
+            const mobileBox = row.querySelector('.sn-mobile');
             const persist = async () => {
                 const users = await Store.getUsers();
                 const target = users.find(u => u.id === user.id);
                 if (!target) return;
                 target.notifPrefs = target.notifPrefs || {};
-                target.notifPrefs[type] = { app: appBox.checked, email: emailBox.checked };
+                target.notifPrefs[type] = { app: appBox.checked, email: emailBox.checked, mobile: mobileBox.checked };
                 await Store.saveUsers(users);
                 user.notifPrefs = target.notifPrefs;
             };
             if (!appBox.disabled) appBox.onchange = persist;
             if (!emailBox.disabled) emailBox.onchange = persist;
+            if (!mobileBox.disabled) mobileBox.onchange = persist;
         });
     },
     renderState: (modal, s) => {

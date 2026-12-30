@@ -775,13 +775,17 @@ option {
 
 .notif-matrix-row {
     display: grid;
-    grid-template-columns: 1.4fr repeat(4, 1fr);
+    grid-template-columns: 1.4fr repeat(3, 1fr);
     gap: var(--space-2);
     align-items: center;
     padding: var(--space-2);
     border: 1px solid var(--border);
     border-radius: var(--radius-control);
     background: var(--field-bg);
+}
+
+.notif-matrix-row > .notif-matrix-label {
+    grid-row: span 2;
 }
 
 .notif-matrix-label {
@@ -799,6 +803,10 @@ option {
     .notif-matrix-row {
         grid-template-columns: 1fr 1fr;
     }
+    .notif-matrix-row > .notif-matrix-label {
+        grid-row: auto;
+        grid-column: 1 / -1;
+    }
 }
 
 /* Persönliche Benachrichtigungseinstellungen (Einstellungen-Modal) */
@@ -810,7 +818,7 @@ option {
 
 .notif-personal-row {
     display: grid;
-    grid-template-columns: 1.6fr 1fr 1fr;
+    grid-template-columns: 1.6fr repeat(3, 1fr);
     gap: var(--space-2);
     align-items: center;
     padding: var(--space-2);

@@ -47,7 +47,9 @@ const itemName = item => item.label || Lang.t(`assetPlanItem_${item.kind}`);
 const MARKER = 0.022; // Abstand der automatisch angeordneten Symbole als Anteil der Planbreite
 let state = null;
 
-const planCandidates = () => A.locations.filter(location => !location.archived && (location.has_plan || A.locations.some(child => child.parent_id === location.id && !child.archived)));
+// Jeder aktive Standort kann einen Plan bekommen -- auch ein gerade angelegtes Gebaeude ohne Unterstandorte.
+const planCandidates = () => A.locations.filter(location => !location.archived);
+const PLAN_LOCATION_KINDS = ['site', 'building', 'floor', 'room'];
 const toneOf = device => (device.asset_condition === 'defective' ? 'bad' : statusOf(device.status)?.tone || 'neutral');
 const initials = id => (userName(id) || '').split(/\s+/).filter(Boolean).slice(0, 2).map(part => part[0]).join('').toUpperCase();
 
@@ -58,14 +60,28 @@ function defaultPlan() {
 }
 
 export async function renderFloorPlan(root, id, params = new URLSearchParams()) {
-    const planId = id || defaultPlan();
+    // Standorte frisch laden: auch an anderer Stelle (oder in einem anderen Tab) angelegte erscheinen sofort.
+    await reloadLocations();
+    const planId = id && A.locations.some(location => location.id === id) ? id : defaultPlan();
     const candidates = planCandidates();
+    const canCreate = !!A.can.settings;
     root.innerHTML = `${head(Lang.t('assetNavPlan'), Lang.t('assetPlanHint'), `
-        <select id="fp-select" aria-label="${esc(Lang.t('assetPlanChoose'))}">${candidates.length ? treeOptions(candidates, planId) : `<option value="">${esc(Lang.t('assetNoLocations'))}</option>`}</select>`)}
+        ${candidates.length ? `<select id="fp-select" aria-label="${esc(Lang.t('assetPlanChoose'))}">${treeOptions(candidates, planId)}</select>` : ''}
+        ${canCreate ? `<button type="button" class="btn-secondary" id="fp-location-new" title="${esc(Lang.t('assetPlanNewLocation'))}">${Icon('map-pin-plus', 15)}<span>${esc(Lang.t('assetPlanNewLocation'))}</span></button>` : ''}`)}
         <div id="fp-body"></div>`;
-    root.querySelector('#fp-select').onchange = event => { location.hash = `plan/${event.target.value}`; };
+    root.querySelector('#fp-select')?.addEventListener('change', event => { location.hash = `plan/${event.target.value}`; });
+    root.querySelector('#fp-location-new')?.addEventListener('click', () => openNewLocation(planId));
     const body = root.querySelector('#fp-body');
-    if (!planId) { body.innerHTML = emptyState('map', Lang.t('assetPlanNoLocations')); return; }
+    if (!planId) {
+        body.innerHTML = `<section class="card asset-card fp-empty">
+            ${Icon('map-pin', 28)}<h2>${esc(Lang.t('assetNoLocations'))}</h2>
+            <p class="hint">${esc(Lang.t(canCreate ? 'assetPlanNoLocationsCreate' : 'assetPlanNoLocations'))}</p>
+            ${canCreate ? `<div class="asset-inline"><button type="button" class="btn-primary" id="fp-first-location">${Icon('map-pin-plus', 15)}<span>${esc(Lang.t('assetPlanNewLocation'))}</span></button></div>` : ''}
+        </section>`;
+        body.querySelector('#fp-first-location')?.addEventListener('click', () => openNewLocation(''));
+        icons();
+        return;
+    }
     const result = await Api.floorPlan(planId);
     if (!result.ok) { body.innerHTML = emptyState('circle-alert', errorText(result)); return; }
     state = { ...result.data, planId, editing: params.get('edit') === '1' && result.data.can.settings, focus: params.get('device') || '', root };
@@ -643,6 +659,35 @@ function openNewRoom(defaultRect) {
         reload();
     };
     modal.querySelector('#fr-name').focus();
+}
+
+// Neuer Standort direkt aus dem Gebaeudeplan (Gelaende, Gebaeude, Etage, Raum); danach wird sein Plan geoeffnet.
+function openNewLocation(parentId) {
+    const parents = A.locations.filter(location => !location.archived);
+    const parentKind = A.locations.find(location => location.id === parentId)?.kind;
+    const kind = !parentId ? 'building' : parentKind === 'site' ? 'building' : parentKind === 'building' ? 'floor' : 'room';
+    const modal = dialog({
+        id: 'fp-location', icon: 'map-pin-plus', size: 'sm', title: Lang.t('assetPlanNewLocation'),
+        body: `<form class="asset-form" id="fl-form" novalidate>
+            <div class="field"><label for="fl-name">${esc(Lang.t('name'))} *</label><input id="fl-name" maxlength="128" required></div>
+            <div class="asset-grid-2"><div class="field"><label for="fl-kind">${esc(Lang.t('assetKind'))}</label><select id="fl-kind">${enumOptions(PLAN_LOCATION_KINDS, 'assetLocationKind_', kind)}</select></div>
+            <div class="field"><label for="fl-code">${esc(Lang.t('assetLocationCode'))}</label><input id="fl-code" maxlength="64" class="asset-mono"></div></div>
+            ${parents.length ? `<div class="field"><label for="fl-parent">${esc(Lang.t('assetParent'))}</label><select id="fl-parent">${treeOptions(parents, parentId || '', { empty: Lang.t('none') })}</select></div>` : ''}
+            <div class="modal-footer modal-footer-visible"><button type="submit" class="btn-primary">${Icon('check', 15)}<span>${esc(Lang.t('assetPlanCreateLocation'))}</span></button></div></form>`
+    });
+    modal.querySelector('#fl-form').onsubmit = async event => {
+        event.preventDefault();
+        const name = val(modal, '#fl-name');
+        if (!name) return UI.toast(Lang.t('assetNameRequired'));
+        const created = await Store.createLocation({ name, kind: modal.querySelector('#fl-kind').value, code: val(modal, '#fl-code'),
+            parent_id: modal.querySelector('#fl-parent')?.value || null });
+        if (!created.ok) return fail(created);
+        await reloadLocations();
+        modal.remove();
+        UI.toast(Lang.format('assetPlanLocationCreated', { name }));
+        location.hash = `plan/${created.data.id}`;
+    };
+    modal.querySelector('#fl-name').focus();
 }
 
 // Fuer andere Bereiche: Plan, in dem ein Standort liegt (naechster uebergeordneter Standort mit Plan).
