@@ -15,6 +15,7 @@ import { ServerSettings } from '../server-settings.js';
 import { RetentionSettings } from '../retention-settings.js';
 import { AuditForwardSettings } from '../audit-forward-settings.js';
 import { WebhookSettings } from '../webhook-settings.js';
+import { MonitoringSettings } from '../monitoring-settings.js';
 import { ticketNumberFormatProblem, buildTicketNumberPreview } from '../ticket-helpers.js';
 import { AdminBoard } from './core.js';
 import { settingsMarkup } from './settings-markup.js';
@@ -122,6 +123,7 @@ async function bindSystemSettings(modal, { isSuper, allowedTabs, can }) {
             if (btn.dataset.tab === 'sys-secrets') AdminBoard.renderSecretManager(q('#sys-secrets-body'));
             if (btn.dataset.tab === 'sys-satisfaction') AdminBoard.renderSatisfactionSummary();
             if (btn.dataset.tab === 'sys-retention') { RetentionSettings.open(AdminBoard.confirmStepUp); AuditForwardSettings.open(AdminBoard.confirmStepUp); }
+            if (btn.dataset.tab === 'sys-monitoring') MonitoringSettings.open(AdminBoard.confirmStepUp);
             if (btn.dataset.tab === 'sys-webhooks') WebhookSettings.open(AdminBoard.confirmStepUp, AdminBoard.openDialog);
             if (btn.dataset.tab === 'sys-domain') ServerSettings.open(AdminBoard.confirmStepUp);
             else ServerSettings.stop();
@@ -342,7 +344,7 @@ Object.assign(AdminBoard, {
     // Reiter der Systemeinstellungen, die eine Person oeffnen darf (Superadmin: alle).
     settingsTabs: (user) => {
         const all = ['sys-general', 'sys-ticketform', 'sys-categories', 'sys-locations', 'sys-modules', 'sys-sla', 'sys-approvals',
-            'sys-devices', 'sys-satisfaction', 'sys-announcements', 'sys-secrets', 'sys-security',
+            'sys-monitoring', 'sys-devices', 'sys-satisfaction', 'sys-announcements', 'sys-secrets', 'sys-security',
             'sys-profiles', 'sys-notifications', 'sys-email', 'sys-ldap', 'sys-company', 'sys-retention', 'sys-webhooks', 'sys-domain', 'sys-backup', 'sys-update'];
         if (user?.role === 'superadmin') return all;
         if (user?.role !== 'admin') return [];

@@ -14,6 +14,7 @@ import { SlaSettings } from '../sla-settings.js';
 import { RetentionSettings } from '../retention-settings.js';
 import { AuditForwardSettings } from '../audit-forward-settings.js';
 import { WebhookSettings } from '../webhook-settings.js';
+import { MonitoringSettings } from '../monitoring-settings.js';
 import { TICKET_NUMBER_TOKENS } from '../ticket-helpers.js';
 import { AdminBoard } from './core.js';
 import { FieldHelp } from './field-help.js';
@@ -51,6 +52,9 @@ export const settingsMarkup = () => `
                         <button class="tab-btn is-module" data-tab="sys-approvals" data-module="approvals">
                             <i data-lucide="badge-check"></i><span>${Lang.t('moduleApprovals')}</span>
                         </button>
+                        <button class="tab-btn is-module" data-tab="sys-monitoring" data-module="monitoring">
+                            <i data-lucide="activity"></i><span>${Lang.t('moduleMonitoring')}</span>
+                        </button>
                         ${moduleNavMarkup()}
                         <div class="sys-nav-group-label">${Lang.t('settingsSystemGroup')}</div>
                         <button class="tab-btn" data-tab="sys-security">
@@ -66,7 +70,7 @@ export const settingsMarkup = () => `
                             <i data-lucide="mail"></i><span>${Lang.t('emailSettings')}</span>
                         </button>
                         <button class="tab-btn" data-tab="sys-ldap">
-                            <i data-lucide="server"></i><span>LDAP</span>
+                            <i data-lucide="server"></i><span>LDAP / LDAPS</span>
                         </button>
                         <button class="tab-btn" data-tab="sys-company">
                             <i data-lucide="building-2"></i><span>${Lang.t('companySettingsTab')}</span>
@@ -197,7 +201,7 @@ export const settingsMarkup = () => `
 
                         <div id="sys-retention" class="tab-content">${RetentionSettings.markup()}${AuditForwardSettings.markup()}</div>
 
-                        <!-- Webhooks & Monitoring -->
+                        <!-- Webhooks -->
                         <div id="sys-webhooks" class="tab-content">${WebhookSettings.markup()}</div>
 
                         <!-- Adresse & HTTPS, Virenscanner -->
@@ -242,7 +246,12 @@ export const settingsMarkup = () => `
                         <div id="sys-ldap" class="tab-content">
                             <div class="callout">${Lang.t('ldapSupplementCallout')}</div>
                             <label class="check-row"><input type="checkbox" id="sys-ldap-enabled"><span><strong>${Lang.t('enableLdapLogin')}</strong></span></label>
-                            <div class="field"><label>${Lang.t('serverUrl')}</label><input id="sys-ldap-url" type="text" placeholder="ldaps://dc.example.com:636"></div>
+                            <div class="form-grid">
+                                <div class="field"><label for="sys-ldap-mode">${Lang.t('ldapMode')}</label><select id="sys-ldap-mode"><option value="ldaps">${Lang.t('ldapModeLdaps')}</option><option value="ldap">${Lang.t('ldapModeStarttls')}</option></select></div>
+                                <div class="field"><label for="sys-ldap-url">${Lang.t('serverUrl')}</label><input id="sys-ldap-url" type="text" maxlength="255" autocomplete="off" spellcheck="false" placeholder="ldaps://dc.example.com:636"></div>
+                            </div>
+                            <p class="hint">${Lang.t('ldapModeHint')}</p>
+                            <div class="field"><label for="sys-ldap-ca">${Lang.t('siemCa')}</label><textarea id="sys-ldap-ca" rows="3" maxlength="60000" class="mono" spellcheck="false" placeholder="-----BEGIN CERTIFICATE-----"></textarea><p class="hint">${Lang.t('ldapCaHint')}</p></div>
                             <div class="field"><label>${Lang.t('searchBaseDn')}</label><input id="sys-ldap-base-dn" type="text" placeholder="dc=example,dc=com"></div>
                             <div class="field"><label>${Lang.t('userFilter')}</label><input id="sys-ldap-filter" type="text" placeholder="(uid={username})"></div>
                             <div class="settings-section-title">${Lang.t('serviceAccountForPersonSearch')}</div>
@@ -404,6 +413,7 @@ export const settingsMarkup = () => `
                         <!-- Modul-Kacheln: Inhalte werden nach dem Aufbau aus Allgemein/Unternehmen hierher verschoben -->
                         <div id="sys-sla" class="tab-content"></div>
                         <div id="sys-approvals" class="tab-content"></div>
+                        <div id="sys-monitoring" class="tab-content">${MonitoringSettings.markup()}</div>
                         ${modulePanelsMarkup()}
                         <div class="empty-state" id="sys-search-empty" hidden>${Lang.t('settingsSearchNoResults')}</div>
 

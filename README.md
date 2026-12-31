@@ -10,7 +10,7 @@ oder Datenbank). Auf diesem Server **als root** ausführen; Docker und alle ben�
 installiert der Befehl selbst. Empfohlen: mindestens 4 GB RAM, mit Virenscanner 6 GB.
 
 ```bash
-bash -c 'set -euo pipefail; if ! command -v curl >/dev/null; then apt-get update && apt-get install -y curl ca-certificates; fi; f=$(mktemp); trap "rm -f \"$f\"" EXIT; curl -fsSL https://raw.githubusercontent.com/ubodigat/Ticket-System-web/main/install/install.sh -o "$f"; printf "%s  %s\n" "f11f2ec1cfb37efef44a40fe060a6d215fe435bf5de4dd88f8086d844d86279a" "$f" | sha256sum -c -; INSTALL_MANIFEST_SHA256=91e78eda41658e2e38f9f86e2746b7a141b25846b1183c88e12190e1a816ed99 bash "$f"'
+bash -c 'set -euo pipefail; if ! command -v curl >/dev/null; then apt-get update && apt-get install -y curl ca-certificates; fi; f=$(mktemp); trap "rm -f \"$f\"" EXIT; curl -fsSL https://raw.githubusercontent.com/ubodigat/Ticket-System-web/main/install/install.sh -o "$f"; printf "%s  %s\n" "f11f2ec1cfb37efef44a40fe060a6d215fe435bf5de4dd88f8086d844d86279a" "$f" | sha256sum -c -; INSTALL_MANIFEST_SHA256=433d10170361e331756f202c41609798a32d78f5d54cb234f78317138b1733a3 bash "$f"'
 ```
 
 Der Befehl prüft das Installationsskript **vor der Ausführung** und danach alle Dateien des
@@ -100,7 +100,7 @@ Gut zu wissen:
   Kostenstelle, Gebäude/Raum, Eintrittsdatum und Arbeitstage liegen verschlüsselt.
 - Vorschau für PDF- und Office-Dateien direkt im Browser, ohne zusätzlichen Dienst.
 - Zuschaltbarer Virenscanner (ClamAV) für alle hochgeladenen Dateien.
-- SMTP mit verschlüsselter, dauerhafter Versandqueue; LDAP nach Einrichtung.
+- SMTP mit verschlüsselter, dauerhafter Versandqueue; LDAP und LDAPS nach Einrichtung.
 - Argon2id, widerrufbare Sitzungen, MFA mit TOTP/Passkeys, CSRF-Schutz und Feldverschlüsselung.
 - Benutzerbezogenes Design über mehrere Geräte und Ticket-Timer mit verpflichtender Tätigkeitsdokumentation.
 - Deutsch und Englisch: Oberfläche, Einrichtung, Benachrichtigungen und E-Mails, je Person wählbar.

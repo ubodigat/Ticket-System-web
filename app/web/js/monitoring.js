@@ -6,7 +6,7 @@ The Original Developer is the Initial Developer: U:Bodigat.
 The Initial Developer of the Original Code is U:Bodigat. All portions of the code written by U:Bodigat are Copyright (c) 2026 U:Bodigat. All Rights Reserved.
 Contributors: see CONTRIBUTORS.md and CHANGES.md.
 */
-// Monitoring-Seite (monitoring.html): Lage der Tickets auf einen Blick, aktualisiert sich jede Minute.
+// Monitoring-Seite (monitoring.html): Lage der Tickets auf einen Blick, aktualisiert sich im eingestellten Abstand.
 // Angemeldet mit dem Recht "Auswertung" oder ohne Anmeldung ueber einen Freigabelink (#key=...) fuer einen
 // Wandbildschirm. Der Schluessel steht nur im Fragment der Adresse und geht als Kopfzeile an den Server.
 import { q, Icon, Utils } from './utils.js';
@@ -14,8 +14,10 @@ import { Lang } from './lang.js';
 import { Store } from './store.js';
 import { Settings } from './settings.js';
 import { UI } from './ui.js';
+import { refreshInterval } from './monitoring-settings.js';
 
-const REFRESH_MS = 60_000;
+// Abstand aus den Systemeinstellungen (kommt mit jeder Antwort, wirkt also auch auf offenen Bildschirmen).
+let refreshSeconds = 60;
 const key = new URLSearchParams(location.hash.replace(/^#/, '')).get('key') || '';
 let timer = null;
 let lastOk = 0;
@@ -122,7 +124,7 @@ function render(payload) {
     document.title = `${payload.portal ? `${payload.portal} | ` : ''}${Lang.t('monitoringTitle')}`;
     q('#mon-root').innerHTML = `
         <div class="mon-head">
-            <div><h1>${esc(Lang.t('monitoringTitle'))}</h1><p class="hint">${esc(Lang.t(mode === 'public' ? 'monitoringPublicHint' : 'monitoringStaffHint'))}</p></div>
+            <div><h1>${esc(Lang.t('monitoringTitle'))}</h1><p class="hint">${esc(Lang.format(mode === 'public' ? 'monitoringPublicHint' : 'monitoringStaffHint', { interval: refreshInterval(refreshSeconds) }))}</p></div>
             <span class="mon-updated" role="status"><span class="mon-live" id="mon-live"></span>${esc(Lang.format('monitoringUpdated', { time: updated }))}</span>
         </div>
         <section class="mon-kpis" aria-label="${esc(Lang.t('monitoringNow'))}">
@@ -175,10 +177,10 @@ function renderError(result) {
 async function refresh() {
     clearTimeout(timer);
     const result = await load();
-    if (result.ok) { lastOk = Date.now(); render(result.data); }
+    if (result.ok) { lastOk = Date.now(); refreshSeconds = Number(result.data.display?.refreshSeconds) || 60; render(result.data); }
     else if (!lastOk) renderError(result);
     else q('#mon-live')?.classList.add('is-stale');
-    timer = setTimeout(refresh, REFRESH_MS);
+    timer = setTimeout(refresh, refreshSeconds * 1000);
 }
 
 document.addEventListener('DOMContentLoaded', async () => {
@@ -196,5 +198,5 @@ document.addEventListener('DOMContentLoaded', async () => {
     q('#mon-refresh').onclick = () => { UI.toast(Lang.t('monitoringRefreshing')); refresh(); };
     if (q('#stars')) UI.starfield();
     await refresh();
-    document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - lastOk > REFRESH_MS) refresh(); });
+    document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - lastOk > refreshSeconds * 1000) refresh(); });
 });

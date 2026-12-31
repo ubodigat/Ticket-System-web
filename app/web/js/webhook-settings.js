@@ -6,13 +6,11 @@ The Original Developer is the Initial Developer: U:Bodigat.
 The Initial Developer of the Original Code is U:Bodigat. All portions of the code written by U:Bodigat are Copyright (c) 2026 U:Bodigat. All Rights Reserved.
 Contributors: see CONTRIBUTORS.md and CHANGES.md.
 */
-// Systemeinstellungen > Webhooks & Monitoring (nur Superadmins): Ereignisse an Discord, Slack/Mattermost, Microsoft Teams
-// oder ein eigenes System senden; Zustellungen einsehen; Monitoring-Seite oeffnen und einen Freigabelink fuer einen
-// Wandbildschirm erzeugen. Adresse, Schluessel, Details und interne Ziele bestaetigt man erneut (Passwort, ggf. Code).
+// Systemeinstellungen > Webhooks (nur Superadmins): Ereignisse an Discord, Slack/Mattermost, Microsoft Teams
+// oder ein eigenes System senden; Zustellungen einsehen. Adresse, Schluessel, Details und interne Ziele bestaetigt man erneut (Passwort, ggf. Code).
 import { q, Icon, Utils } from './utils.js';
 import { Lang } from './lang.js';
 import { UI } from './ui.js';
-import { Store } from './store.js';
 
 const t = (key, values) => Utils.esc(values ? Lang.format(key, values) : Lang.t(key));
 const KINDS = { discord: 'message-circle', slack: 'hash', teams: 'users', generic: 'webhook' };
@@ -44,50 +42,10 @@ const api = {
     update: (id, body) => request('PATCH', `/api/v2/webhooks/${encodeURIComponent(id)}`, body),
     remove: id => request('DELETE', `/api/v2/webhooks/${encodeURIComponent(id)}`),
     test: id => request('POST', `/api/v2/webhooks/${encodeURIComponent(id)}/test`, {}),
-    retry: id => request('POST', `/api/v2/webhook-deliveries/${encodeURIComponent(id)}/retry`, {}),
-    share: body => request('PUT', '/api/v2/monitoring/share', body),
-    display: body => request('PUT', '/api/v2/monitoring/display', body),
-    unshare: () => request('DELETE', '/api/v2/monitoring/share')
+    retry: id => request('POST', `/api/v2/webhook-deliveries/${encodeURIComponent(id)}/retry`, {})
 };
 
 let deps = null;
-
-// Hintergrund der Monitoring-Seite (Server: domain/monitoringDisplay.ts).
-const BACKGROUNDS = [['portal', 'monitoringBgPortal'], ['stars', 'monitoringBgStars'], ['plain', 'monitoringBgPlain'], ['bg-aurora', null],
-    ['bg-nebula', 'bgPresetNebula'], ['bg-ocean', 'bgPresetOcean'], ['bg-forest', 'bgPresetForest'], ['bg-ember', 'bgPresetEmber'],
-    ['bg-sand', 'bgPresetSand'], ['bg-graphite', 'bgPresetGraphite'], ['image', 'monitoringBgImage']];
-const BACKGROUND_MAX_BYTES = 10 * 1024 * 1024;
-let display = { background: 'portal', imageUploadId: null };
-
-function renderDisplay() {
-    const select = q('#wh-mon-bg');
-    if (!select) return;
-    select.value = display.background;
-    q('#wh-mon-bg-image').hidden = display.background !== 'image';
-    q('#wh-mon-bg-state').textContent = Lang.t(display.imageUploadId ? 'monitoringBgImageSet' : 'monitoringBgImageMissing');
-}
-
-async function saveDisplay(next) {
-    const result = await api.display(next);
-    if (!result.ok) { UI.toast(Lang.t(result.error === 'invalid_background' ? 'monitoringBgImageInvalid' : 'saveFailed')); renderDisplay(); return false; }
-    display = { background: next.background, imageUploadId: next.background === 'image' ? next.imageUploadId : null };
-    renderDisplay();
-    UI.toast(Lang.t('monitoringBgSaved'));
-    return true;
-}
-
-async function uploadBackground(file) {
-    if (!['image/png', 'image/jpeg'].includes(file.type)) return UI.toast(Lang.t('monitoringBgImageType'));
-    if (file.size > BACKGROUND_MAX_BYTES) return UI.toast(Lang.t('monitoringBgImageTooLarge'));
-    q('#wh-mon-bg-state').textContent = Lang.t('monitoringBgUploading');
-    try {
-        const saved = await Store.saveChunkedAttachment(file, { purpose: 'monitoring_background' });
-        await saveDisplay({ background: 'image', imageUploadId: saved.id });
-    } catch (error) {
-        UI.toast(Store.uploadErrorMessage(Object.assign(error || {}, { fileName: file.name })));
-        renderDisplay();
-    }
-}
 
 function stateHtml(hook) {
     if (!hook.active) return `<span class="wh-state">${Icon('pause', 12)}${t('webhookInactive')}</span>`;
@@ -128,9 +86,6 @@ async function render() {
             <tbody>${data.deliveries.map(entry => `<tr><td>${Utils.esc(Utils.fmtDate(entry.created_at))}</td><td>${Utils.esc(names.get(entry.webhook_id) || '–')}</td>
                 <td>${t(eventKey(entry.event))}</td><td>${deliveryState(entry)}</td>
                 <td>${entry.failed_at ? `<button type="button" class="btn-ghost btn-sm" data-retry="${Utils.esc(entry.id)}">${Icon('rotate-ccw', 13)}${t('webhookRetry')}</button>` : ''}</td></tr>`).join('')}</tbody></table></div></details>` : ''}`;
-    q('#wh-share-state').textContent = Lang.t(data.monitoring.public_enabled ? 'monitoringShareOn' : 'monitoringShareOff');
-    q('#wh-unshare').hidden = !data.monitoring.public_enabled;
-    if (data.monitoring.display) { display = data.monitoring.display; renderDisplay(); }
     box.querySelector('#wh-add').onclick = () => openEditor(null);
     box.querySelectorAll('.wh-item').forEach(item => {
         const hook = data.webhooks.find(entry => entry.id === item.dataset.id);
@@ -252,59 +207,12 @@ function showSecret(secret) {
 
 export const WebhookSettings = {
     markup: () => `
-        <div data-module="monitoring">
-        <div class="settings-section-title">${Icon('activity', 15)}${t('monitoringTitle')}</div>
-        <p class="hint">${t('monitoringSettingsHint')}</p>
-        <div class="setting-row"><a class="btn-secondary btn-sm" href="monitoring.html" target="_blank" rel="noopener">${Icon('external-link', 15)}${t('monitoringOpenPage')}</a></div>
-        <div class="settings-section-title">${Icon('monitor', 15)}${t('monitoringShareTitle')}</div>
-        <p class="hint">${t('monitoringShareHint')}</p>
-        <div class="setting-row"><span class="hint" id="wh-share-state" role="status"></span>
-            <button type="button" class="btn-secondary btn-sm" id="wh-share">${Icon('link', 15)}${t('monitoringShareCreate')}</button>
-            <button type="button" class="btn-ghost btn-sm" id="wh-unshare" hidden>${Icon('link-2-off', 15)}${t('monitoringShareRemove')}</button></div>
-        <div class="monitoring-link-box" id="wh-share-link" hidden><input type="text" readonly id="wh-share-url" aria-label="${t('monitoringShareTitle')}">
-            <button type="button" class="btn-secondary btn-sm" id="wh-share-copy">${Icon('copy', 15)}${t('copyToClipboard')}</button></div>
-        <div class="settings-section-title">${Icon('image', 15)}${t('monitoringBgTitle')}</div>
-        <p class="hint">${t('monitoringBgHint')}</p>
-        <div class="form-grid"><div class="field"><label for="wh-mon-bg">${t('monitoringBgLabel')}</label><select id="wh-mon-bg">${BACKGROUNDS.map(([value, label]) =>
-            `<option value="${value}">${label ? t(label) : 'Aurora'}</option>`).join('')}</select></div></div>
-        <div class="setting-row" id="wh-mon-bg-image" hidden><span class="hint" id="wh-mon-bg-state" role="status"></span>
-            <label class="btn-secondary btn-sm" for="wh-mon-bg-file">${Icon('image-up', 15)}<span>${t('monitoringBgUpload')}</span></label>
-            <input type="file" id="wh-mon-bg-file" accept="image/png,image/jpeg"></div>
-        </div>
         <div class="settings-section-title">${Icon('webhook', 15)}${t('webhookTitle')}</div>
         <p class="hint">${t('webhookHint')}</p>
         <p class="hint">${t('webhookPrivacyHint')}</p>
         <div id="wh-content"><p class="hint">${t('loading')}</p></div>`,
     open: async (confirmStepUp, openDialog) => {
         deps = { confirmStepUp, openDialog };
-        q('#wh-share').onclick = async () => {
-            const stepUp = await confirmStepUp(Lang.t('monitoringShareConfirm'));
-            if (!stepUp) return;
-            const result = await api.share({ password: stepUp.password, totp_code: stepUp.totpCode || undefined });
-            if (!result.ok) return UI.toast(errorText(result.error));
-            q('#wh-share-url').value = `${location.origin}/monitoring.html#key=${encodeURIComponent(result.token)}`;
-            q('#wh-share-link').hidden = false;
-            UI.toast(Lang.t('monitoringShareCreated'));
-            render();
-        };
-        q('#wh-share-copy').onclick = () => UI.copyText(q('#wh-share-url').value);
-        q('#wh-mon-bg').onchange = async event => {
-            const background = event.target.value;
-            // Eigenes Bild: erst nach dem Hochladen speichern (ohne Bild bleibt die bisherige Einstellung).
-            if (background === 'image' && !display.imageUploadId) { q('#wh-mon-bg-image').hidden = false; q('#wh-mon-bg-state').textContent = Lang.t('monitoringBgImageMissing'); return; }
-            await saveDisplay({ background, imageUploadId: background === 'image' ? display.imageUploadId : null });
-        };
-        q('#wh-mon-bg-file').onchange = event => {
-            const file = event.target.files?.[0];
-            event.target.value = '';
-            if (file) uploadBackground(file);
-        };
-        q('#wh-unshare').onclick = () => UI.confirm(Lang.t('monitoringShareRemoveConfirm'), async () => {
-            const result = await api.unshare();
-            if (!result.ok) return UI.toast(errorText(result.error));
-            q('#wh-share-link').hidden = true;
-            render();
-        });
         await render();
     }
 };

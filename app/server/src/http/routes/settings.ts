@@ -18,7 +18,7 @@ import type { KeyProvider } from '../../crypto/keyProvider.js';
 import { ensureDek } from '../../crypto/dekService.js';
 import { fieldCipher } from '../../crypto/fieldCrypto.js';
 import { sendMail, isSmtpConfigured, mailErrorCode } from '../../mail/mailer.js';
-import { authenticateLdap, isLdapEnabled } from '../../auth/ldap.js';
+import { LDAP_URL_RE, checkLdapLogin, isLdapEnabled, normalizeLdapCa } from '../../auth/ldap.js';
 import { mysqlTimestamp } from '../../db/date.js';
 import { MAIL_SECRET_KEYS, readMailSecrets, encryptMailSecrets } from '../../mail/secrets.js';
 import { buildTicketNumber, ticketNumberFormatProblem, TICKET_CATEGORY_CODE_PATTERN, TICKET_NUMBER_MAX_LENGTH } from '../../domain/ticketNumber.js';
@@ -289,13 +289,15 @@ const smtpConfigSchema = z.object({
 
 const ldapConfigSchema = z.object({
   enabled: z.boolean().default(false),
-  // Nur ldaps://: bei ldap:// gingen Bind-Passwort und jedes Nutzerpasswort im Klartext uebers Netz.
-  url: z.string().trim().min(1).max(255).regex(/^ldaps:\/\/[^\s/]+/i, 'ldaps_required'),
+  // ldaps:// oder ldap:// mit verpflichtendem StartTLS (auth/ldap.ts); unverschluesselt geht nie ein Passwort hinaus.
+  url: z.string().trim().min(1).max(255).regex(LDAP_URL_RE, 'invalid_ldap_url').refine(value => URL.canParse(value), 'invalid_ldap_url'),
   bindDn: z.string().trim().min(1).max(255),
   bindPassword: z.string().max(512).optional(), // leer/weggelassen = unverändert lassen
   baseDn: z.string().trim().min(1).max(255),
   // Ohne den Platzhalter faende die Suche immer denselben Eintrag, und dessen Passwort gaelte fuer alle Konten.
-  userFilter: z.string().trim().min(1).max(255).refine(value => value.includes('{username}'), 'username_placeholder_required').default('(uid={username})')
+  userFilter: z.string().trim().min(1).max(255).refine(value => value.includes('{username}'), 'username_placeholder_required').default('(uid={username})'),
+  // Zertifikat der eigenen Zertifizierungsstelle; leer = nur oeffentliche, weggelassen = unverändert lassen.
+  caPem: z.string().trim().max(60_000).refine(value => value === '' || normalizeLdapCa(value) !== null, 'invalid_certificate').optional()
 });
 
 // Security-Audit M-5: GET /api/v2/settings entfernte bisher nur drei private Mail-Schlüssel,
@@ -600,12 +602,12 @@ export function registerSettingsRoutes(app: FastifyInstance, deps: SettingsRoute
     try {
       requireSuperadmin(req);
       const row = await app.db.selectFrom('app_settings')
-        .select(['ldap_enabled', 'ldap_url', 'ldap_bind_dn', 'ldap_base_dn', 'ldap_user_filter', 'ldap_bind_password_enc'])
+        .select(['ldap_enabled', 'ldap_url', 'ldap_bind_dn', 'ldap_base_dn', 'ldap_user_filter', 'ldap_bind_password_enc', 'ldap_ca_pem'])
         .where('id', '=', 1).executeTakeFirstOrThrow();
       return reply.send({
         enabled: !!row.ldap_enabled, url: row.ldap_url, bindDn: row.ldap_bind_dn,
         baseDn: row.ldap_base_dn, userFilter: row.ldap_user_filter,
-        hasBindPassword: !!row.ldap_bind_password_enc
+        hasBindPassword: !!row.ldap_bind_password_enc, caPem: row.ldap_ca_pem ?? ''
       });
     } catch (e: any) {
       return routeError(app, reply, e);
@@ -620,12 +622,6 @@ export function registerSettingsRoutes(app: FastifyInstance, deps: SettingsRoute
       const parsed = ldapConfigSchema.safeParse(req.body);
       if (!parsed.success) return reply.code(400).send({ error: 'invalid_body', details: parsed.error.flatten() });
 
-      // Security-Audit B12: nur verschlüsselte LDAP-Verbindungen zulassen -- mit ldap:// gehen
-      // sowohl das Dienstkonto-Bind-Passwort als auch die Login-Passwörter der Nutzenden
-      // unverschlüsselt übers Netz.
-      if (!/^ldaps:\/\//i.test(parsed.data.url)) {
-        return reply.code(400).send({ error: 'ldaps_required' });
-      }
       // Wie bei SMTP: bei geändertem Ziel (URL) ist ein neues Bind-Passwort Pflicht, sonst würde
       // das gespeicherte Dienstkonto-Passwort an einen neuen, potenziell fremden Server gehen.
       const currentLdap = await app.db.selectFrom('app_settings').select(['ldap_url']).where('id', '=', 1).executeTakeFirst();
@@ -640,6 +636,7 @@ export function registerSettingsRoutes(app: FastifyInstance, deps: SettingsRoute
         ldap_bind_dn: parsed.data.bindDn,
         ldap_base_dn: parsed.data.baseDn,
         ldap_user_filter: parsed.data.userFilter,
+        ...(parsed.data.caPem === undefined ? {} : { ldap_ca_pem: parsed.data.caPem ? normalizeLdapCa(parsed.data.caPem) : null }),
         updated_at: mysqlTimestamp()
       };
       if (parsed.data.bindPassword) {
@@ -672,8 +669,8 @@ export function registerSettingsRoutes(app: FastifyInstance, deps: SettingsRoute
       if (!(await isLdapEnabled({ db: app.db, env: deps.env, keyProvider: deps.keyProvider }))) {
         return reply.code(409).send({ error: 'ldap_not_configured' });
       }
-      const ok = await authenticateLdap({ db: app.db, env: deps.env, keyProvider: deps.keyProvider }, session.username, parsed.data.password);
-      return reply.send({ success: ok });
+      const result = await checkLdapLogin({ db: app.db, env: deps.env, keyProvider: deps.keyProvider }, session.username, parsed.data.password);
+      return reply.send({ success: result === 'ok', ...(result === 'ok' ? {} : { error: result }) });
     } catch (e: any) {
       return routeError(app, reply, e);
     }

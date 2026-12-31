@@ -29,14 +29,7 @@ export interface SmimeSignParams {
   // Security-Audit R-5: wie bcc landete auch replyTo bisher nirgends in der signierten
   // Nachricht, da nodemailer bei "raw" keine Header mehr aus eigenen Feldern baut.
   replyTo?: string | undefined;
-  // Im HTML-Teil per cid: eingebundenes Bild (Firmenlogo); nur zusammen mit html.
-  inlineImage?: MailInlineImage | undefined;
 }
-
-export interface MailInlineImage { cid: string; contentType: string; content: Buffer }
-
-// Base64 in Zeilen zu 76 Zeichen (RFC 2045).
-const base64Lines = (content: Buffer) => content.toString('base64').replace(/.{1,76}/g, '$&\r\n').trimEnd();
 
 function runOpenssl(args: string[], extraStdio: { fd3?: string | undefined }): Promise<{ code: number | null; out: Buffer; err: string }> {
   return new Promise((resolve) => {
@@ -72,11 +65,7 @@ export async function buildSignedMimeMessage(params: SmimeSignParams): Promise<B
     await writeFile(keyPath, params.privateKeyPem, { mode: 0o600 });
 
     const boundary = `mime-body-${randomBytes(16).toString('hex')}`;
-    const related = `mime-related-${randomBytes(16).toString('hex')}`;
-    const image = params.html && params.inlineImage
-      && /^[a-z0-9.-]{1,64}$/i.test(params.inlineImage.cid) && /^image\/(png|jpeg)$/.test(params.inlineImage.contentType) ? params.inlineImage : null;
     const bodyLines: string[] = [];
-    if (image) bodyLines.push(`Content-Type: multipart/related; boundary="${related}"`, '', `--${related}`);
     if (params.html) {
       bodyLines.push(
         `Content-Type: multipart/alternative; boundary="${boundary}"`,
@@ -93,18 +82,6 @@ export async function buildSignedMimeMessage(params: SmimeSignParams): Promise<B
         params.html,
         `--${boundary}--`
       );
-      if (image) {
-        bodyLines.push(
-          `--${related}`,
-          `Content-Type: ${image.contentType}`,
-          'Content-Transfer-Encoding: base64',
-          `Content-ID: <${image.cid}>`,
-          `Content-Disposition: inline; filename="logo.${image.contentType === 'image/png' ? 'png' : 'jpg'}"`,
-          '',
-          base64Lines(image.content),
-          `--${related}--`
-        );
-      }
     } else {
       bodyLines.push('Content-Type: text/plain; charset=utf-8', 'Content-Transfer-Encoding: 8bit', '', params.text);
     }

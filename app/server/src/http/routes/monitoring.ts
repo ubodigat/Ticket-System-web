@@ -37,7 +37,7 @@ export function registerMonitoringRoutes(app: FastifyInstance, deps: { env: Env;
   // Was die Seite zur Darstellung braucht; die Bildadresse traegt die Upload-ID, damit der Browser zwischenspeichern darf.
   const display = (config: Record<string, any>) => {
     const value = monitoringDisplayFromConfig(config);
-    return { background: value.background, image: value.background === 'image' ? value.imageUploadId : null };
+    return { background: value.background, image: value.background === 'image' ? value.imageUploadId : null, refreshSeconds: value.refreshSeconds };
   };
   // Angemeldet mit "Auswertung" oder mit gueltigem Freigabeschluessel (Wandbildschirm).
   const viewerAllowed = async (req: FastifyRequest, tokenHash: string | null): Promise<boolean> => {
@@ -103,7 +103,8 @@ export function registerMonitoringRoutes(app: FastifyInstance, deps: { env: Env;
       try { config = row?.config_json ? JSON.parse(row.config_json) : {}; } catch { config = {}; }
       const previous = monitoringDisplayFromConfig(config);
       const next: MonitoringDisplay = { background: parsed.data.background,
-        imageUploadId: parsed.data.background === 'image' ? parsed.data.imageUploadId!.toLowerCase() : null };
+        imageUploadId: parsed.data.background === 'image' ? parsed.data.imageUploadId!.toLowerCase() : null,
+        refreshSeconds: parsed.data.refreshSeconds ?? previous.refreshSeconds };
       if (next.imageUploadId && next.imageUploadId !== previous.imageUploadId && !(await app.db.selectFrom('file_uploads').select('id')
         .where('id', '=', next.imageUploadId).where('purpose', '=', MONITORING_BACKGROUND_PURPOSE).where('completed', '=', true).executeTakeFirst())) {
         return reply.code(400).send({ error: 'invalid_background' });
@@ -114,7 +115,7 @@ export function registerMonitoringRoutes(app: FastifyInstance, deps: { env: Env;
         await app.db.deleteFrom('file_uploads').where('id', '=', previous.imageUploadId).where('purpose', '=', MONITORING_BACKGROUND_PURPOSE).execute();
       }
       await app.db.insertInto('global_audit_log').values({ id: randomUUID(), actor_user_id: session.uid, actor_username: session.username,
-        action: 'monitoring.display_changed', target_type: 'system', target_id: null, detail_json: JSON.stringify({ background: next.background }) }).execute();
+        action: 'monitoring.display_changed', target_type: 'system', target_id: null, detail_json: JSON.stringify({ background: next.background, refreshSeconds: next.refreshSeconds }) }).execute();
       return reply.send({ display: display(config) });
     } catch (error) { return routeError(app, reply, error); }
   });

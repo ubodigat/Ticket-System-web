@@ -245,7 +245,9 @@ Object.assign(Store, {
             headers: { 'content-type': 'application/json' },
             body: JSON.stringify(patch)
         }).catch(() => null);
-        return !!res && res.ok;
+        if (res?.ok) return { ok: true };
+        const body = res ? await res.json().catch(() => ({})) : {};
+        return { ok: false, error: body?.error || 'network', fields: body?.details?.fieldErrors };
     },
     testLdapConfig: async (password) => {
         const res = await fetch('/api/v2/settings/ldap/test', {
@@ -253,7 +255,7 @@ Object.assign(Store, {
             headers: { 'content-type': 'application/json' },
             body: JSON.stringify({ password })
         }).catch(() => null);
-        if (!res || !res.ok) return false;
-        return (await res.json()).success === true;
+        const body = res ? await res.json().catch(() => ({})) : {};
+        return { ok: !!res?.ok && body.success === true, error: body.error || 'network' };
     }
 });

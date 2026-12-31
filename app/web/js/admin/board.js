@@ -1001,8 +1001,7 @@ Object.assign(AdminBoard, {
             ['btn-reports', 'chart-column', Lang.t('reportsTitle'), 'reports', () => AdminBoard.openReports()],
             ['btn-monitoring', 'activity', Lang.t('monitoringTitle'), 'reports', () => { window.location.href = 'monitoring.html'; }],
             ['btn-kb', 'book-open', Lang.t('knowledgeBase'), 'kb', () => AdminBoard.openKnowledgeBase()],
-            ['btn-recurring', 'repeat', Lang.t('recurringTickets'), 'recurring', () => AdminBoard.openRecurring()],
-            ['btn-secrets', 'lock', Lang.t('moduleSecrets'), 'secrets', () => AdminBoard.openSecretManager()]
+            ['btn-recurring', 'repeat', Lang.t('recurringTickets'), 'recurring', () => AdminBoard.openRecurring()]
         ];
         // Modul-Eintraege blendet die Klasse module-off-<modul> aus (auch beim Umschalten ohne Neuladen).
         extras.filter(([, , , perm]) => AdminBoard.can(user, perm)).forEach(([id, icon, label, perm, handler]) => {
@@ -1010,13 +1009,26 @@ Object.assign(AdminBoard, {
             btn.id = id;
             btn.type = 'button';
             btn.className = 'btn-ghost';
-            if (perm === 'approvals' || perm === 'secrets') btn.dataset.module = perm;
+            if (perm === 'approvals') btn.dataset.module = perm;
             if (id === 'btn-monitoring') btn.dataset.module = 'monitoring';
             btn.innerHTML = `${Icon(icon, 16)}${Utils.esc(label)}`;
             btn.onclick = handler;
             body.appendChild(btn);
         });
         body.addEventListener('click', e => { if (e.target.closest('button')) menu.open = false; });
+        // PassLink: eigenes Symbol in der Kopfzeile; ist das Modul aus, blendet es module-off-secrets aus.
+        if (AdminBoard.can(user, 'secrets')) {
+            const btn = document.createElement('button');
+            btn.id = 'btn-secrets';
+            btn.type = 'button';
+            btn.className = 'btn-ghost btn-icon';
+            btn.dataset.module = 'secrets';
+            btn.title = Lang.t('secretsOpen');
+            btn.setAttribute('aria-label', Lang.t('secretsOpen'));
+            btn.innerHTML = Icon('lock', 16);
+            btn.onclick = () => AdminBoard.openSecretManager();
+            right.insertBefore(btn, q('#btn-notifications'));
+        }
         AdminBoard.bindTextBlockButton();
         AdminBoard.bindSecretButton();
         if (window.lucide) lucide.createIcons();

@@ -618,11 +618,28 @@ Superadmins haben alle Rechte. Der Server prüft jedes Recht selbst, die Oberfl�
   Hochladen und Löschen dürfen Konten mit **Geräte-Grundeinstellungen**; ein gelöschtes Symbol verschwindet auch bei
   allen Geräten und Plan-Objekten.
 
+## LDAP und LDAPS
+
+Unter **Systemeinstellungen › LDAP / LDAPS** (nur Superadmins). Die Anmeldung per LDAP ergänzt das lokale Passwort; das
+Konto muss im Ticketsystem bestehen und dafür freigeschaltet sein.
+
+| Verbindung | Adresse | Verschlüsselung |
+| --- | --- | --- |
+| LDAPS | `ldaps://dc.example.com:636` | TLS von Anfang an |
+| LDAP mit StartTLS | `ldap://dc.example.com:389` | wechselt vor der Anmeldung auf TLS; lehnt der Server das ab, wird abgebrochen |
+
+- Unverschlüsseltes LDAP gibt es nicht: Sonst gingen das Passwort des Service-Accounts und die Passwörter der Benutzer
+  im Klartext durchs Netz.
+- Das Zertifikat des Servers wird immer geprüft. Stammt es von einer eigenen Zertifizierungsstelle (üblich bei Active
+  Directory), deren Stammzertifikat als PEM eintragen. Der Name in der Adresse muss im Zertifikat stehen.
+- Benutzer-Filter für Active Directory: `(sAMAccountName={username})`.
+- Wer die Adresse ändert, muss das Bind-Passwort neu eingeben.
+
 ## Webhooks und Monitoring
 
-Unter **Systemeinstellungen › Webhooks & Monitoring**.
-
 ### Monitoring-Seite
+
+Einstellungen unter **Systemeinstellungen › Monitoring** in der Gruppe „Module“ (nur Superadmins).
 
 Das Monitoring ist ein Modul (**Systemeinstellungen › Module**, voreingestellt an). Ausgeschaltet sind Seite,
 Menüeintrag und Freigabelink gesperrt.
@@ -631,7 +648,8 @@ Menüeintrag und Freigabelink gesperrt.
 Bearbeitung“, „Frist überschritten“, „heute neu“ und „heute geschlossen“, durchschnittliche erste Antwort und
 Bearbeitungszeit sowie den Anteil eingehaltener Fristen der letzten 30 Tage, den Verlauf der letzten 14 Tage und, bei
 eingeschalteten Modulen, Geräte in Wartung oder defekt, überfällige Prüfungen und die Zufriedenheit. Die Seite
-aktualisiert sich jede Minute.
+aktualisiert sich von selbst, voreingestellt jede Minute; der Abstand ist von 15 Sekunden bis 60 Minuten einstellbar und
+gilt auch für den Freigabelink. Offene Seiten übernehmen eine Änderung bei ihrer nächsten Aktualisierung.
 
 - Sehen darf sie, wer das Recht **Auswertung** hat; gezählt werden nur Tickets, die das Konto sehen darf.
   Zahlen je Bearbeiter erscheinen nur, wenn Zahlen je Person für Auswertungen freigegeben sind. Den Zustand des
@@ -649,7 +667,7 @@ aktualisiert sich jede Minute.
 
 ### Webhooks
 
-Webhooks richten nur Superadmins ein. Ziele: Discord, Slack (auch Mattermost mit Slack-kompatiblem Webhook), Microsoft
+Unter **Systemeinstellungen › Webhooks**. Webhooks richten nur Superadmins ein. Ziele: Discord, Slack (auch Mattermost mit Slack-kompatiblem Webhook), Microsoft
 Teams (Workflows bzw. Power Automate) oder ein eigenes System, das JSON erhält.
 
 | Ereignis | Wann |

@@ -353,6 +353,26 @@ async function fillMailServers({ isSuper, modal }) {
     const ldap = isSuper ? await Store.getLdapConfig() : null;
     q('#sys-ldap-enabled').checked = !!ldap?.enabled;
     q('#sys-ldap-url').value = ldap?.url || '';
+    q('#sys-ldap-ca').value = ldap?.caPem || '';
+    // Die Adresse bestimmt die Verbindungsart (ldaps:// oder ldap:// mit StartTLS); Auswahl und Adresse bleiben im Gleichschritt.
+    const ldapMode = q('#sys-ldap-mode');
+    const ldapUrl = q('#sys-ldap-url');
+    const ldapPorts = { ldaps: '636', ldap: '389' };
+    const syncLdapMode = () => {
+        const scheme = ldapUrl.value.trim().match(/^(ldaps?):\/\//i)?.[1].toLowerCase();
+        if (scheme) ldapMode.value = scheme;
+        else if (ldapUrl.value.trim() && !ldapUrl.value.includes('://')) ldapUrl.value = `${ldapMode.value}://${ldapUrl.value.trim()}`;
+        ldapUrl.placeholder = `${ldapMode.value}://dc.example.com:${ldapPorts[ldapMode.value]}`;
+    };
+    ldapMode.value = 'ldaps';
+    syncLdapMode();
+    ldapUrl.onchange = syncLdapMode;
+    ldapMode.onchange = () => {
+        const mode = ldapMode.value;
+        const otherPort = ldapPorts[mode === 'ldaps' ? 'ldap' : 'ldaps'];
+        ldapUrl.value = ldapUrl.value.trim().replace(/^ldaps?:\/\//i, `${mode}://`).replace(new RegExp(`:${otherPort}(?=/|$)`), `:${ldapPorts[mode]}`);
+        syncLdapMode();
+    };
     q('#sys-ldap-base-dn').value = ldap?.baseDn || '';
     q('#sys-ldap-filter').value = ldap?.userFilter || '(uid={username})';
     q('#sys-ldap-bind-dn').value = ldap?.bindDn || '';
@@ -362,16 +382,19 @@ async function fillMailServers({ isSuper, modal }) {
     const ldapForm = () => ({
         enabled: q('#sys-ldap-enabled').checked, url: q('#sys-ldap-url').value.trim(), baseDn: q('#sys-ldap-base-dn').value.trim(),
         bindDn: q('#sys-ldap-bind-dn').value.trim(), bindPassword: q('#sys-ldap-bind-pass').value || undefined,
-        userFilter: q('#sys-ldap-filter').value.trim() || '(uid={username})'
+        userFilter: q('#sys-ldap-filter').value.trim() || '(uid={username})', caPem: q('#sys-ldap-ca').value.trim()
     });
     let ldapSaved = JSON.stringify(ldapForm());
     const saveLdap = async (force = false) => {
+        syncLdapMode();
         const data = ldapForm();
         if (!force && JSON.stringify(data) === ldapSaved) return null;
         if (!force && !data.enabled && !data.url && !data.baseDn && !data.bindDn) return null;
         if (!data.url || !data.baseDn || !data.bindDn) return Lang.t('enterServerUrlBaseDnBindDn');
-        if (!/^ldaps:\/\/[^\s/]+/i.test(data.url)) return Lang.t('ldapsRequired');
-        if (!(await Store.updateLdapConfig(data))) return Lang.t('ldapSaveFailed');
+        if (!/^ldaps?:\/\/[^\s/]+/i.test(data.url)) return Lang.t('ldapUrlInvalid');
+        const result = await Store.updateLdapConfig(data);
+        if (!result.ok) return Lang.t(result.error === 'password_required_for_new_target' ? 'ldapPasswordForNewServer'
+            : result.fields?.caPem ? 'ldapCaInvalid' : result.fields?.url ? 'ldapUrlInvalid' : result.fields?.userFilter ? 'ldapFilterInvalid' : 'ldapSaveFailed');
         q('#sys-ldap-bind-pass').value = '';
         if (data.bindPassword) q('#sys-ldap-bind-pass').placeholder = Lang.t('leaveEmptyUnchanged');
         ldapSaved = JSON.stringify(ldapForm());
@@ -394,8 +417,9 @@ async function fillMailServers({ isSuper, modal }) {
         const password = q('#sys-ldap-test-pass').value;
         if (!password) return UI.toast(Lang.t('enterOwnLdapPassword'));
         UI.toast(Lang.t('testingLdapConnection'));
-        const ok = await Store.testLdapConfig(password);
-        UI.toast(ok ? Lang.t('ldapTestSuccess') : Lang.t('ldapTestFailed'));
+        const result = await Store.testLdapConfig(password);
+        const reason = `ldapTestError_${result.error}`;
+        UI.toast(result.ok ? Lang.t('ldapTestSuccess') : Lang.t(Lang.t(reason) !== reason ? reason : 'ldapTestFailed'));
         q('#sys-ldap-test-pass').value = '';
     };
 }

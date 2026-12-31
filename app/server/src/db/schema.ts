@@ -125,6 +125,8 @@ export const TABLES: readonly TableDefinition[] = [
       ['ldap_bind_password_enc', 'varbinary(1024) DEFAULT NULL'],
       ['ldap_base_dn', 'varchar(255) DEFAULT NULL'],
       ['ldap_user_filter', 'varchar(255) DEFAULT NULL'],
+      // Stammzertifikat der eigenen Zertifizierungsstelle (PEM, nicht geheim) fuer LDAPS und StartTLS.
+      ['ldap_ca_pem', 'text DEFAULT NULL'],
       ['mail_secrets_enc', 'mediumblob DEFAULT NULL'],
       ['audit_forward_json', 'text DEFAULT NULL'],
       ['audit_forward_cursor', 'varchar(64) DEFAULT NULL'],
@@ -1409,7 +1411,7 @@ export const TABLES: readonly TableDefinition[] = [
     ]
   },
   {
-    // Webhooks (Systemeinstellungen > Webhooks & Monitoring): Ziel-Adresse und Signaturschluessel verschluesselt,
+    // Webhooks (Systemeinstellungen > Webhooks): Ziel-Adresse und Signaturschluessel verschluesselt,
     // weil die Adresse selbst als Zugangsschluessel dient (Discord, Slack, Teams).
     name: 'webhooks',
     columns: [

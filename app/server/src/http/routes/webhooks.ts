@@ -6,7 +6,7 @@ The Original Developer is the Initial Developer: U:Bodigat.
 The Initial Developer of the Original Code is U:Bodigat. All portions of the code written by U:Bodigat are Copyright (c) 2026 U:Bodigat. All Rights Reserved.
 Contributors: see CONTRIBUTORS.md and CHANGES.md.
 */
-// Systemeinstellungen > Webhooks & Monitoring. Nur Superadmins: Ein Webhook leitet Daten nach aussen. Wer Ziel-Adresse,
+// Systemeinstellungen > Webhooks (liefert auch den Stand fuer Systemeinstellungen > Monitoring). Nur Superadmins: Ein Webhook leitet Daten nach aussen. Wer Ziel-Adresse,
 // Signaturschluessel, interne Ziele oder Details aendert, bestaetigt das erneut (Passwort, ggf. Zweitfaktor).
 // Die gespeicherte Adresse geht nie zurueck an die Oberflaeche, nur ein Hinweis auf den Dienst.
 import type { FastifyInstance } from 'fastify';

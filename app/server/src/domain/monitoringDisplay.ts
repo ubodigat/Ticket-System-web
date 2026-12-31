@@ -6,7 +6,7 @@ The Original Developer is the Initial Developer: U:Bodigat.
 The Initial Developer of the Original Code is U:Bodigat. All portions of the code written by U:Bodigat are Copyright (c) 2026 U:Bodigat. All Rights Reserved.
 Contributors: see CONTRIBUTORS.md and CHANGES.md.
 */
-// Darstellung der Monitoring-Seite (Systemeinstellungen > Webhooks & Monitoring): eigener Hintergrund, unabhaengig
+// Darstellung der Monitoring-Seite (Systemeinstellungen > Monitoring): Aktualisierungsintervall und eigener Hintergrund, unabhaengig
 // von den persoenlichen Einstellungen -- ein Wandbildschirm ist nicht angemeldet und hat keine.
 // Ein eigenes Bild liegt wie das Firmenlogo als gepruefter, verschluesselter Upload in file_uploads.
 import { z } from 'zod';
@@ -19,19 +19,27 @@ export const MONITORING_BACKGROUND_MIME_TYPES: readonly string[] = ['image/png',
 export const MONITORING_BACKGROUNDS = ['portal', 'stars', 'plain', 'bg-aurora', 'bg-nebula', 'bg-ocean', 'bg-forest', 'bg-ember', 'bg-sand', 'bg-graphite', 'image'] as const;
 export type MonitoringBackground = typeof MONITORING_BACKGROUNDS[number];
 
+// Abstand der automatischen Aktualisierung in Sekunden. Nur feste Stufen: Der Freigabelink erlaubt 30 Abrufe je Minute
+// und Adresse, also auch bei der kuerzesten Stufe mehrere Bildschirme hinter demselben Anschluss.
+export const MONITORING_REFRESH_SECONDS: readonly number[] = [15, 30, 60, 120, 300, 600, 900, 1800, 3600];
+export const MONITORING_REFRESH_DEFAULT = 60;
+
 export const monitoringDisplaySchema = z.object({
   background: z.enum(MONITORING_BACKGROUNDS),
-  imageUploadId: z.string().uuid().nullable().optional()
+  imageUploadId: z.string().uuid().nullable().optional(),
+  // Weggelassen: bisheriger Wert bleibt.
+  refreshSeconds: z.number().refine(value => MONITORING_REFRESH_SECONDS.includes(value), 'invalid_refresh').optional()
 }).strict().refine(value => value.background !== 'image' || !!value.imageUploadId, { message: 'image_required' });
 
-export interface MonitoringDisplay { background: MonitoringBackground; imageUploadId: string | null }
+export interface MonitoringDisplay { background: MonitoringBackground; imageUploadId: string | null; refreshSeconds: number }
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export function monitoringDisplayFromConfig(config: Record<string, any> | null | undefined): MonitoringDisplay {
   const stored = config?.monitoringConfig ?? {};
   const background = (MONITORING_BACKGROUNDS as readonly string[]).includes(stored.background) ? stored.background as MonitoringBackground : 'portal';
   const imageUploadId = typeof stored.imageUploadId === 'string' && UUID_RE.test(stored.imageUploadId) ? stored.imageUploadId.toLowerCase() : null;
-  return { background: background === 'image' && !imageUploadId ? 'portal' : background, imageUploadId };
+  const refreshSeconds = MONITORING_REFRESH_SECONDS.includes(stored.refreshSeconds) ? stored.refreshSeconds as number : MONITORING_REFRESH_DEFAULT;
+  return { background: background === 'image' && !imageUploadId ? 'portal' : background, imageUploadId, refreshSeconds };
 }
 
 // Nur echte PNG-/JPEG-Bilder (Signatur), wie beim Firmenlogo.

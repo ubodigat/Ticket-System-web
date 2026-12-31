@@ -349,10 +349,11 @@ ${doors}<rect x="10" y="10" width="${W - 20}" height="${Hh - 20}" class="wall"/>
     }
 
     // --- Webhooks und Monitoring ---
+    const monitoringDisplay = ctx => ({ background: 'portal', imageUploadId: null, refreshSeconds: 60, ...(ctx.state.monitoringDisplay || {}) });
     const stepUp = ctx => (ctx.body && ctx.body.password === 'demo' ? null : fail(403, 'wrong_password'));
     const hookOut = hook => hook;
     on('GET', '/api/v2/webhooks', ctx => guard(ctx, 'super') || ok({ webhooks: ctx.state.webhooks.map(hookOut), deliveries: ctx.state.deliveries.slice(0, 40),
-        monitoring: { public_enabled: !!ctx.state.monitoringShare } }));
+        monitoring: { public_enabled: !!ctx.state.monitoringShare, display: monitoringDisplay(ctx) } }));
     const hostHint = url => { try { const parsed = new URL(url); return `${parsed.host}/…/••••`; } catch { return '–'; } };
     on('POST', '/api/v2/webhooks', ctx => {
         const denied = guard(ctx, 'super') || stepUp(ctx);
@@ -451,11 +452,17 @@ ${doors}<rect x="10" y="10" width="${W - 20}" height="${Hh - 20}" class="wall"/>
         if (denied) return denied;
         const user = me(ctx);
         if (user.role !== 'superadmin' && !user.permissions.reports) return fail(403, 'forbidden');
-        return ok({ mode: 'staff', portal: ctx.state.settings.portalName, snapshot: snapshot(ctx, true, user.role === 'superadmin') });
+        return ok({ mode: 'staff', portal: ctx.state.settings.portalName, display: monitoringDisplay(ctx), snapshot: snapshot(ctx, true, user.role === 'superadmin') });
     });
     on('GET', '/api/v2/monitoring/public', ctx => {
         if (!ctx.state.monitoringShare || ctx.headers.get('x-monitoring-key') !== ctx.state.monitoringShare) return fail(401, 'invalid_key');
-        return ok({ mode: 'public', portal: ctx.state.settings.portalName, snapshot: snapshot(ctx, false, false) });
+        return ok({ mode: 'public', portal: ctx.state.settings.portalName, display: monitoringDisplay(ctx), snapshot: snapshot(ctx, false, false) });
+    });
+    on('PUT', '/api/v2/monitoring/display', ctx => {
+        const denied = guard(ctx, 'super');
+        if (denied) return denied;
+        ctx.state.monitoringDisplay = { background: ctx.body.background, imageUploadId: null, refreshSeconds: ctx.body.refreshSeconds || monitoringDisplay(ctx).refreshSeconds };
+        return ok({ display: monitoringDisplay(ctx) });
     });
     on('PUT', '/api/v2/monitoring/share', ctx => {
         const denied = guard(ctx, 'super') || stepUp(ctx);

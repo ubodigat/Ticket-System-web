@@ -868,7 +868,6 @@ export const de = {
     ldapEnabled: 'LDAP-Login ist aktiviert.',
     ldapDisabled: 'LDAP-Login ist deaktiviert.',
     enterServerUrlBaseDnBindDn: 'Bitte Server-URL, Such-Basis und Bind-DN angeben.',
-    ldapsRequired: 'Nur verschlüsselte Verbindungen (ldaps://) sind erlaubt.',
     ldapSaveFailed: 'LDAP-Einstellungen speichern fehlgeschlagen.',
     ldapSettingsSaved: 'LDAP-Einstellungen gespeichert.',
     enterOwnLdapPassword: 'Bitte das eigene LDAP-Passwort eingeben.',

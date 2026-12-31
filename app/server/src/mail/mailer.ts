@@ -16,9 +16,7 @@ import type { Env } from '../config/env.js';
 import type { KeyProvider } from '../crypto/keyProvider.js';
 import { ensureDek } from '../crypto/dekService.js';
 import { fieldCipher } from '../crypto/fieldCrypto.js';
-import { buildSignedMimeMessage, type MailInlineImage } from '../domain/smime.js';
-import { COMPANY_LOGO_MIME_TYPES, COMPANY_LOGO_PURPOSE, logoMimeFromHead, logoUploadIdFromConfig } from '../domain/companyLogo.js';
-import { uploadContent } from '../domain/uploadContent.js';
+import { buildSignedMimeMessage } from '../domain/smime.js';
 import { sanitizeMailSignature } from '../domain/sanitizer.js';
 import { readMailSecrets } from './secrets.js';
 
@@ -119,30 +117,6 @@ export function implicitTls(port: number, chosen: boolean): boolean {
   return chosen;
 }
 
-// Firmenlogo fuer den Kopf der HTML-Mail. Eingebettet als cid:-Anhang (kein externer Link: Mailprogramme laden
-// fremde Bilder oft nicht nach, und ein Link verriete das Oeffnen der Mail). Groessere Logos als 1 MB werden nicht
-// mitgeschickt, damit jede Mail klein bleibt; die Signatur der Datei wird erneut geprueft.
-export const MAIL_LOGO_CID = 'company-logo';
-export const MAIL_LOGO_MAX_BYTES = 1024 * 1024;
-export async function loadMailLogo(deps: MailDeps): Promise<MailInlineImage | null> {
-  try {
-    const row = await deps.db.selectFrom('app_settings').select('config_json').where('id', '=', 1).executeTakeFirst();
-    const id = logoUploadIdFromConfig(row?.config_json ? JSON.parse(row.config_json) : {});
-    if (!id) return null;
-    const upload = await deps.db.selectFrom('file_uploads').select(['mime_type', 'size_bytes']).where('id', '=', id)
-      .where('purpose', '=', COMPANY_LOGO_PURPOSE).where('completed', '=', true).executeTakeFirst();
-    const size = Number(upload?.size_bytes);
-    if (!upload || !COMPANY_LOGO_MIME_TYPES.includes(upload.mime_type) || !Number.isSafeInteger(size) || size < 1 || size > MAIL_LOGO_MAX_BYTES) return null;
-    const parts: Buffer[] = [];
-    for await (const part of uploadContent(deps.db, deps, id, size)) parts.push(part);
-    const content = Buffer.concat(parts);
-    if (logoMimeFromHead(content) !== upload.mime_type) return null;
-    return { cid: MAIL_LOGO_CID, contentType: upload.mime_type, content };
-  } catch {
-    return null; // Ohne Logo versenden statt die Mail scheitern zu lassen.
-  }
-}
-
 // Immediate transport for the queue worker and explicit SMTP connection tests only.
 export function renderMailTemplate(template: string, values: Record<string, string>): string {
   return template.replace(/\{\{([a-zA-Z][a-zA-Z0-9]*)\}\}/g, (original, key: string) => Object.hasOwn(values, key) ? values[key]! : original);
@@ -201,12 +175,8 @@ export async function sendMail(deps: MailDeps, to: string, subject: string, text
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
   }[c] as string));
   const htmlSignature = sanitizeMailSignature(emailConfig.htmlSignature);
-  // Ist ein Firmenlogo hinterlegt, bekommt jede Mail zusaetzlich einen HTML-Teil mit dem Logo im Kopf
-  // (der Textteil bleibt fuer reine Text-Mailprogramme erhalten).
-  const logo = await loadMailLogo(deps);
-  const logoHtml = logo ? `<p style="margin:0 0 16px"><img src="cid:${logo.cid}" alt="" style="display:block;max-width:200px;max-height:80px;height:auto;border:0"></p>` : '';
-  const html = emailConfig.htmlEnabled || logo
-    ? `${logoHtml}${escapeHtml(text).replace(/\n/g, '<br>')}${emailConfig.htmlEnabled && htmlSignature ? `<br><br>${htmlSignature}` : ''}`
+  const html = emailConfig.htmlEnabled
+    ? `${escapeHtml(text).replace(/\n/g, '<br>')}${htmlSignature ? `<br><br>${htmlSignature}` : ''}`
     : undefined;
   const fromHeader = loaded.config.fromName ? `${loaded.config.fromName} <${loaded.config.from}>` : loaded.config.from;
 
@@ -225,8 +195,7 @@ export async function sendMail(deps: MailDeps, to: string, subject: string, text
       subject,
       text: finalText,
       html,
-      replyTo: emailConfig.replyTo ?? undefined,
-      inlineImage: logo ?? undefined
+      replyTo: emailConfig.replyTo ?? undefined
     });
     // Security-Audit R-5: nodemailer baut bei "raw" (fertige, bereits signierte MIME-Nachricht)
     // KEINE Header/Umschlag mehr aus `to`/`bcc` -- nur noch `envelope` bestimmt, an wen die
@@ -247,8 +216,6 @@ export async function sendMail(deps: MailDeps, to: string, subject: string, text
     ...(emailConfig.bccArchive ? { bcc: emailConfig.bccArchive } : {}),
     subject,
     text: finalText,
-    ...(html ? { html } : {}),
-    ...(html && logo ? { attachments: [{ filename: `logo.${logo.contentType === 'image/png' ? 'png' : 'jpg'}`, content: logo.content,
-      contentType: logo.contentType, cid: logo.cid, contentDisposition: 'inline' as const }] } : {})
+    ...(html ? { html } : {})
   });
 }

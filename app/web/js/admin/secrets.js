@@ -67,6 +67,10 @@ function bindForm(root, onLink) {
     };
 }
 
+// Popup und Systemeinstellungen nutzen dasselbe Formular. Die Einstellungen bleiben nach dem Schliessen im Dokument und
+// werden beim Oeffnen neu aufgebaut: vorher leeren, damit jede ID nur einmal vorkommt.
+const clearSettingsForm = () => q('#sys-secrets-body')?.replaceChildren();
+
 Object.assign(AdminBoard, {
 
     // Verwaltung: Formular, Link der zuletzt erstellten Nachricht und Liste der eigenen aktiven Nachrichten.
@@ -114,12 +118,14 @@ Object.assign(AdminBoard, {
     },
 
     openSecretManager: async () => {
+        clearSettingsForm();
         const modal = AdminBoard.openDialog({ id: 'secret-manager', icon: 'lock', size: 'md', title: Lang.t('moduleSecrets'), body: '<div id="secret-manager-body"></div>' });
         await AdminBoard.renderSecretManager(modal.querySelector('#secret-manager-body'));
     },
 
     // Aus der Ticket-Antwort: erstellen und nur den Link in das Eingabefeld einfuegen.
     openSecretForReply: (inputSelector) => {
+        clearSettingsForm();
         const modal = AdminBoard.openDialog({ id: 'secret-reply', icon: 'lock', size: 'md', title: Lang.t('secretInsert'),
             body: `<p class="hint">${Utils.esc(Lang.t('secretsIntro'))}</p>${formMarkup()}` });
         bindForm(modal, link => {

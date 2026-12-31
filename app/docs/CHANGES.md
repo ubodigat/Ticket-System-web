@@ -1,5 +1,19 @@
 # Änderungen
 
+## 31.12.2026 – PassLink in der Kopfzeile, Monitoring-Einstellungen, LDAP und LDAPS
+
+- **PassLink:** Eigenes Symbol in der Kopfzeile des Boards. Es öffnet ein Popup zum Erstellen und Verwalten; der Eintrag
+  im Admin-Menü entfällt dafür. Sichtbar mit eingeschaltetem Modul und dem Recht „PassLink“.
+- **Monitoring:** Eigener Bereich in den Systemeinstellungen unter „Module“ mit Freigabelink und Hintergrund, vorher unter
+  „Webhooks & Monitoring“ (jetzt „Webhooks“).
+- **Monitoring:** Der Abstand der automatischen Aktualisierung ist einstellbar, von 15 Sekunden bis 60 Minuten
+  (voreingestellt 1 Minute). Er gilt auch für den Freigabelink.
+- **LDAP:** Neben LDAPS (`ldaps://`, Port 636) geht jetzt auch LDAP (`ldap://`, Port 389) mit verpflichtendem StartTLS.
+  Ohne Verschlüsselung wird nie ein Passwort gesendet.
+- **LDAP:** Das Stammzertifikat einer eigenen Zertifizierungsstelle lässt sich hinterlegen, zum Beispiel für Active
+  Directory. Der Verbindungstest nennt den Grund eines Fehlers.
+- **E-Mail:** Das Firmenlogo wird nicht mehr in E-Mails eingebettet. Auf Ausdrucken erscheint es weiterhin.
+
 ## 30.12.2026 – Monitoring, Virenscanner-Auswertung und Oberfläche
 
 **Monitoring**
