@@ -18,6 +18,7 @@ Contributors: see CONTRIBUTORS.md and CHANGES.md.
         { id: 'datenschutz', file: 'app/docs/DATENSCHUTZ.md', title: 'Datenschutz' },
         { id: 'aenderungen', file: 'app/docs/CHANGES.md', title: 'Änderungen' },
         { id: 'architektur', file: 'app/docs/ARCHITECTURE.md', title: 'Architektur' },
+        { id: 'mobile-api', file: 'app/docs/MOBILE_API.md', title: 'Mobile API (Android/iOS)' },
         { id: 'kryptografie', file: 'app/docs/CRYPTOGRAPHY.md', title: 'Kryptografie' },
         { id: 'bedrohungsmodell', file: 'app/docs/THREAT_MODEL.md', title: 'Bedrohungsmodell' },
         { id: 'sicherheitsvorgaben', file: 'app/docs/SECURITY_TARGET.md', title: 'Sicherheitsvorgaben' },

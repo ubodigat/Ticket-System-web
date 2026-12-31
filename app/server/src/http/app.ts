@@ -61,6 +61,7 @@ import { registerStaticAssetRoutes } from './routes/staticAssets.js';
 import { registerSystemInfoRoutes } from './routes/systemInfo.js';
 import { registerBackupRoutes } from './routes/backup.js';
 import { registerPrivacyRoutes } from './routes/privacy.js';
+import { registerMobileRoutes } from './routes/mobile.js';
 import { loadSecurityPolicy } from '../domain/securityPolicy.js';
 import { isAccountExpired } from '../domain/accountValidity.js';
 import { recordActivity } from '../domain/activityLog.js';
@@ -206,7 +207,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
         return;
       }
       const dbSession = await deps.db.selectFrom('sessions')
-        .select(['revoked_at', 'expires_at', 'last_seen_at', 'user_agent'])
+        .select(['revoked_at', 'expires_at', 'last_seen_at', 'user_agent', 'mobile_device_id'])
         .where('id', '=', parsed.sid)
         .where('user_id', '=', parsed.uid)
         .executeTakeFirst();
@@ -241,7 +242,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       }
       req.ticketSession = {
         uid: parsed.uid, username: row.username, role: row.role,
-        client: /^ubodigat-Ticket-App\/[^\s]+ \((Android|iOS)\)$/.test(dbSession.user_agent ?? '') ? 'mobile' : 'web'
+        client: /^ubodigat-Ticket-App\/[^\s]+ \((Android|iOS)\)$/.test(dbSession.user_agent ?? '') ? 'mobile' : 'web',
+        sid: parsed.sid, mobileDeviceId: dbSession.mobile_device_id ?? null
       };
       req.csrfToken = csrfTokenFor(deps.env.COOKIE_SECRET, parsed.sid);
       // Fehlt das Token im Browser oder gehoert es zu einer anderen Sitzung, beim naechsten Lesen neu setzen.
@@ -308,7 +310,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   registerIdempotency(app, { env: deps.env, keyProvider: deps.keyProvider });
 
   registerHealthRoutes(app);
-  registerAppInfoRoutes(app);
+  registerAppInfoRoutes(app, deps.env);
+  registerMobileRoutes(app, { env: deps.env, keyProvider: deps.keyProvider });
   registerSetupRoutes(app, { env: deps.env, keyProvider: deps.keyProvider, server });
   registerAuthRoutes(app, { env: deps.env, keyProvider: deps.keyProvider });
 
@@ -359,7 +362,7 @@ declare module 'fastify' {
     db: Kysely<Database>;
   }
   interface FastifyRequest {
-    ticketSession: { uid: string; username: string; role: 'user' | 'admin' | 'superadmin'; client?: 'web' | 'mobile' } | null;
+    ticketSession: { uid: string; username: string; role: 'user' | 'admin' | 'superadmin'; client?: 'web' | 'mobile'; sid?: string; mobileDeviceId?: string | null } | null;
     // Optionale Zusatzangaben fuer das Systemprotokoll (z.B. Ticketnummer eines neu angelegten Tickets).
     auditDetail: Record<string, unknown> | null;
     // Zur Sitzung gehoerendes CSRF-Token (requestGuards.ts), nur bei gueltiger Anmeldung.

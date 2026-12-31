@@ -208,7 +208,7 @@ Contributors: see CONTRIBUTORS.md and CHANGES.md.
     });
     on('GET', '/api/v2/labels/print-jobs', ctx => staffOnly(ctx) || ok({ jobs: [{ id: 'j1', template_id: 'lt-1', template_name: 'Inventaretikett 60×30', template_version: 1,
         target_type: 'device', item_count: 12, output: 'print', printed_by_username: 'agent', created_at: iso(ctx.now - 5 * 86400000) }] }));
-    on('GET', '/api/v2/inventory-audits', ctx => staffOnly(ctx) || ok({ audits: [ctx.state.audit2026] }));
+    on('GET', '/api/v2/inventory-audits', ctx => staffOnly(ctx) || ok({ audits: [ctx.state.inventoryAudit] }));
     on('GET', '/api/v2/inventory-audits/:id', ctx => {
         const denied = staffOnly(ctx);
         if (denied) return denied;
@@ -216,7 +216,7 @@ Contributors: see CONTRIBUTORS.md and CHANGES.md.
             id: `i-${device.id}`, device_id: device.id, scanned_code: null, expected: true, expected_location_id: device.location_id,
             found_at: index % 3 ? iso(ctx.now - 2 * 3600000) : null, found_by_username: index % 3 ? 'agent' : null, found_location_id: index % 3 ? device.location_id : null,
             asset_condition: null, note: null, inventory_number: device.inventory_number, name: device.name, status: device.status, current_location_id: device.location_id }));
-        return ok({ audit: { ...ctx.state.audit2026, expected: items.length, found: items.filter(item => item.found_at).length, missing: items.filter(item => !item.found_at).length }, items });
+        return ok({ audit: { ...ctx.state.inventoryAudit, expected: items.length, found: items.filter(item => item.found_at).length, missing: items.filter(item => !item.found_at).length }, items });
     });
     on('GET', '/api/v2/maintenance/due', ctx => staffOnly(ctx) || ok({ plans: ctx.state.maintenancePlans, today: iso(ctx.now).slice(0, 10) }));
     on('GET', '/api/v2/maintenance/records', ctx => staffOnly(ctx) || ok({ records: ctx.state.maintenanceRecords }));

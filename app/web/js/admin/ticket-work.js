@@ -366,7 +366,7 @@ Object.assign(AdminBoard, {
                 <div class="field">
                     <label>${Lang.t('dateFormatLabel')}</label>
                     <div class="date-input-row">
-                        <input id="custom-due-date" type="text" inputmode="numeric" placeholder="31.12.2026" value="${initialDate ? Utils.fmtDateOnly(initialDate) : ''}">
+                        <input id="custom-due-date" type="text" inputmode="numeric" placeholder="31.12.${new Date().getFullYear()}" value="${initialDate ? Utils.fmtDateOnly(initialDate) : ''}">
                         <button type="button" class="btn-ghost btn-icon" id="custom-due-calendar-btn" title="${Lang.t('openCalendar')}" aria-label="${Lang.t('openCalendar')}">${Icon('calendar', 16)}</button>
                     </div>
                 </div>

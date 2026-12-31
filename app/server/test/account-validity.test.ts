@@ -29,7 +29,8 @@ function database(expiry: string | null = null, role = 'user', rootCount = 0) {
       return q;
     },
     updateTable: (table: string) => { const q: any = { set: (value: any) => { writes.push({ table, value }); return q; }, where: () => q, execute: async () => [] }; return q; },
-    insertInto: (table: string) => ({ values: (value: any) => ({ execute: async () => writes.push({ table, value }) }) })
+    insertInto: (table: string) => ({ values: (value: any) => ({ execute: async () => writes.push({ table, value }) }) }),
+    deleteFrom: (table: string) => { const q: any = { where: () => q, execute: async () => { writes.push({ table, value: 'deleted' }); return []; } }; return q; }
   };
   return { db, writes, conditions, user };
 }
@@ -97,6 +98,9 @@ describe('account validity administration', () => {
     const result = await update('admin', { account_valid_until: '2000-01-01' });
     expect(result.response.statusCode).toBe(200);
     expect(result.writes.some(w => w.table === 'sessions')).toBe(true);
+    // Gebundene Mobilgeraete enden mit (keine Verlaengerung per Geraeteschluessel mehr), Push-Abos werden geloescht.
+    expect(result.writes).toContainEqual({ table: 'mobile_devices', value: expect.objectContaining({ revoked_at: expect.any(Date) }) });
+    expect(result.writes).toContainEqual({ table: 'mobile_push_endpoints', value: 'deleted' });
   });
   it('does not let users extend or clear their own validity', async () => {
     for (const value of [null, '2099-12-31']) {

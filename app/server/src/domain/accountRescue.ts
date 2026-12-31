@@ -13,6 +13,7 @@ import { randomUUID } from 'node:crypto';
 import type { Kysely } from 'kysely';
 import type { Database } from '../db/types.js';
 import { ADMIN_CODE_TTL_MS, enrollCodeHash, generateAdminEnrollCode } from './mfaEnrollment.js';
+import { revokeUserMobileDevices } from './mobileDevices.js';
 
 export interface RescueResult { enrollCode: string | null; expiresAt: Date | null }
 
@@ -35,6 +36,7 @@ export async function rescueAccount(db: Kysely<Database>, cookieSecret: string, 
         await trx.deleteFrom(table).where('user_id', '=', user.id).execute();
       }
       await trx.updateTable('sessions').set({ revoked_at: new Date() }).where('user_id', '=', user.id).execute();
+      await revokeUserMobileDevices(trx, user.id);
     }
     await trx.insertInto('global_audit_log').values({
       id: randomUUID(), actor_user_id: null, actor_username: `cli:${options.actor}`,

@@ -10,7 +10,7 @@ Contributors: see CONTRIBUTORS.md and CHANGES.md.
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { optionalIdField, usernameField } from '../../../domain/inputFields.js';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { requireSession, requireAdmin } from '../session.js';
 import { ensureDek } from '../../../crypto/dekService.js';
 import { fieldCipher } from '../../../crypto/fieldCrypto.js';
@@ -47,6 +47,24 @@ const updateTicketSchema = z.object({
   location_id: optionalIdField.nullable().optional()
 });
 
+// Versionskennung eines Tickets fuer bedingte Aenderungen (If-Match) der Mobil-App: Hash ueber die gespeicherte Zeile
+// (verschluesselte Felder als Chiffrat) -- jede Aenderung an irgendeiner Spalte aendert die Kennung, auch innerhalb
+// derselben Sekunde. Gibt keinen Inhalt preis (SHA-256, gekuerzt) und wird nur Berechtigten ausgeliefert.
+export function ticketEtag(row: Record<string, unknown>): string {
+  const canonical = Object.keys(row).sort().map(key => {
+    const value = row[key];
+    const text = value instanceof Date ? value.toISOString() : Buffer.isBuffer(value) ? value.toString('base64') : value === null || value === undefined ? '' : String(value);
+    return `${key}=${text}`;
+  }).join('\n');
+  return `"ticket-${createHash('sha256').update(canonical).digest('base64url').slice(0, 27)}"`;
+}
+
+/** true, wenn ein If-Match-Header gesetzt ist und nicht zur aktuellen Version passt. Ohne Header: keine Vorbedingung. */
+export function ticketPreconditionFails(header: unknown, etag: string): boolean {
+  if (typeof header !== 'string' || !header.trim() || header.trim() === '*') return false;
+  return !header.split(',').map(value => value.trim().replace(/^W\//, '')).includes(etag);
+}
+
 export function registerTicketDetailRoutes(app: FastifyInstance, deps: TicketsRouteDeps, helpers: TicketHelpers): void {
   const { participantIds, notifyMany } = helpers;
 
@@ -69,6 +87,7 @@ export function registerTicketDetailRoutes(app: FastifyInstance, deps: TicketsRo
         ? await app.db.selectFrom('users').select('account_archived').where('id', '=', ticket.created_by_user_id).executeTakeFirst()
         : undefined;
       const modules = await loadModules(app.db);
+      reply.header('etag', ticketEtag(ticket));
       return reply.send({ ticket: maskTicketModules({ ...decryptTicketRow(ticket, deks, deps), ...(isAdmin ? {} : { approval_text: null, retention_hold: undefined }), author_archived: authorRow?.account_archived ?? false }, modules) });
     } catch (e: any) {
       return routeError(app, reply, e);
@@ -100,6 +119,14 @@ export function registerTicketDetailRoutes(app: FastifyInstance, deps: TicketsRo
         && parsed.data.status === 'Geschlossen'
         && patchKeys.every(key => key === 'status');
       if (!isAdmin && !isSelfClose) return reply.code(403).send({ error: 'forbidden' });
+      // Bedingte Aenderung (Offline-Abgleich der App): nur, wenn das Ticket seit dem Lesen unveraendert ist.
+      // Erst nach der Berechtigungspruefung, damit Unberechtigte keine Versionskennung erfahren.
+      const ifMatch = req.headers['if-match'];
+      const conditional = typeof ifMatch === 'string' && !!ifMatch.trim() && ifMatch.trim() !== '*';
+      if (ticketPreconditionFails(ifMatch, ticketEtag(ticket))) {
+        reply.header('etag', ticketEtag(ticket));
+        return reply.code(412).send({ error: 'ticket_changed' });
+      }
 
       // Benutzername kommt aus der Datenbank, nie ungeprueft vom Client -- sonst koennten ID und
       // angezeigter Name auf verschiedene Personen zeigen (und Hinweise an die falsche gehen).
@@ -229,7 +256,11 @@ export function registerTicketDetailRoutes(app: FastifyInstance, deps: TicketsRo
       }
 
       if (Object.keys(updates).length > 1) {
-        await app.db.updateTable('tickets').set(updates).where('id', '=', id).execute();
+        let update = app.db.updateTable('tickets').set(updates).where('id', '=', id);
+        // Bei Vorbedingung zusaetzlich gegen eine Aenderung zwischen Lesen und Schreiben absichern.
+        if (conditional) update = update.where('updated_at', '=', ticket.updated_at);
+        const written = await update.executeTakeFirst();
+        if (conditional && Number(written?.numUpdatedRows ?? 1) === 0) return reply.code(412).send({ error: 'ticket_changed' });
 
         // Alle Änderungen im Audit-Log festhalten
         for (const change of auditChanges) {
@@ -282,6 +313,7 @@ export function registerTicketDetailRoutes(app: FastifyInstance, deps: TicketsRo
 
       const updated = await app.db.selectFrom('tickets').selectAll().where('id', '=', id).executeTakeFirstOrThrow();
       deks = deks ?? await loadTicketDeks(app, deps.keyProvider);
+      reply.header('etag', ticketEtag(updated));
       return reply.send({ ticket: decryptTicketRow(updated, deks, deps) });
     } catch (e: any) {
       return routeError(app, reply, e);

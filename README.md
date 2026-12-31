@@ -10,7 +10,7 @@ oder Datenbank). Auf diesem Server **als root** ausführen; Docker und alle ben�
 installiert der Befehl selbst. Empfohlen: mindestens 4 GB RAM, mit Virenscanner 6 GB.
 
 ```bash
-bash -c 'set -euo pipefail; if ! command -v curl >/dev/null; then apt-get update && apt-get install -y curl ca-certificates; fi; f=$(mktemp); trap "rm -f \"$f\"" EXIT; curl -fsSL https://raw.githubusercontent.com/ubodigat/Ticket-System-web/main/install/install.sh -o "$f"; printf "%s  %s\n" "f11f2ec1cfb37efef44a40fe060a6d215fe435bf5de4dd88f8086d844d86279a" "$f" | sha256sum -c -; INSTALL_MANIFEST_SHA256=433d10170361e331756f202c41609798a32d78f5d54cb234f78317138b1733a3 bash "$f"'
+bash -c 'set -euo pipefail; if ! command -v curl >/dev/null; then apt-get update && apt-get install -y curl ca-certificates; fi; f=$(mktemp); trap "rm -f \"$f\"" EXIT; curl -fsSL https://raw.githubusercontent.com/ubodigat/Ticket-System-web/main/install/install.sh -o "$f"; printf "%s  %s\n" "f11f2ec1cfb37efef44a40fe060a6d215fe435bf5de4dd88f8086d844d86279a" "$f" | sha256sum -c -; INSTALL_MANIFEST_SHA256=23262e8368cd382987f30423098372ad06489c93f9020f0a1879c4987de4d547 bash "$f"'
 ```
 
 Der Befehl prüft das Installationsskript **vor der Ausführung** und danach alle Dateien des
@@ -474,11 +474,14 @@ Installation mit beiden Containern aus (`app/tests/container.sh`). Ein lokaler g
 Nach Quellcodeänderungen **vor Veröffentlichung**:
 
 ```bash
+node app/scripts/update-copyright.mjs
 node app/scripts/create-install-manifest.mjs
 node app/scripts/create-install-manifest.mjs --check
 ```
 
-Der erste Befehl aktualisiert Manifest und Installationsbefehle im README. Alle Änderungen
+Der erste Befehl trägt in jedem Urheberrechtsvermerk die Jahresspanne bis zum laufenden Jahr ein (fremde
+Vermerke bleiben unberührt) und muss vor den Prüfsummen laufen, weil er Dateiinhalte ändert. Der zweite
+aktualisiert Manifest und Installationsbefehle im README. Alle Änderungen
 gemeinsam veröffentlichen. CI weist ein veraltetes Manifest zurück. Das README ist als
 Hash-Vertrauensanker selbst nicht Teil des Manifests.
 

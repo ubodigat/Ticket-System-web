@@ -45,6 +45,20 @@ import { Lang } from './lang.js';
     window.fetch = wrapped;
 })();
 
+// Jahresangabe im Lizenzhinweis: Die Seiten tragen in data-copyright-year nur das Startjahr, das laufende Jahr kommt
+// beim Anzeigen dazu. So stimmt die Fusszeile auch in einer Installation, die ueber den Jahreswechsel hinaus laeuft,
+// und niemand muss die Jahreszahl jaehrlich nachtragen. Die Vermerke im Quelltext pflegt app/scripts/update-copyright.mjs.
+export const copyrightYears = (startYear, year = new Date().getFullYear()) =>
+    year > startYear ? `${startYear}–${year}` : String(startYear);
+export const applyCopyrightYear = (root = document) => {
+    root.querySelectorAll('[data-copyright-year]').forEach((el) => {
+        const start = Number(el.dataset.copyrightYear);
+        if (Number.isInteger(start)) el.textContent = copyrightYears(start);
+    });
+};
+// Module laufen erst nach dem Aufbau des Dokuments, die Fusszeile steht also schon bereit.
+if (typeof document !== 'undefined') applyCopyrightYear();
+
 export const q = (s) => document.querySelector(s);
 export const qa = (s) => Array.from(document.querySelectorAll(s));
 

@@ -23,6 +23,7 @@ import { authenticateLdap } from '../../auth/ldap.js';
 import { loadSecurityPolicy, force2faAppliesToRole, type SecurityPolicy } from '../../domain/securityPolicy.js';
 import { isAccountExpired } from '../../domain/accountValidity.js';
 import { beginAdvancedMfa, registerPasskeyRoutes } from './passkeys.js';
+import { revokeMobileDevice } from '../../domain/mobileDevices.js';
 import { isSourceLocked, recordSourceFailure, clearSourceFailures, accountBackoffSecondsRemaining } from '../../domain/loginThrottle.js';
 import { hashPassword } from '../../domain/passwordHash.js';
 import { legalLinksFromConfig } from '../../domain/legalLinks.js';
@@ -237,7 +238,9 @@ async function resetFailedLogins(app: Pick<FastifyInstance, 'db'>, userId: strin
   await app.db.updateTable('users').set({ failed_login_count: 0, failed_login_last_at: null }).where('id', '=', userId).execute();
 }
 
-async function issueSession(app: Pick<FastifyInstance, 'db'>, deps: AuthRouteDeps, req: FastifyRequest, reply: FastifyReply, user: { id: string; username: string; role: string }, policy: SecurityPolicy): Promise<void> {
+// mobileDeviceId: neue Sitzung einer geraetegebundenen Verlaengerung (routes/mobile.ts), sonst eine normale Anmeldung.
+export async function issueSession(app: Pick<FastifyInstance, 'db'>, deps: AuthRouteDeps, req: FastifyRequest, reply: FastifyReply, user: { id: string; username: string; role: string }, policy: SecurityPolicy,
+  options: { mobileDeviceId?: string } = {}): Promise<{ sid: string; expiresAt: Date }> {
   const role = user.role === 'superadmin' ? 'superadmin' : user.role === 'admin' ? 'admin' : 'user';
   const sid = randomUUID();
   const expiresAt = new Date(Date.now() + policy.sessionTimeoutMinutes * 60 * 1000);
@@ -248,7 +251,8 @@ async function issueSession(app: Pick<FastifyInstance, 'db'>, deps: AuthRouteDep
     ip_address: req.ip?.slice(0, 64) ?? null,
     expires_at: expiresAt,
     revoked_at: null,
-    last_seen_at: new Date()
+    last_seen_at: new Date(),
+    mobile_device_id: options.mobileDeviceId ?? null
   }).execute();
   reply.setCookie(
     sessionCookieName(req),
@@ -261,18 +265,22 @@ async function issueSession(app: Pick<FastifyInstance, 'db'>, deps: AuthRouteDep
   // markiert diesen Browser fuer diese Person als "bereits erfolgreich angemeldet" (siehe
   // isKnownDevice), damit der kontoweite Backoff sie nach einem verteilten Angriff auf den
   // Benutzernamen nicht mit aussperrt.
-  const newDevice = !isKnownDevice(req, user.id);
+  // Verlaengerung per Geraeteschluessel: das Geraet wurde bereits nach vollstaendiger Anmeldung registriert --
+  // kein erneuter "neue Anmeldung"-Hinweis bei jeder Verlaengerung.
+  const newDevice = !options.mobileDeviceId && !isKnownDevice(req, user.id);
   const accounts = [user.id, ...deviceAccounts(req).filter(id => id !== user.id)].slice(0, DEVICE_MAX_ACCOUNTS);
   reply.setCookie(deviceCookieName(req), `${accounts.join('~')}.${randomBytes(16).toString('hex')}`, deviceCookieOptions(req));
   await app.db.insertInto('global_audit_log').values({
     id: randomUUID(), actor_user_id: user.id, actor_username: user.username.slice(0, 64),
-    action: 'login.success', target_type: 'auth', target_id: null, detail_json: JSON.stringify({ ip: req.ip, ...(newDevice ? { newDevice: true } : {}) })
+    action: options.mobileDeviceId ? 'login.device_renewal' : 'login.success', target_type: 'auth', target_id: options.mobileDeviceId ?? null,
+    detail_json: JSON.stringify({ ip: req.ip, ...(newDevice ? { newDevice: true } : {}) })
   }).execute();
   // Ein Fehler beim Mailversand darf niemanden von der Anmeldung abhalten.
   if (newDevice) {
     await notifyNewDevice({ db: app.db, env: deps.env, keyProvider: deps.keyProvider }, user.id, { userAgent: req.headers['user-agent'], ip: req.ip })
       .catch(err => req.log.warn({ err, userId: user.id }, 'Hinweis auf neue Anmeldung konnte nicht eingereiht werden'));
   }
+  return { sid, expiresAt };
 }
 
 // Unzureichendes Security Logging (Anforderungsliste: Mittel) -- fehlgeschlagene Logins landen
@@ -504,7 +512,11 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRouteDeps): v
       if (unsigned.valid && unsigned.value) {
         const session = decodeSession(unsigned.value, 365 * 24 * 60);
         if (session) {
+          // Abmelden in der App beendet auch die Geraetebindung: danach ist keine Verlaengerung per Schluessel mehr moeglich.
+          const bound = await app.db.selectFrom('sessions').select('mobile_device_id').where('id', '=', session.sid)
+            .where('user_id', '=', session.uid).executeTakeFirst();
           await app.db.updateTable('sessions').set({ revoked_at: new Date() }).where('id', '=', session.sid).execute();
+          if (bound?.mobile_device_id) await revokeMobileDevice(app.db, bound.mobile_device_id);
         }
       }
     }

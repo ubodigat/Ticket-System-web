@@ -25,6 +25,8 @@ import { enrollCodeHash, enrollCodeMatches, generateMailEnrollCode, MAIL_CODE_MA
   MAIL_CODE_TTL_MS } from '../../domain/mfaEnrollment.js';
 import { isSmtpConfigured } from '../../mail/mailer.js';
 import { routeError } from './routeError.js';
+import { revokeUserMobileDevices } from '../../domain/mobileDevices.js';
+import { androidPasskeyOrigins } from '../../domain/mobilePasskeys.js';
 import { bilingual, type LocalizedText } from '../../domain/userLanguage.js';
 
 const hash = (token: string) => createHash('sha256').update(token).digest('hex');
@@ -84,6 +86,12 @@ export function registerPasskeyRoutes(app: FastifyInstance, deps: MfaRouteDeps,
     const url = new URL(deps.env.WEBAUTHN_ORIGIN);
     if (isIP(url.hostname) || (url.protocol !== 'https:' && url.hostname !== 'localhost')) throw { statusCode: 409, message: 'Passkeys benötigen einen HTTPS-Domainnamen statt einer IP-Adresse.' };
     return { origin: url.origin, rpID: url.hostname };
+  }
+  // Pruefung einer Antwort: Web-Herkunft oder eine konfigurierte, signaturgebundene Android-App (mobilePasskeys.ts).
+  // Die RP-ID bleibt in beiden Faellen die Web-Domain.
+  function expectedOrigins(origin: string): string | string[] {
+    const android = androidPasskeyOrigins(deps.env);
+    return android.length ? [origin, ...android] : origin;
   }
   // Adresse, unter der Passkeys funktionieren. Die Oberflaeche ist zusaetzlich ueber die IP-Adresse des
   // Servers erreichbar; dort lehnt jeder Browser Passkeys ab, deshalb weist sie auf diese Adresse hin.
@@ -281,7 +289,7 @@ export function registerPasskeyRoutes(app: FastifyInstance, deps: MfaRouteDeps,
       try {
         if (operation === 'register') {
           const result = await verifyRegistrationResponse({ response: response as unknown as RegistrationResponseJSON, expectedChallenge,
-            expectedOrigin: origin, expectedRPID: rpID, requireUserVerification: true });
+            expectedOrigin: expectedOrigins(origin), expectedRPID: rpID, requireUserVerification: true });
           if (!result.verified || !result.registrationInfo) throw new Error('invalid_registration');
           const credential = result.registrationInfo.credential;
           if (credential.id.length > 700) throw new Error('credential_id_too_long');
@@ -299,7 +307,7 @@ export function registerPasskeyRoutes(app: FastifyInstance, deps: MfaRouteDeps,
         } else {
           const credential = await app.db.selectFrom('user_passkeys').selectAll().where('user_id', '=', user.id).where('id', '=', response.id).executeTakeFirstOrThrow();
           const result = await verifyAuthenticationResponse({ response: response as unknown as AuthenticationResponseJSON, expectedChallenge,
-            expectedOrigin: origin, expectedRPID: rpID, requireUserVerification: true,
+            expectedOrigin: expectedOrigins(origin), expectedRPID: rpID, requireUserVerification: true,
             credential: { id: credential.id, publicKey: new Uint8Array(credential.public_key), counter: Number(credential.counter), transports: JSON.parse(credential.transports_json) } });
           if (!result.verified) throw new Error('invalid_assertion');
           await withLiveFlow(flow, state, async trx => {
@@ -399,6 +407,7 @@ export function registerPasskeyRoutes(app: FastifyInstance, deps: MfaRouteDeps,
         await trx.deleteFrom('mfa_devices').where('user_id', '=', user.id).execute();
         await trx.deleteFrom('mfa_flows').where('user_id', '=', user.id).execute();
         await trx.updateTable('sessions').set({ revoked_at: new Date() }).where('user_id', '=', user.id).execute();
+        await revokeUserMobileDevices(trx, user.id);
         await trx.insertInto('global_audit_log').values({ id: randomUUID(), actor_user_id: user.id, actor_username: user.username,
           action: 'user.mfa_recovery_used', target_type: 'user', target_id: user.id, detail_json: null }).execute();
         return true;
@@ -419,6 +428,7 @@ export function registerPasskeyRoutes(app: FastifyInstance, deps: MfaRouteDeps,
         await trx.deleteFrom('mfa_flows').where('user_id', '=', user.id).execute();
         await trx.deleteFrom('mfa_devices').where('user_id', '=', user.id).execute();
         await trx.updateTable('sessions').set({ revoked_at: new Date() }).where('user_id', '=', user.id).execute();
+        await revokeUserMobileDevices(trx, user.id);
       });
       return { success: true, signInAgain: true };
     } catch (error) { return fail(reply, error); }

@@ -364,12 +364,14 @@ const DemoData = (() => {
                 performed_by: 'Dell', created_by_username: 'agent', checklist: [], notes: 'Pixelfehler, Austausch über Garantie.', ticket_id: tickets[1].id,
                 inventory_number: 'MO-00002', device_name: 'Dell U2724D' }
         ];
+        // Jahreszahlen in den Beispielvertraegen kommen aus ihrem eigenen Beginn, damit die Demo nicht veraltet.
+        const leasingStart = day(-300), licenseStart = day(-200);
         const contracts = [
-            { id: 'k1', kind: 'leasing', title: 'Leasing Notebooks 2025', contract_number: 'LV-2025-17', supplier: 'Leasing AG', starts_on: day(-300), ends_on: day(800),
+            { id: 'k1', kind: 'leasing', title: `Leasing Notebooks ${leasingStart.slice(0, 4)}`, contract_number: `LV-${leasingStart.slice(0, 4)}-17`, supplier: 'Leasing AG', starts_on: leasingStart, ends_on: day(800),
                 notice_days: 90, cost: 420, cost_interval: 'monthly', currency: 'EUR', archived: false, yearly_cost: 5040, device_count: 6 },
             { id: 'k2', kind: 'support', title: 'Herstellersupport Server', contract_number: 'PS-88812', supplier: 'Dell', starts_on: day(-500), ends_on: day(45), notice_days: 30,
                 cost: 790, cost_interval: 'yearly', currency: 'EUR', archived: false, yearly_cost: 790, device_count: 1 },
-            { id: 'k3', kind: 'license', title: 'Firewall-Lizenz', contract_number: 'FW-2026', supplier: 'Systemhaus Muster', starts_on: day(-200), ends_on: day(165), notice_days: 60,
+            { id: 'k3', kind: 'license', title: 'Firewall-Lizenz', contract_number: `FW-${licenseStart.slice(0, 4)}`, supplier: 'Systemhaus Muster', starts_on: licenseStart, ends_on: day(165), notice_days: 60,
                 cost: 1290, cost_interval: 'yearly', currency: 'EUR', archived: false, yearly_cost: 1290, device_count: 1 }
         ];
         const text = (id, x, y, w, h, value, size, weight) => ({ id, type: 'text', x, y, w, h, text: value, fontSize: size, fontFamily: 'Arial', fontWeight: weight, align: 'left', valign: 'top', color: '#000000' });
@@ -378,7 +380,7 @@ const DemoData = (() => {
                 { id: 'e1', type: 'qr', x: 2, y: 2, w: 26, h: 26, content: '{{asset.url}}', ecc: 'M', color: '#000000' },
                 text('e2', 31, 3, 27, 3, '{{company.name}}', 6, 400), text('e3', 31, 7, 27, 5, '{{asset.inventory_id}}', 11, 700), text('e4', 31, 14, 27, 3, '{{asset.name}}', 7, 400),
                 { id: 'e5', type: 'barcode', x: 31, y: 21, w: 27, h: 7, content: '{{asset.inventory_id}}', showText: false, color: '#000000' }] } };
-        const audit2026 = { id: 'au-1', title: `Inventur ${new Date(now).getFullYear()} · 1. OG`, location_id: 'f-1', category_id: null, status: 'open', created_by_username: 'agent',
+        const inventoryAudit = { id: 'au-1', title: `Inventur ${new Date(now).getFullYear()} · 1. OG`, location_id: 'f-1', category_id: null, status: 'open', created_by_username: 'agent',
             created_at: ago(30), closed_at: null, closed_by_username: null, expected: 0, found: 0, missing: 0, unexpected: 0 };
         const deviceHistory = [
             { id: uid('h0'), device_id: byNumber('MO-00002').id, action: 'device.updated', actor_username: 'agent', created_at: ago(50),
@@ -389,7 +391,7 @@ const DemoData = (() => {
         ];
 
         return {
-            version: VERSION, startedAt: now, session: null, maintenancePlans, maintenanceRecords, contracts, labelTemplate, audit2026, deviceHistory, planImages: {}, users, groups, categories, locations, assetCategories, deviceConfig, devices, tickets, messages, notes,
+            version: VERSION, startedAt: now, session: null, maintenancePlans, maintenanceRecords, contracts, labelTemplate, inventoryAudit, deviceHistory, planImages: {}, users, groups, categories, locations, assetCategories, deviceConfig, devices, tickets, messages, notes,
             todos, timeEntries, audit, kbArticles, kbCategories: [{ id: 'kbc-1', name: 'Anleitungen' }], textBlocks, announcements, notifications, webhooks, deliveries,
             monitoringShare: false, preferences: { 'u-admin': { mfaHintDismissed: true, privacyHintDismissed: true } }, listViews: [], recurring: [
                 { id: 'rr-1', title: 'Monatliche Sicherungsprüfung', description: 'Wiederherstellung einer Stichprobe testen und dokumentieren.', category: 'Software',

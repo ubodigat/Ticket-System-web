@@ -93,7 +93,7 @@ export const SETUP_HTML = `<!doctype html>
 <script type="module" src="/setup/setup.js"></script>
 <aside class="cpal-origin" role="note" aria-label="Ursprung des Ticket-Systems">
   <span class="cpal-origin__phrase">Originalprojekt Ticket-System-web von <strong>U:Bodigat</strong></span>
-  <span class="cpal-origin__meta"><a href="https://github.com/ubodigat/Ticket-System-web" target="_blank" rel="noopener noreferrer">github.com/ubodigat/Ticket-System-web</a> · Copyright © 2026 U:Bodigat · CPAL-1.0</span>
+  <span class="cpal-origin__meta"><a href="https://github.com/ubodigat/Ticket-System-web" target="_blank" rel="noopener noreferrer">github.com/ubodigat/Ticket-System-web</a> · Copyright © <span data-copyright-year="2026">2026</span> U:Bodigat · CPAL-1.0</span>
 </aside>
 </body>
 </html>`;
@@ -339,6 +339,14 @@ let lang = browserLang.startsWith('de') ? 'de' : 'en';
 const t = key => TEXT[lang][key] || TEXT.de[key] || key;
 let antivirusState = null;
 let updatesUnsigned = false;
+
+// Jahresangabe im Lizenzhinweis: Die Seite traegt in data-copyright-year nur das Startjahr, das laufende Jahr kommt
+// beim Anzeigen dazu. Dieselbe Ergaenzung wie in app/web/js/utils.js, nur ohne Import, weil diese Seite allein steht.
+document.querySelectorAll('[data-copyright-year]').forEach(el => {
+  const start = Number(el.dataset.copyrightYear);
+  const now = new Date().getFullYear();
+  if (Number.isInteger(start)) el.textContent = now > start ? start + '–' + now : String(start);
+});
 
 const password = document.getElementById('adminPassword');
 const passwordRequirements = document.getElementById('setup-password-requirements');

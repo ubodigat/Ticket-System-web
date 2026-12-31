@@ -148,6 +148,36 @@ describe('personal workspace routes', () => {
     expect(timerMinutes(new Date(0), new Date(1))).toBe(1);
     expect(timerMinutes(new Date(0), new Date(60001))).toBe(2);
   });
+  it('pages ticket and todo bookings through the route and isolates users', async () => {
+    const f = await fixture();
+    const todoId = '33333333-3333-4333-8333-333333333333';
+    try {
+      f.tables.admin_todos = [{ id: todoId, done: false }];
+      f.tables.admin_todo_members = [{ todo_id: todoId, user_id: uid, hidden: false }];
+      const ticketTimer = (await f.post('/api/v2/work-timer', { ticketId: tid })).json().timer;
+      await f.post(`/api/v2/work-timer/${ticketTimer.id}/stop`);
+      expect((await f.post(`/api/v2/work-timer/${ticketTimer.id}/complete`, { activity: 'Ticket work' })).statusCode).toBe(201);
+      const todoTimer = (await f.post('/api/v2/work-timer', { todoId })).json().timer;
+      await f.post(`/api/v2/work-timer/${todoTimer.id}/stop`);
+      expect((await f.post(`/api/v2/work-timer/${todoTimer.id}/complete`, { activity: 'Task work' })).statusCode).toBe(201);
+      const month = new Date().toISOString().slice(0, 7);
+      const first = await f.app.inject(`/api/v2/work-time-entries/history?month=${month}&limit=1`);
+      expect(first.statusCode, first.body).toBe(200);
+      expect(first.json().entries).toHaveLength(1);
+      expect(first.json().next_cursor).toBeTruthy();
+      const second = await f.app.inject(`/api/v2/work-time-entries/history?month=${month}&limit=1&cursor=${encodeURIComponent(first.json().next_cursor)}`);
+      expect(second.statusCode).toBe(200);
+      expect(second.json().entries).toHaveLength(1);
+      expect(second.json().entries[0].id).not.toBe(first.json().entries[0].id);
+      expect(new Set([first.json().entries[0].kind, second.json().entries[0].kind])).toEqual(new Set(['ticket', 'todo']));
+      f.actor.uid = 'other';
+      const outsider = await f.app.inject(`/api/v2/work-time-entries/history?month=${month}`);
+      expect(outsider.statusCode).toBe(200);
+      expect(outsider.json().entries).toEqual([]);
+      f.actor.role = 'user';
+      expect((await f.app.inject(`/api/v2/work-time-entries/history?month=${month}`)).statusCode).toBe(403);
+    } finally { await f.app.close(); }
+  });
   it('pages the merged time history newest-first with a stable cursor and only when more remain', () => {
     const rows = [
       { id: 'a', created_at: '2026-05-10T09:00:00.000Z', kind: 'ticket' },

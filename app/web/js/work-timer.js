@@ -251,7 +251,8 @@ export const WorkTimer = {
                 if (result.ticketId && q('#ticket-modal')) await AdminBoard.openModal(result.ticketId);
                 UI.toast(t('Zeit und Dokumentation gespeichert.', 'Time and documentation saved.'));
             } catch (error) {
-                if (error.message === 'timer_not_stopped') await WorkTimer.refresh().catch(() => {});
+                // Auf einem anderen Geraet bereits abgeschlossen/geaendert: aktuellen Stand nachladen.
+                if (['timer_not_stopped', 'timer_not_found', 'timer_changed'].includes(error.message)) await WorkTimer.refresh().catch(() => {});
                 if (overlay.isConnected) overlay.querySelector('[role="alert"]').textContent = error.message;
             }
             finally { button.disabled = false; }

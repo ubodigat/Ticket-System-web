@@ -15,6 +15,9 @@ export interface SessionContext {
   username: string;
   role: 'user' | 'admin' | 'superadmin';
   client?: 'web' | 'mobile';
+  // Sitzungskennung und ggf. gebundenes Mobilgeraet (routes/mobile.ts); nur serverseitig, nie an Clients.
+  sid?: string;
+  mobileDeviceId?: string | null;
 }
 
 declare module 'fastify' {

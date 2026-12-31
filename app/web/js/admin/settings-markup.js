@@ -20,6 +20,9 @@ import { AdminBoard } from './core.js';
 import { FieldHelp } from './field-help.js';
 import { locationsNavMarkup, moduleCardsMarkup, moduleNavMarkup, modulePanelsMarkup } from './module-settings.js';
 
+// Beispiele mit Jahreszahl nehmen immer das laufende Jahr, damit sie nicht jedes Jahr nachgetragen werden muessen.
+const sampleYear = () => new Date().getFullYear();
+
 export const settingsMarkup = () => `
                 <div class="modal modal-xl">
                     <div class="modal-header">
@@ -388,7 +391,7 @@ export const settingsMarkup = () => `
                             </div>
                             <div class="field field-wide">
                                 <label for="sys-bh-holidays">${Lang.t('holidaysOneDatePerLine')}</label>
-                                <textarea id="sys-bh-holidays" rows="4" placeholder="01.01.2026&#10;25.12.2026"></textarea>
+                                <textarea id="sys-bh-holidays" rows="4" placeholder="01.01.${sampleYear()}&#10;25.12.${sampleYear()}"></textarea>
                             </div>
 
                             <div class="settings-section-title">${Lang.t('slaSitesTitle')}</div>
@@ -454,7 +457,7 @@ export const settingsMarkup = () => `
                             <div class="callout">${Lang.format('ticketNumberFormatCallout', {})}</div>
                             <div class="ticket-token-bar" role="group" aria-label="${Lang.t('ticketTokensLabel')}">
                                 <span class="ticket-token-label">${Lang.t('ticketTokensLabel')}</span>
-                                ${TICKET_NUMBER_TOKENS.map(token => `<button type="button" class="ticket-token${token === '{number}' ? ' is-required' : ''}" data-token="${token}" title="${Utils.esc(Lang.t(`ticketTokenHint_${token.slice(1, -1)}`))}"><span>${Utils.esc(Lang.t(`ticketToken_${token.slice(1, -1)}`))}</span><code>${token}</code></button>`).join('')}
+                                ${TICKET_NUMBER_TOKENS.map(token => `<button type="button" class="ticket-token${token === '{number}' ? ' is-required' : ''}" data-token="${token}" title="${Utils.esc(Lang.format(`ticketTokenHint_${token.slice(1, -1)}`, { year: sampleYear(), yy: String(sampleYear()).slice(-2) }))}"><span>${Utils.esc(Lang.t(`ticketToken_${token.slice(1, -1)}`))}</span><code>${token}</code></button>`).join('')}
                                 <span class="ticket-token-divider" aria-hidden="true"></span>
                                 ${['-', '/', '_', '.'].map(sep => `<button type="button" class="ticket-token is-separator" data-token="${sep}" title="${Utils.esc(Lang.t('ticketTokenSeparator'))}"><code>${sep}</code></button>`).join('')}
                             </div>

@@ -41,6 +41,7 @@ const SECTIONS: readonly Section[] = [
   { key: 'ticketFeedback', table: 'ticket_feedback', owner: 'user_id', columns: ['id', 'ticket_id', 'rating', 'comment_enc', 'created_at'], orderBy: 'created_at' },
   { key: 'absences', table: 'user_absences', owner: 'user_id', columns: ['id', 'active', 'from_at', 'until_at', 'substitute_user_id', 'visible', 'ended_at', 'created_at'], orderBy: 'created_at' },
   { key: 'sessions', table: 'sessions', owner: 'user_id', columns: ['user_agent', 'ip_address', 'created_at', 'expires_at', 'revoked_at', 'last_seen_at'], orderBy: 'created_at' },
+  { key: 'mobileDevices', table: 'mobile_devices', owner: 'user_id', columns: ['id', 'platform', 'label', 'created_at', 'last_renewed_at', 'revoked_at'], orderBy: 'created_at' },
   { key: 'trustedDevices', table: 'mfa_devices', owner: 'user_id', columns: ['verified_at'], unique: 'token_hash', orderBy: 'verified_at' },
   { key: 'notifications', table: 'notifications', owner: 'recipient_user_id', columns: ['id', 'type', 'ticket_number', 'message', 'is_read', 'created_at'], orderBy: 'created_at' },
   { key: 'tickets', table: 'tickets', owner: 'created_by_user_id', columns: ['id', 'ticket_number', 'title', 'description', 'status', 'priority', 'category',

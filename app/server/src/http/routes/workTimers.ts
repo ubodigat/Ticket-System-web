@@ -1,4 +1,4 @@
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { sql } from 'kysely';
@@ -8,6 +8,28 @@ import { ensureDek } from '../../crypto/dekService.js';
 import { fieldCipher } from '../../crypto/fieldCrypto.js';
 import { routeError } from './routeError.js';
 import { canAccessTicket } from '../../domain/ticketAccess.js';
+import { wakeUserDevicesLater } from '../../domain/webPush.js';
+
+// --- Geraeteuebergreifender Abgleich ----------------------------------------------------------------------------
+// Jede Aenderung erhoeht revision. Antworten tragen revision, server_time und ETag; ein Geraet, das mit veraltetem Stand
+// handeln will (If-Match), bekommt 412 timer_changed samt aktuellem Timer statt z. B. einen fremden Stopp zu
+// ueberschreiben. Abfragen mit If-None-Match liefern 304, solange sich nichts geaendert hat (billiges Nachfragen).
+// Andere gebundene Geraete derselben Person werden per Push geweckt.
+type TimerRow = { id: string; revision?: number | null };
+export const timerEtag = (timer: TimerRow | null | undefined) => timer ? `"timer-${timer.id}-${Number(timer.revision ?? 1)}"` : '"timer-none"';
+
+/** If-Match: "timer-<id>-<rev>", "<rev>" oder *; fehlt der Header, gilt keine Vorbedingung (Web, aeltere Apps). */
+export function timerPreconditionFails(header: unknown, timer: TimerRow): boolean {
+  if (typeof header !== 'string' || !header.trim() || header.trim() === '*') return false;
+  const current = timerEtag(timer);
+  return !header.split(',').map(value => value.trim().replace(/^W\//, '')).some(value =>
+    value === current || value === `"${Number(timer.revision ?? 1)}"` || value === String(Number(timer.revision ?? 1)));
+}
+
+function sendTimer(reply: FastifyReply, timer: TimerRow | null, extra: Record<string, unknown> = {}, status = 200) {
+  reply.header('etag', timerEtag(timer)).header('Cache-Control', 'no-store');
+  return reply.code(status).send({ ...extra, timer, server_time: new Date().toISOString() });
+}
 
 // Arbeitszeit ohne Pausen (pausedMs = Summe abgeschlossener Pausen).
 export function timerMinutes(start: Date, stop: Date, pausedMs = 0) {
@@ -123,23 +145,24 @@ export function registerWorkTimerRoutes(app: FastifyInstance, deps: UsersRouteDe
       const monthEnd = new Date(Date.UTC(monthStart.getUTCFullYear(), monthStart.getUTCMonth() + 1, 1));
       // Keyset ueber (created_at, id) absteigend; dieselbe Reihenfolge in beiden Tabellen, damit das Mischen stabil bleibt.
       const keyset = <T>(q: any): T => {
-        let query = q.where('created_at', '>=', monthStart).where('created_at', '<', monthEnd);
+        let query = q.where('e.created_at', '>=', monthStart).where('e.created_at', '<', monthEnd);
         if (cursor) {
           const ts = new Date(cursor.t);
           query = query.where((eb: any) => eb.or([
-            eb('created_at', '<', ts),
-            eb.and([eb('created_at', '=', ts), eb('id', '<', cursor.i)])
+            eb('e.created_at', '<', ts),
+            eb.and([eb('e.created_at', '=', ts), eb('e.id', '<', cursor.i)])
           ]));
         }
-        return query.orderBy('created_at', 'desc').orderBy('id', 'desc').limit(limit + 1);
+        // Kysely-Abfragen sind nicht "thenable": ohne execute() laege in Promise.all nur der Builder vor.
+        return query.orderBy('e.created_at', 'desc').orderBy('e.id', 'desc').limit(limit + 1).execute();
       };
       const [ticketRows, todoRows] = await Promise.all([
         keyset(app.db.selectFrom('ticket_time_entries as e')
           .leftJoin('tickets as t', 't.id', 'e.ticket_id')
           .selectAll('e').select('t.ticket_number')
           .where('e.user_id', '=', uid)) as any,
-        keyset(app.db.selectFrom('admin_todo_time_entries')
-          .selectAll().where('user_id', '=', uid)) as any
+        keyset(app.db.selectFrom('admin_todo_time_entries as e')
+          .selectAll('e').where('e.user_id', '=', uid)) as any
       ]);
       const [ticketDek, todoDek] = await Promise.all([
         ensureDek(app.db, deps.keyProvider, 'ticket_time_entries.note'),
@@ -214,11 +237,21 @@ export function registerWorkTimerRoutes(app: FastifyInstance, deps: UsersRouteDe
     } catch (error) { return routeError(app, reply, error); }
   });
 
+  const pushDeps = () => ({ db: app.db, env: deps.env, keyProvider: deps.keyProvider });
+  // Andere Geraete der Person wecken; das ausloesende Geraet hat den Stand bereits aus der Antwort.
+  const wakeOthers = (req: FastifyRequest, uid: string) =>
+    wakeUserDevicesLater(pushDeps(), uid, 'timer', { excludeDeviceId: req.ticketSession?.mobileDeviceId ?? null, log: req.log });
+
   app.get('/api/v2/work-timer', async (req, reply) => {
     try {
       const { uid } = requireAdmin(req);
-      reply.header('Cache-Control', 'no-store');
-      return { timer: await app.db.selectFrom('ticket_work_timers').selectAll().where('user_id', '=', uid).executeTakeFirst() || null };
+      const timer = await app.db.selectFrom('ticket_work_timers').selectAll().where('user_id', '=', uid).executeTakeFirst() || null;
+      const etag = timerEtag(timer);
+      const known = req.headers['if-none-match'];
+      if (typeof known === 'string' && known.split(',').map(value => value.trim().replace(/^W\//, '')).includes(etag)) {
+        return reply.code(304).header('etag', etag).header('Cache-Control', 'no-store').send();
+      }
+      return sendTimer(reply, timer);
     } catch (error) { return routeError(app, reply, error); }
   });
   app.post('/api/v2/work-timer', async (req, reply) => {
@@ -243,63 +276,78 @@ export function registerWorkTimerRoutes(app: FastifyInstance, deps: UsersRouteDe
           if (!ticket || ticket.archived_at) return null;
         }
         const timer = { id: randomUUID(), user_id: uid, ticket_id: parsed.data.ticketId || null,
-          todo_id: parsed.data.todoId || null, started_at: new Date(), stopped_at: null, paused_at: null, paused_ms: 0 };
+          todo_id: parsed.data.todoId || null, started_at: new Date(), stopped_at: null, paused_at: null, paused_ms: 0, revision: 1 };
         await trx.insertInto('ticket_work_timers').values(timer).execute();
         return { conflict: false, timer };
       });
       if (!result) return reply.code(404).send({ error: 'ticket_not_available' });
-      return reply.code(result.conflict ? 409 : 201).send(result);
+      if (!result.conflict) wakeOthers(req, uid);
+      // 409: Es laeuft bereits ein Timer (ggf. auf einem anderen Geraet gestartet) -- die Antwort enthaelt ihn.
+      return sendTimer(reply, result.timer, { conflict: result.conflict }, result.conflict ? 409 : 201);
     } catch (error) { return routeError(app, reply, error); }
   });
   app.post('/api/v2/work-timer/:id/stop', async (req, reply) => {
     try {
       const { uid } = requireAdmin(req); const { id } = req.params as { id: string };
-      const timer = await app.db.transaction().execute(async trx => {
+      const result = await app.db.transaction().execute(async trx => {
         const row = await trx.selectFrom('ticket_work_timers').selectAll().where('user_id', '=', uid).where('id', '=', id).forUpdate().executeTakeFirst();
         if (!row) return null;
-        if (row.stopped_at) return row;
+        if (timerPreconditionFails(req.headers['if-match'], row)) return { changed: true as const, timer: row };
+        if (row.stopped_at) return { timer: row, changedNow: false };
         const stopped_at = new Date();
         // Eine laufende Pause endet mit dem Stopp und zaehlt nicht als Arbeitszeit.
         const pause = closePause(row, stopped_at);
-        await trx.updateTable('ticket_work_timers').set({ stopped_at, ...pause }).where('user_id', '=', uid).where('id', '=', id).execute();
-        return { ...row, stopped_at, ...pause };
+        const revision = Number(row.revision ?? 1) + 1;
+        await trx.updateTable('ticket_work_timers').set({ stopped_at, ...pause, revision }).where('user_id', '=', uid).where('id', '=', id).execute();
+        return { timer: { ...row, stopped_at, ...pause, revision }, changedNow: true };
       });
-      return timer ? { timer } : reply.code(404).send({ error: 'timer_not_found' });
+      if (!result) return reply.code(404).send({ error: 'timer_not_found' });
+      if ('changed' in result) return sendTimer(reply, result.timer, { error: 'timer_changed' }, 412);
+      if (result.changedNow) wakeOthers(req, uid);
+      return sendTimer(reply, result.timer);
     } catch (error) { return routeError(app, reply, error); }
   });
   // Pausieren/Fortsetzen (z. B. Mittagspause). Wiederholte Aufrufe aendern nichts (sicher bei Netzabbruechen).
   app.post('/api/v2/work-timer/:id/pause', async (req, reply) => {
     try {
       const { uid } = requireAdmin(req); const { id } = req.params as { id: string };
-      const timer = await app.db.transaction().execute(async trx => {
+      const result = await app.db.transaction().execute(async trx => {
         const row = await trx.selectFrom('ticket_work_timers').selectAll().where('user_id', '=', uid).where('id', '=', id).forUpdate().executeTakeFirst();
         if (!row) return null;
-        if (row.stopped_at) return { stopped: true as const };
-        if (row.paused_at) return row;
+        if (timerPreconditionFails(req.headers['if-match'], row)) return { changed: true as const, timer: row };
+        if (row.stopped_at) return { stopped: true as const, timer: row };
+        if (row.paused_at) return { timer: row, changedNow: false };
         const paused_at = new Date();
-        await trx.updateTable('ticket_work_timers').set({ paused_at }).where('user_id', '=', uid).where('id', '=', id).execute();
-        return { ...row, paused_at };
+        const revision = Number(row.revision ?? 1) + 1;
+        await trx.updateTable('ticket_work_timers').set({ paused_at, revision }).where('user_id', '=', uid).where('id', '=', id).execute();
+        return { timer: { ...row, paused_at, revision }, changedNow: true };
       });
-      if (!timer) return reply.code(404).send({ error: 'timer_not_found' });
-      if ('stopped' in timer) return reply.code(409).send({ error: 'timer_stopped' });
-      return { timer };
+      if (!result) return reply.code(404).send({ error: 'timer_not_found' });
+      if ('changed' in result) return sendTimer(reply, result.timer, { error: 'timer_changed' }, 412);
+      if ('stopped' in result) return sendTimer(reply, result.timer, { error: 'timer_stopped' }, 409);
+      if (result.changedNow) wakeOthers(req, uid);
+      return sendTimer(reply, result.timer);
     } catch (error) { return routeError(app, reply, error); }
   });
   app.post('/api/v2/work-timer/:id/resume', async (req, reply) => {
     try {
       const { uid } = requireAdmin(req); const { id } = req.params as { id: string };
-      const timer = await app.db.transaction().execute(async trx => {
+      const result = await app.db.transaction().execute(async trx => {
         const row = await trx.selectFrom('ticket_work_timers').selectAll().where('user_id', '=', uid).where('id', '=', id).forUpdate().executeTakeFirst();
         if (!row) return null;
-        if (row.stopped_at) return { stopped: true as const };
-        if (!row.paused_at) return row;
+        if (timerPreconditionFails(req.headers['if-match'], row)) return { changed: true as const, timer: row };
+        if (row.stopped_at) return { stopped: true as const, timer: row };
+        if (!row.paused_at) return { timer: row, changedNow: false };
         const pause = closePause(row, new Date());
-        await trx.updateTable('ticket_work_timers').set(pause).where('user_id', '=', uid).where('id', '=', id).execute();
-        return { ...row, ...pause };
+        const revision = Number(row.revision ?? 1) + 1;
+        await trx.updateTable('ticket_work_timers').set({ ...pause, revision }).where('user_id', '=', uid).where('id', '=', id).execute();
+        return { timer: { ...row, ...pause, revision }, changedNow: true };
       });
-      if (!timer) return reply.code(404).send({ error: 'timer_not_found' });
-      if ('stopped' in timer) return reply.code(409).send({ error: 'timer_stopped' });
-      return { timer };
+      if (!result) return reply.code(404).send({ error: 'timer_not_found' });
+      if ('changed' in result) return sendTimer(reply, result.timer, { error: 'timer_changed' }, 412);
+      if ('stopped' in result) return sendTimer(reply, result.timer, { error: 'timer_stopped' }, 409);
+      if (result.changedNow) wakeOthers(req, uid);
+      return sendTimer(reply, result.timer);
     } catch (error) { return routeError(app, reply, error); }
   });
   app.post('/api/v2/work-timer/:id/complete', async (req, reply) => {
@@ -316,7 +364,10 @@ export function registerWorkTimerRoutes(app: FastifyInstance, deps: UsersRouteDe
           tableName, recordId, fieldName });
       const result = await app.db.transaction().execute(async trx => {
         const timer = await trx.selectFrom('ticket_work_timers').selectAll().where('user_id', '=', session.uid).where('id', '=', id).forUpdate().executeTakeFirst();
-        if (!timer?.stopped_at) return null;
+        // Bereits abgeschlossen (z. B. auf einem anderen Geraet) bzw. noch nicht gestoppt -- eindeutig unterscheidbar.
+        if (!timer) return { missing: true as const };
+        if (timerPreconditionFails(req.headers['if-match'], timer)) return { changed: timer };
+        if (!timer.stopped_at) return null;
         req.auditDetail = { ticketId: timer.ticket_id };
         const entryId = randomUUID(); const measured = timerMinutes(new Date(timer.started_at), new Date(timer.stopped_at), Number(timer.paused_ms ?? 0));
         const minutes = parsed.data.minutes ?? measured;
@@ -346,7 +397,11 @@ export function registerWorkTimerRoutes(app: FastifyInstance, deps: UsersRouteDe
         return { entryId, ticketId: timer.ticket_id, minutes, measured };
       });
       if (result && 'invalidSolution' in result) return reply.code(400).send({ error: 'solution_requires_ticket' });
-      return result ? reply.code(201).send(result) : reply.code(409).send({ error: 'timer_not_stopped' });
+      // 409 wie bisher (aeltere Clients), aber eigener Code: der Timer existiert nicht mehr (z. B. anderswo abgeschlossen).
+      if (result && 'missing' in result) return sendTimer(reply, null, { error: 'timer_not_found' }, 409);
+      if (result && 'changed' in result) return sendTimer(reply, result.changed, { error: 'timer_changed' }, 412);
+      if (result) wakeOthers(req, session.uid);
+      return result ? reply.code(201).send({ ...result, server_time: new Date().toISOString() }) : reply.code(409).send({ error: 'timer_not_stopped' });
     } catch (error) { return routeError(app, reply, error); }
   });
 }

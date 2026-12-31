@@ -1,9 +1,15 @@
 #!/bin/sh
-# Verhindert Commits mit veraltetem Installationsmanifest (Audit R-50).
+# Verhindert Commits mit veraltetem Installationsmanifest (Audit R-50) oder veralteter Jahresangabe im Copyright.
 # Aktivieren einmalig je Klon: git config core.hooksPath .githooks
 if ! command -v node >/dev/null 2>&1; then
   echo "pre-commit: node nicht gefunden, Manifestpruefung uebersprungen (die CI prueft erneut)." >&2
   exit 0
+fi
+# Zuerst die Jahresangaben: Sie aendern Dateiinhalte und damit die Pruefsummen.
+if ! node app/scripts/update-copyright.mjs --check >/dev/null 2>&1; then
+  echo "pre-commit: die Jahresangabe im Copyright ist veraltet." >&2
+  echo "  node app/scripts/update-copyright.mjs   ausfuehren, Aenderungen hinzufuegen, erneut committen." >&2
+  exit 1
 fi
 if ! node app/scripts/create-install-manifest.mjs --check >/dev/null 2>&1; then
   echo "pre-commit: install/install-manifest.sha256 ist veraltet." >&2

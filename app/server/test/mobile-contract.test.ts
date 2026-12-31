@@ -13,9 +13,15 @@ describe('mobile API contract', () => {
       expect(response.headers['cache-control']).toBe('no-store');
       expect(response.json()).toMatchObject({
         apiLevel: 2,
-        features: expect.arrayContaining(['ticket_scope', 'ticket_filters', 'timer_pause', 'idempotency', 'mobile_notification_feed'])
+        minAppVersion: '1.2.0',
+        features: expect.arrayContaining(['ticket_scope', 'ticket_filters', 'timer_pause', 'idempotency', 'mobile_notification_feed',
+          'timer_revision', 'mobile_sessions', 'push_webpush', 'sync_policy', 'ticket_preconditions'])
       });
-      expect(response.json().features).not.toContain('mobile_sessions');
+      // Konfigurationsabhaengig: ohne App-Signatur/Team-ID keine Passkeys in den Apps ankuendigen.
+      expect(response.json().features).not.toContain('passkeys_android');
+      expect(response.json().features).not.toContain('passkeys_ios');
+      // Keine Server- oder Infrastrukturangaben vor der Anmeldung.
+      expect(Object.keys(response.json()).sort()).toEqual(['apiLevel', 'features', 'minAppVersion']);
     } finally {
       await app.close();
     }

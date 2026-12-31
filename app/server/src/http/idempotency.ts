@@ -29,6 +29,12 @@ export const IDEMPOTENT_ROUTES: ReadonlySet<string> = new Set([
   'POST /api/v2/tickets/:id/notes',
   'POST /api/v2/tickets/:id/time-entries',
   'POST /api/v2/tickets/:id/todos',
+  // Timer: ein wiederholter Start/Stopp nach Verbindungsabbruch liefert die erste Antwort erneut, statt mit
+  // If-Match an der eigenen, bereits erhoehten Revision zu scheitern (412) oder einen Konflikt (409) zu melden.
+  'POST /api/v2/work-timer',
+  'POST /api/v2/work-timer/:id/stop',
+  'POST /api/v2/work-timer/:id/pause',
+  'POST /api/v2/work-timer/:id/resume',
   'POST /api/v2/work-timer/:id/complete',
   'POST /api/v2/todos',
   'POST /api/v2/devices'

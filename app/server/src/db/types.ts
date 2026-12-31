@@ -132,6 +132,39 @@ export interface SessionsTable {
   // Security-Audit: Idle-Timeout (siehe securityPolicy.ts idleTimeoutMinutes) -- unabhängig von
   // der absoluten Sitzungsdauer (expires_at).
   last_seen_at: NullableTimestamp;
+  // Geraetegebundene Mobil-Sitzung (mobile_devices); null fuer Browser und ungebundene App-Sitzungen.
+  mobile_device_id: Nullable<string>;
+}
+
+export interface MobileDevicesTable {
+  id: string;
+  user_id: string;
+  public_key: Buffer;
+  key_thumbprint: string;
+  platform: string;
+  label: string;
+  credential_version: string;
+  challenge_hash: Nullable<string>;
+  challenge_expires_at: NullableTimestamp;
+  created_at: CreatedAt;
+  last_renewed_at: ColumnType<Date, Date | undefined, Date>;
+  revoked_at: NullableTimestamp;
+}
+
+export interface MobilePushEndpointsTable {
+  device_id: string;
+  user_id: string;
+  subscription_enc: Buffer;
+  created_at: CreatedAt;
+  last_success_at: NullableTimestamp;
+  failure_count: ColumnType<number, number | undefined, number>;
+}
+
+export interface PushVapidKeysTable {
+  id: number;
+  public_key: Buffer;
+  private_key_enc: Buffer;
+  created_at: CreatedAt;
 }
 
 export interface JobsTable {
@@ -253,6 +286,7 @@ export interface TicketWorkTimersTable {
   stopped_at: ColumnType<Date | null, Date | null, Date | null>;
   paused_at: ColumnType<Date | null, Date | null | undefined, Date | null>;
   paused_ms: ColumnType<number, number | undefined, number>;
+  revision: ColumnType<number, number | undefined, number>;
 }
 
 export interface TextBlocksTable {
@@ -681,6 +715,9 @@ export interface Database {
   ticket_kb_links: { ticket_id: string; article_id: string; linked_by_user_id: Nullable<string>; created_at: CreatedAt };
   login_failure_sources: LoginFailureSourcesTable;
   sessions: SessionsTable;
+  mobile_devices: MobileDevicesTable;
+  mobile_push_endpoints: MobilePushEndpointsTable;
+  push_vapid_keys: PushVapidKeysTable;
   jobs: JobsTable;
   job_dead_letter: JobDeadLetterTable;
   rate_limit_counters: RateLimitCountersTable;

@@ -23,6 +23,7 @@ import { hashPassword } from '../../../domain/passwordHash.js';
 import { newPasswordFailures } from '../../../domain/passwordBlocklist.js';
 import type { UsersRouteDeps, UserHelpers } from './shared.js';
 import { bilingual } from '../../../domain/userLanguage.js';
+import { revokeUserMobileDevices } from '../../../domain/mobileDevices.js';
 
 const changePasswordSchema = z.object({
   old_password: passwordField.optional(), // nicht required bei Admin-Reset
@@ -56,6 +57,7 @@ export function registerUserCredentialRoutes(app: FastifyInstance, deps: UsersRo
         await trx.deleteFrom('mfa_devices').where('user_id', '=', id).execute();
         await trx.deleteFrom('mfa_flows').where('user_id', '=', id).execute();
         await trx.updateTable('sessions').set({ revoked_at: new Date() }).where('user_id', '=', id).execute();
+        await revokeUserMobileDevices(trx, id);
       });
       await app.db.insertInto('global_audit_log').values({
         id: randomUUID(), actor_user_id: session.uid, actor_username: session.username,
@@ -148,6 +150,7 @@ export function registerUserCredentialRoutes(app: FastifyInstance, deps: UsersRo
 
       // Alle Sessions des Users invalidieren (Sicherheit)
       await app.db.updateTable('sessions').set({ revoked_at: mysqlTimestamp() }).where('user_id', '=', id).execute();
+      await revokeUserMobileDevices(app.db, id);
       await app.db.deleteFrom('mfa_devices').where('user_id', '=', id).execute();
       await app.db.deleteFrom('mfa_flows').where('user_id', '=', id).execute();
 

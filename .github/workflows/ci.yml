@@ -54,6 +54,9 @@ jobs:
       - run: npm ci --ignore-scripts
         working-directory: app
 
+      - name: Verify copyright year
+        run: node app/scripts/update-copyright.mjs --check
+
       - name: Verify pinned installation manifest
         run: node app/scripts/create-install-manifest.mjs --check
 

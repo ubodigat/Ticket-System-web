@@ -51,12 +51,14 @@ export function locationData(place, extra = {}) {
         'location.kind': label('assetLocationKind_', place.kind), 'location.url': place.code || place.id, 'date.today': fmtDay(todayIso()), ...extra };
 }
 export function sampleData() {
+    // Beispielwerte mit Jahreszahl richten sich nach dem laufenden Jahr, damit die Vorschau nicht veraltet.
+    const year = new Date().getFullYear();
     return { 'asset.id': '00000000-0000-4000-8000-000000000000', 'asset.inventory_id': `${A.config.inventoryPrefix || 'IT-'}${'42'.padStart(A.config.numberPadding || 6, '0')}`,
         'asset.name': 'Notebook 14"', 'asset.serial_number': 'SN4711ABC', 'asset.manufacturer': 'Lenovo', 'asset.model': 'ThinkPad T14',
         'asset.category': 'Notebook', 'asset.status': statusLabel('in_use'), 'asset.condition': conditionLabel('good'), 'asset.location': 'Zentrale › Gebäude A › 2. OG',
         'asset.room': 'Raum 204', 'asset.assigned_to': 'Max Muster', 'asset.org_unit': 'IT', 'asset.cost_center': '4711', 'asset.supplier': 'Muster GmbH',
-        'asset.purchase_date': fmtDay('2026-03-01'), 'asset.warranty_until': fmtDay('2029-03-01'), 'asset.url': `${A.publicOrigin || location.origin}/a/00000000-0000-4000-8000-000000000000`,
-        'inspection.last_done': fmtDay(todayIso()), 'inspection.next_due': fmtDay('2027-12-01'), 'inspection.title': 'DGUV V3',
+        'asset.purchase_date': fmtDay(`${year}-03-01`), 'asset.warranty_until': fmtDay(`${year + 3}-03-01`), 'asset.url': `${A.publicOrigin || location.origin}/a/00000000-0000-4000-8000-000000000000`,
+        'inspection.last_done': fmtDay(todayIso()), 'inspection.next_due': fmtDay(`${year + 1}-12-01`), 'inspection.title': 'DGUV V3',
         'location.name': 'Raum 204', 'location.path': 'Zentrale › Gebäude A › Raum 204', 'location.code': 'A-204', 'location.kind': label('assetLocationKind_', 'room'),
         'location.url': 'A-204', 'company.name': 'Muster GmbH', 'date.today': fmtDay(todayIso()) };
 }

@@ -822,7 +822,7 @@ einer Freigabe durch root ein.
      neue Schlüssel von Hand hinterlegen. Er kann auch auf einem eigenen Datenträger liegen: `TICKET_SYSTEM_RELEASE_HOME`
      nennt das Verzeichnis.
 2. Je Release: `APP_RELEASE` in `app/server/src/version.ts` und den Änderungsverlauf anpassen,
-   `bash app/scripts/create-release.sh manifest`, Commit, CI abwarten, dann `bash app/scripts/create-release.sh tag`. Das
+   `bash app/scripts/create-release.sh manifest` (erneuert erst die Jahresangaben im Copyright, dann die Prüfsummen), Commit, CI abwarten, dann `bash app/scripts/create-release.sh tag`. Das
    Skript prüft sauberen Stand, Manifest und Schlüssel, legt den Tag zu `APP_RELEASE` mit beiden Signaturen an, prüft ihn wie
    ein Server und erzeugt unter `release-assets/<version>/` die Dateien `install.sh`, `install.sh.asc` und
    `install-manifest.sha256.txt`. Gepusht wird nichts.

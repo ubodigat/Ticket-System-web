@@ -573,12 +573,73 @@ export const TABLES: readonly TableDefinition[] = [
       ['created_at', 'timestamp NOT NULL DEFAULT current_timestamp()'],
       ['expires_at', 'timestamp NOT NULL'],
       ['revoked_at', 'timestamp NULL DEFAULT NULL'],
-      ['last_seen_at', 'timestamp NULL DEFAULT NULL']
+      ['last_seen_at', 'timestamp NULL DEFAULT NULL'],
+      // Gesetzt, wenn die Sitzung an einen registrierten Geraeteschluessel der Mobil-App gebunden ist (mobile_devices).
+      ['mobile_device_id', 'char(36) DEFAULT NULL']
     ],
     primaryKey: ['id'],
     indexes: [
-      { name: 'idx_sessions_active', columns: ['revoked_at', 'expires_at', 'user_id'] }
+      { name: 'idx_sessions_active', columns: ['revoked_at', 'expires_at', 'user_id'] },
+      { name: 'idx_sessions_mobile_device', columns: ['mobile_device_id'] }
     ]
+  },
+  {
+    // Geraetegebundene Mobil-Sitzungen (http/routes/mobile.ts): oeffentlicher P-256-Schluessel aus Android Keystore bzw.
+    // iOS Secure Enclave. Der private Schluessel verlaesst das Geraet nie; eine neue Sitzung gibt es nur gegen eine
+    // Signatur ueber eine einmalige Server-Challenge. Passwort-/MFA-Reset, Sperre und Abmelden widerrufen das Geraet.
+    name: 'mobile_devices',
+    columns: [
+      ['id', 'char(36) NOT NULL'],
+      ['user_id', 'char(36) NOT NULL'],
+      ['public_key', 'varbinary(200) NOT NULL'],
+      ['key_thumbprint', 'char(64) NOT NULL'],
+      ['platform', 'varchar(16) NOT NULL'],
+      ['label', 'varchar(100) NOT NULL'],
+      ['credential_version', 'char(64) NOT NULL'],
+      ['challenge_hash', 'char(64) DEFAULT NULL'],
+      ['challenge_expires_at', 'datetime DEFAULT NULL'],
+      ['created_at', 'datetime NOT NULL DEFAULT current_timestamp()'],
+      ['last_renewed_at', 'datetime NOT NULL DEFAULT current_timestamp()'],
+      ['revoked_at', 'datetime DEFAULT NULL']
+    ],
+    primaryKey: ['id'],
+    indexes: [
+      { name: 'mobile_devices_thumbprint', columns: ['key_thumbprint'], unique: true },
+      { name: 'mobile_devices_user', columns: ['user_id', 'revoked_at'] }
+    ],
+    foreignKeys: [
+      { columns: ['user_id'], references: 'users', referencedColumns: ['id'], onDelete: 'CASCADE' }
+    ]
+  },
+  {
+    // Web-Push-Abonnement (RFC 8030/8291, z. B. UnifiedPush) je Geraet. Endpunkt und Schluessel verschluesselt; der
+    // Server schickt nur ein inhaltsleeres Wecksignal, die App laedt Inhalte danach angemeldet nach.
+    name: 'mobile_push_endpoints',
+    columns: [
+      ['device_id', 'char(36) NOT NULL'],
+      ['user_id', 'char(36) NOT NULL'],
+      ['subscription_enc', 'blob NOT NULL'],
+      ['created_at', 'datetime NOT NULL DEFAULT current_timestamp()'],
+      ['last_success_at', 'datetime DEFAULT NULL'],
+      ['failure_count', 'int NOT NULL DEFAULT 0']
+    ],
+    primaryKey: ['device_id'],
+    indexes: [{ name: 'mobile_push_user', columns: ['user_id'] }],
+    foreignKeys: [
+      { columns: ['device_id'], references: 'mobile_devices', referencedColumns: ['id'], onDelete: 'CASCADE' },
+      { columns: ['user_id'], references: 'users', referencedColumns: ['id'], onDelete: 'CASCADE' }
+    ]
+  },
+  {
+    // VAPID-Schluesselpaar des Servers (RFC 8292); privater Teil verschluesselt.
+    name: 'push_vapid_keys',
+    columns: [
+      ['id', 'tinyint NOT NULL'],
+      ['public_key', 'varbinary(65) NOT NULL'],
+      ['private_key_enc', 'blob NOT NULL'],
+      ['created_at', 'datetime NOT NULL DEFAULT current_timestamp()']
+    ],
+    primaryKey: ['id']
   },
   {
     name: 'text_blocks',
@@ -791,7 +852,9 @@ export const TABLES: readonly TableDefinition[] = [
       ['stopped_at', 'datetime DEFAULT NULL'],
       // Pause: laufende Pause seit paused_at; paused_ms = Summe abgeschlossener Pausen (zaehlt nicht als Arbeitszeit).
       ['paused_at', 'datetime DEFAULT NULL'],
-      ['paused_ms', 'int NOT NULL DEFAULT 0']
+      ['paused_ms', 'int NOT NULL DEFAULT 0'],
+      // Steigt mit jeder Aenderung; Geraete senden sie als If-Match und bekommen 412 statt auf veraltetem Stand zu handeln.
+      ['revision', 'int NOT NULL DEFAULT 1']
     ],
     primaryKey: ['user_id'],
     indexes: [

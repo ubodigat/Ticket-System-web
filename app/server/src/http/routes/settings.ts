@@ -114,6 +114,12 @@ const settingsConfigSchema = z.object({
   showSlaToUsers: z.boolean().optional(),
   // Zeiterfassung: Taetigkeitsbeschreibung beim Beenden verlangen (Standard: ja).
   timeTrackingConfig: z.object({ requireActivity: z.boolean().optional() }).strict().optional(),
+  // Mobil-App offline (domain/mobileSync.ts): Schreibwarteschlange nur, wenn ausdruecklich erlaubt; nur Superadmins.
+  mobileSyncConfig: z.object({
+    offlineWrites: z.boolean().optional(),
+    maxQueueAgeHours: z.number().int().min(1).max(24).optional(),
+    offlineReadCacheHours: z.number().int().min(0).max(168).optional()
+  }).strict().optional(),
   // Auswertung je Person (Beschaeftigtendatenschutz): nur Superadmins, ohne Angabe aus.
   reportingConfig: z.object({ personal: z.boolean() }).strict().optional(),
   defaultPrio: z.enum(['Niedrig', 'Normal', 'Hoch']).optional(),

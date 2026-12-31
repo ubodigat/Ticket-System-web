@@ -25,6 +25,7 @@ import { SELF_SERVICE_PROFILE_KEYS, userPermissionsSchema } from '../../../domai
 import { locationIdsExist, replaceUserLocations } from '../../../domain/locations.js';
 import { type UsersRouteDeps, loadContactDeks, encryptContactField, parseJsonObject, type UserHelpers } from './shared.js';
 import { bilingual, localize, userLanguage } from '../../../domain/userLanguage.js';
+import { revokeUserMobileDevices } from '../../../domain/mobileDevices.js';
 
 // Granulare Zusatzrechte fuer Admin-Konten: Katalog mit Oberbegriffen in domain/adminPermissions.ts.
 
@@ -378,6 +379,7 @@ export function registerUserAccountRoutes(app: FastifyInstance, deps: UsersRoute
           updates.account_valid_until = parsed.data.account_valid_until;
           if (isAccountExpired(target.account_valid_until) || isAccountExpired(parsed.data.account_valid_until)) {
             await app.db.updateTable('sessions').set({ revoked_at: mysqlTimestamp() }).where('user_id', '=', id).execute();
+            await revokeUserMobileDevices(app.db, id);
           }
         }
         // Zusatzrechte für andere Admin-Konten zu vergeben ist selbst ein privilegierter Vorgang

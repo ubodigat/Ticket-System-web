@@ -1,5 +1,56 @@
 # Änderungen
 
+## 31.12.2026 – Schnittstellen für die Android- und iOS-App
+
+Alle Erweiterungen sind rückwärtskompatibel; Browser und ältere Apps verhalten sich wie bisher. Vertrag:
+[MOBILE_API.md](MOBILE_API.md).
+
+**Gerätegebundene Sitzungen**
+
+- Die App bindet nach der vollständigen Anmeldung (Passwort und MFA) einen nicht exportierbaren P-256-Schlüssel an
+  ihre Sitzung.
+- Eine abgelaufene Sitzung verlängert sie nur mit einer Signatur über eine einmalige Challenge. Die Challenge gilt
+  2 Minuten; ein Replay wird abgewiesen.
+- Ein Gerät verfällt nach 30 Tagen ohne Nutzung, spätestens nach 180 Tagen. Höchstens 10 Geräte je Person.
+- Geräte sind im eigenen Konto und für Admins mit dem Recht „2FA verwalten“ einsehbar und widerrufbar; jeder Vorgang
+  steht im Sicherheitsprotokoll.
+- Abmelden, Passwortwechsel, MFA-Reset, Kontorettung, Sperre, Archivierung und Kontoablauf beenden die Geräte
+  automatisch.
+
+**Push und Passkeys**
+
+- **Push als inhaltsleeres Wecksignal:** über Web Push (RFC 8291/8292, z. B. UnifiedPush), ohne Google- oder
+  Apple-Konto.
+  - Abonnement und privater VAPID-Schlüssel liegen verschlüsselt vor.
+  - Ziele im internen Netz werden abgelehnt.
+  - Erloschene Abonnements werden gelöscht.
+  - Ausgelöst wird bei Benachrichtigungen für den Kanal „Handy-App“ und bei jeder Timeränderung auf einem anderen
+    Gerät.
+- **Passkeys in der Android-App:**
+  - `MOBILE_ANDROID_PACKAGE` und `MOBILE_ANDROID_CERT_SHA256` erlauben zusätzlich die Herkunft der signierten App.
+  - `/.well-known/assetlinks.json` liefert nur die Relation `get_login_creds`.
+  - Für iOS ist `MOBILE_IOS_APP_IDS` vorbereitet; das setzt eine kostenpflichtige Apple-Mitgliedschaft voraus.
+
+**Zeiterfassung und Synchronisation**
+
+- **Abgleich über mehrere Geräte:**
+  - Jede Timeränderung erhöht eine Revision.
+  - Antworten enthalten `server_time` und einen ETag.
+  - Abfragen mit `If-None-Match` liefern 304, solange sich nichts geändert hat.
+  - Aktionen mit veraltetem Stand (`If-Match`) bekommen 412 und den aktuellen Timer, statt die Änderung eines anderen
+    Geräts zu überschreiben.
+  - Wird ein bereits anderswo abgeschlossener Timer erneut abgeschlossen, meldet der Server `timer_not_found`.
+- **Idempotenz:** Timer-Start, -Stopp, -Pause und -Fortsetzen sind zusätzlich idempotent (`Idempotency-Key`).
+- **Tickets:** `GET`/`PATCH /api/v2/tickets/:id` liefern einen ETag; `PATCH` mit `If-Match` ändert nur einen
+  unveränderten Stand (sonst 412 `ticket_changed`).
+- **Offline-Richtlinie:** abrufbar über `/api/v2/mobile/sync-policy`. Offline-Schreiben ist voreingestellt aus und
+  nur durch Superadmins einschaltbar.
+
+**Fehlerbehebungen**
+
+- Monatshistorie der Zeiterfassung: Die Abfragen wurden nicht ausgeführt, die Route antwortete mit Fehler 500.
+- Web-Timer: Nach einem Abschluss auf einem anderen Gerät lädt der Dialog den aktuellen Stand nach.
+
 ## 31.12.2026 – PassLink in der Kopfzeile, Monitoring-Einstellungen, LDAP und LDAPS
 
 - **PassLink:** Eigenes Symbol in der Kopfzeile des Boards. Es öffnet ein Popup zum Erstellen und Verwalten; der Eintrag
@@ -13,6 +64,12 @@
 - **LDAP:** Das Stammzertifikat einer eigenen Zertifizierungsstelle lässt sich hinterlegen, zum Beispiel für Active
   Directory. Der Verbindungstest nennt den Grund eines Fehlers.
 - **E-Mail:** Das Firmenlogo wird nicht mehr in E-Mails eingebettet. Auf Ausdrucken erscheint es weiterhin.
+- **Jahresangaben:** Keine Jahreszahl muss mehr von Hand nachgetragen werden. Die Fußzeilen von Anwendung, Einrichtung
+  und Webseite tragen im Markup nur das Startjahr und ergänzen das laufende Jahr beim Anzeigen; auch eine lange laufende
+  Installation zeigt also die richtige Spanne. Die Vermerke in Lizenz, NOTICE und allen Quelldateien pflegt
+  `node app/scripts/update-copyright.mjs`, das `create-release.sh manifest` mitausführt und die CI prüft. Beispiele und
+  Platzhalter in der Oberfläche (Feiertage, Fälligkeitsdatum, Ticketnummer, Etikettenvorschau, Importvorlage) nennen
+  ebenfalls das laufende Jahr. Fremde Urheberrechtsvermerke bleiben unberührt.
 
 ## 30.12.2026 – Monitoring, Virenscanner-Auswertung und Oberfläche
 

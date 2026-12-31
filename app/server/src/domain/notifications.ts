@@ -9,6 +9,7 @@ import { fieldCipher } from '../crypto/fieldCrypto.js';
 import { isAccountExpired } from './accountValidity.js';
 import { queueUserMail, resolveNotificationPrefs } from '../mail/queue.js';
 import { bilingual, localize, userLanguage, type LocalizedText } from './userLanguage.js';
+import { wakeUserDevicesLater } from './webPush.js';
 
 export interface NotifyDeps { db: Kysely<Database>; env: Env; keyProvider: KeyProvider }
 export interface NotifyParams {
@@ -45,6 +46,8 @@ export async function notifyUser(deps: NotifyDeps, params: NotifyParams, log?: F
       ticket_id: params.ticketId ?? null, ticket_number: params.ticketNumber ?? null, message, is_read: false,
       web_enabled: prefs.app, mobile_enabled: prefs.mobile
     }).execute();
+    // Nur ein inhaltsleeres Wecksignal; die App laedt die Benachrichtigung danach angemeldet nach.
+    if (prefs.mobile) wakeUserDevicesLater(deps, recipient.id, 'notifications', { log });
   }
   if (prefs.email) {
     // Best-effort (Security-Audit R-15): ein Fehler beim Einreihen darf den ausloesenden Vorgang nie scheitern lassen.

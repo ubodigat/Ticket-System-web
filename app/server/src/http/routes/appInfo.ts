@@ -7,12 +7,14 @@ The Initial Developer of the Original Code is U:Bodigat. All portions of the cod
 Contributors: see CONTRIBUTORS.md and CHANGES.md.
 */
 import type { FastifyInstance } from 'fastify';
+import type { Env } from '../../config/env.js';
+import { androidPasskeyOrigins, appleAppSiteAssociation } from '../../domain/mobilePasskeys.js';
 
 // Vertrag mit der Mobil-App (Android/iOS): Welche Schnittstellen kann dieser Server? Die App fragt das vor der
 // Anmeldung ab, blendet Funktionen danach ein und warnt, wenn sie zu alt ist. Bewusst ausserhalb von /api/v2
 // (dort ist jede Route anmeldepflichtig) und bewusst OHNE Serverversion oder Infrastrukturangaben -- die bleiben
 // wie in systemInfo.ts Superadmins vorbehalten. Neue Faehigkeiten: Eintrag in APP_FEATURES, API_LEVEL nur bei
-// inkompatiblen Aenderungen erhoehen.
+// inkompatiblen Aenderungen erhoehen. Vollstaendiger Vertrag: app/docs/MOBILE_API.md.
 export const APP_API_LEVEL = 2;
 export const MIN_APP_VERSION = '1.2.0';
 export const APP_FEATURES: readonly string[] = Object.freeze([
@@ -20,17 +22,33 @@ export const APP_FEATURES: readonly string[] = Object.freeze([
   'ticket_filters',
   'ticket_overview',
   'timer_pause',
+  // Timer: revision + server_time in jeder Antwort, If-Match (412 timer_changed), ETag/304 beim Abfragen.
+  'timer_revision',
   'idempotency',
   'device_rights',
-  // Geraetegebundene Sitzungen erst nach Registrierung, Challenge und Widerruf bewerben.
-  'mobile_notification_feed'
+  'mobile_notification_feed',
+  // Geraetegebundene Sitzungen: Registrierung, Challenge, signierte Verlaengerung, Liste und Widerruf (routes/mobile.ts).
+  'mobile_sessions',
+  // Web Push (RFC 8291/8292, z. B. UnifiedPush) als inhaltsloses Wecksignal je gebundenem Geraet.
+  'push_webpush',
+  // Offline-Richtlinie (GET /api/v2/mobile/sync-policy) und Ticket-ETag/If-Match (412 ticket_changed).
+  'sync_policy',
+  'ticket_preconditions'
 ]);
 
-export function registerAppInfoRoutes(app: FastifyInstance): void {
+/** Faehigkeiten, die von der Serverkonfiguration abhaengen (Passkeys in den Apps). */
+export function appFeatures(env?: Pick<Env, 'WEBAUTHN_ORIGIN' | 'MOBILE_ANDROID_PACKAGE' | 'MOBILE_ANDROID_CERT_SHA256' | 'MOBILE_IOS_APP_IDS'>): string[] {
+  const features = [...APP_FEATURES];
+  if (env?.WEBAUTHN_ORIGIN && androidPasskeyOrigins(env).length) features.push('passkeys_android');
+  if (env?.WEBAUTHN_ORIGIN && appleAppSiteAssociation(env)) features.push('passkeys_ios');
+  return features;
+}
+
+export function registerAppInfoRoutes(app: FastifyInstance, env?: Pick<Env, 'WEBAUTHN_ORIGIN' | 'MOBILE_ANDROID_PACKAGE' | 'MOBILE_ANDROID_CERT_SHA256' | 'MOBILE_IOS_APP_IDS'>): void {
   app.get('/api/app-info', {
     config: { rateLimit: { max: 60, timeWindow: '1 minute' } }
   }, async (_req, reply) => {
     reply.header('cache-control', 'no-store');
-    return reply.send({ apiLevel: APP_API_LEVEL, minAppVersion: MIN_APP_VERSION, features: APP_FEATURES });
+    return reply.send({ apiLevel: APP_API_LEVEL, minAppVersion: MIN_APP_VERSION, features: appFeatures(env) });
   });
 }

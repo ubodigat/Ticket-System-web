@@ -389,8 +389,10 @@ export function openImport(onDone) {
     const check = modal.querySelector('#im-check');
     const run = modal.querySelector('#im-run');
     modal.querySelector('#im-template').onclick = () => {
+        // Beispieldaten mit dem laufenden Jahr, damit die Vorlage nicht veraltet.
+        const year = new Date().getFullYear();
         const headers = ['inventory_number', 'name', 'category', 'manufacturer', 'model', 'serial_number', 'status', 'assigned_user', 'location', 'purchase_date', 'purchase_price', 'warranty_until'].map(columnLabel);
-        download('inventar-vorlage.xlsx', xlsxBlob(headers, [['', 'Notebook 14"', A.categories[0]?.name || 'Notebook', 'Hersteller', 'Modell', 'SN123', statusLabel('in_stock'), '', '', '2026-01-15', 999, '2029-01-15']]));
+        download('inventar-vorlage.xlsx', xlsxBlob(headers, [['', 'Notebook 14"', A.categories[0]?.name || 'Notebook', 'Hersteller', 'Modell', 'SN123', statusLabel('in_stock'), '', '', `${year}-01-15`, 999, `${year + 3}-01-15`]]));
     };
     const renderMapping = () => {
         const headers = table[0] || [];

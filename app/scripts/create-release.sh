@@ -75,7 +75,8 @@ require_node() {
   fi
   command -v node >/dev/null 2>&1 || die "Node.js fehlt oder steht nicht im Suchpfad (noetig ist 24.6 oder neuer, https://nodejs.org)."
 }
-cmd_manifest() { require_node; (cd "$REPO_DIR" && node app/scripts/create-install-manifest.mjs); }
+# Jahresangaben vor den Pruefsummen: Sie aendern Dateiinhalte.
+cmd_manifest() { require_node; (cd "$REPO_DIR" && node app/scripts/update-copyright.mjs >/dev/null && node app/scripts/create-install-manifest.mjs); }
 
 # Privater ML-DSA-87-Schluessel: nur verschluesselt auf der Platte (AES-256, Passphrase mit hoechster Wiederholungszahl),
 # im Klartext nur zwischen zwei Programmen.
@@ -177,6 +178,7 @@ cmd_tag() {
   git_repo rev-parse -q --verify "refs/tags/$version" >/dev/null && die "Tag $version existiert bereits."
   hash="$(cd "$REPO_DIR" && node app/scripts/create-install-manifest.mjs --check | sed -n 's/^INSTALL_MANIFEST_SHA256=//p')" \
     || die "install-manifest.sha256 ist veraltet: $0 manifest, dann committen."
+  (cd "$REPO_DIR" && node app/scripts/update-copyright.mjs --check >/dev/null)     || die "Die Jahresangabe im Copyright ist veraltet: $0 manifest, dann committen."
   [[ "$hash" =~ ^[0-9a-f]{64}$ ]] || die "Manifest-Hash konnte nicht ermittelt werden."
   commit="$(git_repo rev-parse HEAD)"
   statement="$(release_statement "$REPO_DIR" "$version" "$commit")"

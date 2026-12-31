@@ -85,6 +85,12 @@ export const ENCRYPTED_COLUMNS: readonly EncryptedColumn[] = [
   col('idempotency_keys.response', 'idempotency_keys', 'response_enc', 'response', {
     key: ['user_id', 'idem_key'], recordId: row => `${row.user_id}:${row.idem_key}`
   }),
+  col('mobile_push_endpoints.subscription', 'mobile_push_endpoints', 'subscription_enc', 'subscription', {
+    key: ['device_id'], recordId: row => String(row.device_id)
+  }),
+  col('push_vapid_keys.private_key', 'push_vapid_keys', 'private_key_enc', 'private_key', {
+    key: ['id'], recordId: row => String(row.id)
+  }),
   col('users.name', 'users', 'name_enc', 'name'),
   col('users.email', 'users', 'email_enc', 'email'),
   col('users.totp_secret', 'users', 'totp_secret_enc', 'totp_secret'),

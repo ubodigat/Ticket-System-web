@@ -104,6 +104,14 @@ const envSchema = z.object({
   // Befehle mit absolutem Pfad zeigt. Nur einfache absolute Pfade, sonst wird der Wert ignoriert.
   HOST_INSTALL_DIR: z.preprocess(hostInstallDir, z.string().optional()),
   WEBAUTHN_ORIGIN: z.preprocess(value => value === '' ? undefined : value, z.string().url().optional()),
+  // Passkeys aus der Android-App (Credential Manager): Paketname und SHA-256-Fingerabdruck(e) des dauerhaften
+  // Signaturzertifikats (AA:BB:...; mehrere durch Komma, z. B. bei Schluesselrotation). Ohne Angabe nur Browser-Passkeys.
+  MOBILE_ANDROID_PACKAGE: z.preprocess(empty, z.string().regex(/^[a-zA-Z][a-zA-Z0-9_]*(\.[a-zA-Z][a-zA-Z0-9_]*)+$/).max(200).optional()),
+  MOBILE_ANDROID_CERT_SHA256: z.preprocess(empty, z.string().max(1000)
+    .regex(/^([0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){31})(\s*,\s*[0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){31})*$/).optional()),
+  // Passkeys aus der iOS-App: TEAMID.bundle-id (mehrere durch Komma). Setzt eine Apple-Developer-Mitgliedschaft voraus.
+  MOBILE_IOS_APP_IDS: z.preprocess(empty, z.string().max(1000)
+    .regex(/^[A-Z0-9]{10}\.[A-Za-z0-9.-]+(\s*,\s*[A-Z0-9]{10}\.[A-Za-z0-9.-]+)*$/).optional()),
   // Security-Audit N-3: Austauschverzeichnis zum Host-Updater (app/scripts/updater) statt eines
   // Updater-Containers mit Docker-Socket. Leer = In-App-Updates nicht eingerichtet.
   UPDATE_BRIDGE_DIR: z.preprocess(value => value === '' ? undefined : value, z.string().startsWith('/').optional()),
