@@ -144,6 +144,9 @@ export interface MobileDevicesTable {
   platform: string;
   label: string;
   credential_version: string;
+  // Security-Audit R-51: ob beim Binden ein zweiter Faktor vorlag und ob das Konto ueber LDAP anmelden darf.
+  registered_with_mfa: ColumnType<boolean, boolean | undefined, boolean>;
+  auth_source: ColumnType<string, string | undefined, string>;
   challenge_hash: Nullable<string>;
   challenge_expires_at: NullableTimestamp;
   created_at: CreatedAt;

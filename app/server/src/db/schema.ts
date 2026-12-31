@@ -596,6 +596,10 @@ export const TABLES: readonly TableDefinition[] = [
       ['platform', 'varchar(16) NOT NULL'],
       ['label', 'varchar(100) NOT NULL'],
       ['credential_version', 'char(64) NOT NULL'],
+      // Security-Audit R-51: Anmeldelage beim Binden. Wird 2FA spaeter Pflicht oder das Konto befoerdert, darf ein ohne
+      // zweiten Faktor gebundenes Geraet nicht weiter verlaengern; LDAP-Konten fragt die Verlaengerung im Verzeichnis nach.
+      ['registered_with_mfa', 'tinyint(1) NOT NULL DEFAULT 0'],
+      ['auth_source', "varchar(8) NOT NULL DEFAULT 'local'"],
       ['challenge_hash', 'char(64) DEFAULT NULL'],
       ['challenge_expires_at', 'datetime DEFAULT NULL'],
       ['created_at', 'datetime NOT NULL DEFAULT current_timestamp()'],

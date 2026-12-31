@@ -367,6 +367,12 @@ export function registerUserAccountRoutes(app: FastifyInstance, deps: UsersRoute
           const expires = parsed.data.account_valid_until != null;
           if (demotes || archives || locks || expires) await assertNotLastSuperadmin(id);
         }
+        // Security-Audit R-53: Die Ausnahme fuer die eigene Person darf nicht fuer Gruppen gelten -- sonst traegt sich
+        // ein Admin mit "Benutzerverwaltung" selbst in jede Gruppe ein, etwa "Personal", und sieht deren Tickets.
+        if (parsed.data.group_ids !== undefined && session.role !== 'superadmin'
+          && (target.role === 'admin' || target.role === 'superadmin')) {
+          return reply.code(403).send({ error: 'privileged_account_superadmin_only' });
+        }
         if (parsed.data.role !== undefined) updates.role = parsed.data.role;
         if (parsed.data.supervisor_user_id !== undefined) updates.supervisor_user_id = parsed.data.supervisor_user_id;
         if (parsed.data.account_archived !== undefined) {
@@ -375,6 +381,13 @@ export function registerUserAccountRoutes(app: FastifyInstance, deps: UsersRoute
           if (parsed.data.account_archived !== !!target?.account_archived) updates.account_archived_at = parsed.data.account_archived ? mysqlTimestamp() : null;
         }
         if (parsed.data.locked_permanent !== undefined) updates.locked_permanent = parsed.data.locked_permanent;
+        // Security-Audit R-57: Sperre und Archivierung beenden auch Sitzungen und gebundene Geraete, wie beim
+        // Kontoablauf. Vorher lebten beide weiter und galten nach dem Entsperren wieder -- nach einem Handyverlust
+        // haette das Geraet also erneut Zugang gehabt.
+        if (parsed.data.locked_permanent === true || parsed.data.account_archived === true) {
+          await app.db.updateTable('sessions').set({ revoked_at: mysqlTimestamp() }).where('user_id', '=', id).execute();
+          await revokeUserMobileDevices(app.db, id);
+        }
         if (parsed.data.account_valid_until !== undefined) {
           updates.account_valid_until = parsed.data.account_valid_until;
           if (isAccountExpired(target.account_valid_until) || isAccountExpired(parsed.data.account_valid_until)) {
@@ -395,7 +408,31 @@ export function registerUserAccountRoutes(app: FastifyInstance, deps: UsersRoute
         }
       }
 
+      // Security-Audit R-56: Wer wann welches Recht bekam, muss belegbar sein. "PATCH /users/:id, Status 200" im
+      // Zugriffsprotokoll genuegt dafuer nicht -- es wird kuerzer aufbewahrt und nennt die Aenderung nicht.
+      const privilegeChanges: Record<string, unknown> = {};
+      if (canManageUsers) {
+        const before = await app.db.selectFrom('users').select(['permissions_json', 'ldap_login_enabled']).where('id', '=', id).executeTakeFirst();
+        if (updates.permissions_json !== undefined && updates.permissions_json !== (before?.permissions_json ?? null)) {
+          privilegeChanges.permissions = { from: before?.permissions_json ?? null, to: updates.permissions_json };
+        }
+        if (updates.ldap_login_enabled !== undefined && !!updates.ldap_login_enabled !== !!before?.ldap_login_enabled) {
+          privilegeChanges.ldap_login_enabled = { from: !!before?.ldap_login_enabled, to: !!updates.ldap_login_enabled };
+        }
+        if (parsed.data.group_ids !== undefined) {
+          const previousGroups = (await app.db.selectFrom('user_groups').select('group_id').where('user_id', '=', id).execute()).map(row => row.group_id);
+          if (JSON.stringify([...previousGroups].sort()) !== JSON.stringify([...parsed.data.group_ids].sort())) {
+            privilegeChanges.groups = { from: previousGroups.slice(0, 100), to: parsed.data.group_ids.slice(0, 100) };
+          }
+        }
+      }
       await app.db.updateTable('users').set(updates).where('id', '=', id).execute();
+      if (Object.keys(privilegeChanges).length) {
+        await app.db.insertInto('global_audit_log').values({
+          id: randomUUID(), actor_user_id: session.uid, actor_username: session.username,
+          action: 'user.privileges_changed', target_type: 'user', target_id: id, detail_json: JSON.stringify(privilegeChanges)
+        }).execute();
+      }
       if (canManageUsers && parsed.data.group_ids !== undefined) await replaceUserGroups(id, parsed.data.group_ids);
       if (canManageUsers && parsed.data.location_ids !== undefined) await replaceUserLocations(app.db, id, parsed.data.location_ids);
 

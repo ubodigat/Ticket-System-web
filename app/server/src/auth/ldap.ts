@@ -185,3 +185,34 @@ export async function checkLdapCredentials(config: LdapConfig, username: string,
     await client.unbind().catch(() => {});
   }
 }
+
+// Security-Audit R-51: Zustand eines Kontos im Verzeichnis, ohne dessen Passwort -- nur mit dem Dienstkonto.
+// Die Geraete-Verlaengerung der Mobil-App braucht das: Ohne diese Abfrage bliebe ein im Verzeichnis gesperrtes
+// Konto bis zu MOBILE_DEVICE_MAX_DAYS am Geraet angemeldet.
+//   'ok'             Konto gefunden und nicht deaktiviert
+//   'user_not_found' Konto ist aus dem Verzeichnis verschwunden
+//   'user_bind'      Konto ist dort deaktiviert (Active Directory: userAccountControl-Bit 0x2)
+//   alles andere     Verzeichnis nicht erreichbar; der Aufrufer behandelt das als "nicht bestaetigt"
+export async function checkLdapAccountActive(deps: LdapDeps, username: string): Promise<LdapResult> {
+  const config = await loadLdapConfig(deps);
+  if (!config) return 'not_configured';
+  let client: Client;
+  try { client = await openLdap(config); } catch (error) { return isCertificateError(error) ? 'certificate' : 'connection'; }
+  try {
+    try { await client.bind(config.bindDn, config.bindPassword); } catch (error) {
+      return typeof (error as { code?: unknown })?.code === 'number' ? 'service_bind' : isCertificateError(error) ? 'certificate' : 'connection';
+    }
+    const escapedUsername = escapeLdapFilterValue(username);
+    const filter = config.userFilter.replaceAll('{username}', () => escapedUsername);
+    try {
+      const { searchEntries } = await client.search(config.baseDn, { scope: 'sub', filter, sizeLimit: 1, attributes: ['userAccountControl'] });
+      const entry = searchEntries[0];
+      if (!entry) return 'user_not_found';
+      // Nur Active Directory liefert userAccountControl. Fehlt das Merkmal, gilt ein gefundenes Konto als aktiv.
+      const control = Number(Array.isArray(entry.userAccountControl) ? entry.userAccountControl[0] : entry.userAccountControl);
+      return Number.isFinite(control) && (control & 0x2) !== 0 ? 'user_bind' : 'ok';
+    } catch { return 'search'; }
+  } finally {
+    await client.unbind().catch(() => {});
+  }
+}

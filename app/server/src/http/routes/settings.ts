@@ -401,6 +401,9 @@ export function registerSettingsRoutes(app: FastifyInstance, deps: SettingsRoute
       const updates: Record<string, unknown> = { updated_at: mysqlTimestamp() };
       let replacedLogoId: string | null = null;
       let mfaChange: { from: object; to: object } | null = null;
+      // Security-Audit R-54: Stand beim Lesen, um ein gleichzeitiges Speichern vor dem Schreiben zu erkennen.
+      let configBaseline: string | null = null;
+      let configInput: Record<string, unknown> | null = null;
 
       if (body.companyName !== undefined) updates.company_name = body.companyName;
       if (body.portalName !== undefined) updates.portal_name = body.portalName;
@@ -437,6 +440,8 @@ export function registerSettingsRoutes(app: FastifyInstance, deps: SettingsRoute
         }
 
         const existing = await app.db.selectFrom('app_settings').select(['config_json', 'mail_secrets_enc']).where('id', '=', 1).executeTakeFirstOrThrow();
+        configBaseline = existing.config_json;
+        configInput = parsed.data;
         const previousConfig = existing.config_json ? JSON.parse(existing.config_json) : {};
         const merged = mergeSettingsConfig(previousConfig, parsed.data);
         // Ein Geraetestatus, den noch Geraete tragen, laesst sich nicht entfernen (sonst haetten sie keinen gueltigen Status mehr).
@@ -489,7 +494,20 @@ export function registerSettingsRoutes(app: FastifyInstance, deps: SettingsRoute
         updates.config_json = JSON.stringify(merged);
       }
 
-      await app.db.updateTable('app_settings').set(updates).where('id', '=', 1).execute();
+      // Security-Audit R-54: Alle Einstellungen liegen in einem JSON-Feld; Lesen, Aendern und Zurueckschreiben lief ohne
+      // Sperre. Speicherte jemand allgemeine Einstellungen im selben Moment, in dem ein Superadmin die 2FA-Pflicht
+      // einschaltete, konnte die aeltere Fassung gewinnen -- unbemerkt, weil jeder Vorgang fuer sich richtig war.
+      // Die Zeile wird jetzt gesperrt; hat sich der Stand seit dem Lesen geaendert, wird auf dem frischen zusammengefuehrt.
+      await app.db.transaction().execute(async trx => {
+        const current = await trx.selectFrom('app_settings').select('config_json').where('id', '=', 1).forUpdate().executeTakeFirstOrThrow();
+        if (updates.config_json !== undefined && configInput && current.config_json !== configBaseline) {
+          const fresh = mergeSettingsConfig(current.config_json ? JSON.parse(current.config_json) : {}, configInput as never);
+          // Mail-Geheimnisse stehen nie in config_json (oben herausgeloest) -- der frische Merge darf sie nicht zurueckholen.
+          if (fresh.emailAdvancedConfig) for (const key of MAIL_SECRET_KEYS) delete fresh.emailAdvancedConfig[key];
+          updates.config_json = JSON.stringify(fresh);
+        }
+        await trx.updateTable('app_settings').set(updates).where('id', '=', 1).execute();
+      });
       if (changedKeys.some(key => (SLA_SETTING_KEYS as readonly string[]).includes(key))) await recalculateOpenTickets(app.db);
       if (replacedLogoId) await app.db.deleteFrom('file_uploads').where('id', '=', replacedLogoId).where('purpose', '=', COMPANY_LOGO_PURPOSE).execute();
       await app.db.insertInto('global_audit_log').values({

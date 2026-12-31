@@ -88,11 +88,15 @@ describe('attachment ownership enforcement', () => {
       // zwei verkettete .where()-Aufrufe plus eb.fn.sum). Tabellen-bewusster Chain-Mock statt
       // des alten, nicht verketteten Minimal-Mocks.
       selectFrom: (table: string) => {
-        const chain: any = { select: () => chain, where: () => chain, executeTakeFirst: async () => table === 'tickets' ? { id: 'ticket', created_by_user_id: uid } : { total: 0 } };
+        const row = async () => table === 'tickets' ? { id: 'ticket', created_by_user_id: uid } : table === 'users' ? { id: uid } : { total: 0 };
+        // forUpdate/executeTakeFirstOrThrow: Security-Audit R-52 prueft Tagesquote und Einfuegen in einer Transaktion
+        // mit gesperrter Benutzerzeile.
+        const chain: any = { select: () => chain, where: () => chain, forUpdate: () => chain, executeTakeFirst: row, executeTakeFirstOrThrow: row };
         return chain;
       },
       insertInto: () => ({ values: () => ({ execute: async () => [] }) })
     };
+    db.transaction = () => ({ execute: (fn: any) => fn(db) });
     app.decorate('db', db);
     app.addHook('onRequest', async req => { (req as any).ticketSession = { uid, username: 'owner', role: 'admin' }; });
     registerExtrasV2Routes(app, { env: { INSTALLATION_ID: 'test' } as any, keyProvider: {} as any });

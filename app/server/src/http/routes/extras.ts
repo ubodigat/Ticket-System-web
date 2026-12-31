@@ -7,11 +7,11 @@ The Initial Developer of the Original Code is U:Bodigat. All portions of the cod
 Contributors: see CONTRIBUTORS.md and CHANGES.md.
 */
 // V2 Notifications, Account-Requests, Attachments, Audit-Log API
-import type { FastifyInstance, FastifyReply } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { idField, optionalIdField, singleLine } from '../../domain/inputFields.js';
 import { randomUUID } from 'node:crypto';
-import { requireSession, requireAdmin } from './session.js';
+import { requireSession, requireAdmin, type SessionContext } from './session.js';
 import { routeError } from './routeError.js';
 import type { Env } from '../../config/env.js';
 import type { KeyProvider } from '../../crypto/keyProvider.js';
@@ -453,7 +453,24 @@ export function registerExtrasV2Routes(app: FastifyInstance, deps: ExtrasRouteDe
 
   // bodyLimit höher als der globale 2MB-Standard (N2 im Security-Audit): Anhänge bis 15MB
   // kommen base64-kodiert im JSON-Body (~33% Overhead) plus Metadaten.
-  app.post('/api/v2/attachments', { bodyLimit: 21 * 1024 * 1024 }, async (req, reply) => {
+  // Security-Audit R-52: Hoechstens so viele dieser grossen Anfragen gleichzeitig -- 60 parallele Uploads a 21 MB
+  // haetten sonst mehrere Gigabyte belegt. Wie beim Teilstueck-Upload: je Konto einer, insgesamt wenige.
+  const ATTACHMENT_PARALLEL = 3;
+  const uploading = new Set<string>();
+  app.post('/api/v2/attachments', {
+    bodyLimit: 21 * 1024 * 1024,
+    // Security-Audit R-52: Anmeldung pruefen, BEVOR Fastify bis zu 21 MB Inhalt liest und auswertet.
+    onRequest: async (req: FastifyRequest, reply: FastifyReply) => {
+      let session: SessionContext;
+      try { session = requireSession(req); } catch (error) { return routeError(app, reply, error); }
+      if (uploading.has(session.uid) || uploading.size >= ATTACHMENT_PARALLEL) {
+        return reply.header('retry-after', '3').code(429).send({ error: 'upload_busy' });
+      }
+      uploading.add(session.uid);
+      // onResponse laeuft auch bei Abbruch und Fehler -- der Platz wird in jedem Fall wieder frei.
+      reply.raw.once('close', () => uploading.delete(session.uid));
+    }
+  }, async (req, reply) => {
     try {
       const session = requireSession(req);
       const parsed = attachmentSchema.safeParse(req.body);
@@ -490,31 +507,34 @@ export function registerExtrasV2Routes(app: FastifyInstance, deps: ExtrasRouteDe
       // Magic-Byte-/Inhaltsprüfung oben.
       await scanIfConfigured(deps.env, validated.buffer);
 
-      // Tagesquote pro Konto prüfen (max. 200 MB in 24 Stunden, B7)
-      const used = await app.db.selectFrom('attachments')
-        .select(eb => eb.fn.sum<number>('size_bytes').as('total'))
-        .where('uploaded_by_user_id', '=', session.uid)
-        .where('created_at', '>=', new Date(Date.now() - 86400000)).executeTakeFirst();
-      if (Number(used?.total ?? 0) + validated.sizeBytes > 200 * 1024 * 1024) {
-        return reply.code(429).send({ error: 'upload_quota_exceeded' });
-      }
-
       const id = randomUUID();
       const filenameDek = await ensureDek(app.db, deps.keyProvider, 'attachments.filename');
       const dataDek = await ensureDek(app.db, deps.keyProvider, 'attachments.data');
-      await app.db.insertInto('attachments').values({
-        id,
-        ticket_id: parsed.data.ticket_id,
-        message_id: parsed.data.message_id ?? null,
-        note_id: parsed.data.note_id ?? null,
-        uploaded_by_user_id: session.uid,
-        uploaded_by_username: session.username,
-        filename: fieldCipher.encryptField(validated.safeFilename, filenameDek, attachmentCtx('filename', id)),
-        mime_type: validated.mimeType,
-        size_bytes: validated.sizeBytes,
-        // Gespeichert wird genau das Gepruefte, nicht der Text aus der Anfrage.
-        data_b64: fieldCipher.encryptField(validated.buffer.toString('base64'), dataDek, attachmentCtx('data', id))
-      }).execute();
+      // Security-Audit R-52: Tagesquote (200 MB in 24 Stunden, B7) und Einfuegen in einer Transaktion mit gesperrter
+      // Benutzerzeile. Vorher sahen gleichzeitige Anfragen alle denselben alten Stand und kamen gemeinsam durch.
+      const quotaExceeded = await app.db.transaction().execute(async trx => {
+        await trx.selectFrom('users').select('id').where('id', '=', session.uid).forUpdate().executeTakeFirstOrThrow();
+        const used = await trx.selectFrom('attachments')
+          .select(eb => eb.fn.sum<number>('size_bytes').as('total'))
+          .where('uploaded_by_user_id', '=', session.uid)
+          .where('created_at', '>=', new Date(Date.now() - 86400000)).executeTakeFirst();
+        if (Number(used?.total ?? 0) + validated.sizeBytes > 200 * 1024 * 1024) return true;
+        await trx.insertInto('attachments').values({
+          id,
+          ticket_id: parsed.data.ticket_id,
+          message_id: parsed.data.message_id ?? null,
+          note_id: parsed.data.note_id ?? null,
+          uploaded_by_user_id: session.uid,
+          uploaded_by_username: session.username,
+          filename: fieldCipher.encryptField(validated.safeFilename, filenameDek, attachmentCtx('filename', id)),
+          mime_type: validated.mimeType,
+          size_bytes: validated.sizeBytes,
+          // Gespeichert wird genau das Gepruefte, nicht der Text aus der Anfrage.
+          data_b64: fieldCipher.encryptField(validated.buffer.toString('base64'), dataDek, attachmentCtx('data', id))
+        }).execute();
+        return false;
+      });
+      if (quotaExceeded) return reply.code(429).send({ error: 'upload_quota_exceeded' });
 
       return reply.code(201).send({ id, filename: validated.safeFilename, size_bytes: validated.sizeBytes, mime_type: validated.mimeType });
     } catch (e: any) {

@@ -34,6 +34,7 @@ import { nextOccurrence } from '../domain/recurrence.js';
 import { runRecurringAdminTodos } from './adminTodos.js';
 import { runAssetReminders } from './assetReminders.js';
 import { notifyUser } from '../domain/notifications.js';
+import { IDEMPOTENCY_TTL_MS } from '../http/idempotency.js';
 import { bilingual, type LocalizedText } from '../domain/userLanguage.js';
 
 const DEFAULT_AUTO_ARCHIVE_DAYS = 3;
@@ -273,9 +274,27 @@ export async function runSecretCleanup(deps: Pick<MaintenanceDeps, 'db'>, now = 
   return Number(result.numDeletedRows ?? 0);
 }
 
+// Security-Audit R-55: Gespeicherte Antworten fuer sichere Wiederholungen verfielen laut Beschreibung nach 24 Stunden,
+// geloescht wurden sie aber nur, wenn dieselbe Person danach wieder eine solche Anfrage schickte. Sonst blieb die
+// verschluesselte Kopie liegen -- auch wenn das Ticket darin inzwischen geloescht oder anonymisiert war (Art. 5 Abs. 1
+// lit. e und Art. 17 DSGVO). Dasselbe gilt fuer laengst widerrufene Geraete und angefangene, nie beendete Uploads.
+export async function runStaleDataCleanup(deps: Pick<MaintenanceDeps, 'db'>, now = new Date()): Promise<Record<string, number>> {
+  const day = 86_400_000;
+  const rows = (result: { numDeletedRows?: bigint | number }) => Number(result.numDeletedRows ?? 0);
+  const answers = await deps.db.deleteFrom('idempotency_keys').where('created_at', '<', new Date(now.getTime() - IDEMPOTENCY_TTL_MS)).executeTakeFirst();
+  // Widerrufene Geraete bleiben 90 Tage als Nachweis stehen, danach ist der oeffentliche Schluessel ueberfluessig.
+  const devices = await deps.db.deleteFrom('mobile_devices').where('revoked_at', 'is not', null)
+    .where('revoked_at', '<', new Date(now.getTime() - 90 * day)).executeTakeFirst();
+  // Abgebrochene Teilstueck-Uploads: die Daten liegen sonst verschluesselt, bis jemand den naechsten Upload beginnt.
+  const uploads = await deps.db.deleteFrom('file_uploads').where('completed', '=', false)
+    .where('created_at', '<', new Date(now.getTime() - day)).executeTakeFirst();
+  return { answers: rows(answers), devices: rows(devices), uploads: rows(uploads) };
+}
+
 export function startMaintenanceScheduler(deps: MaintenanceDeps, intervalMs = 5 * 60 * 1000): NodeJS.Timeout {
   let lastRetentionRun = 0;
   let lastAssetReminderRun = 0;
+  let lastStaleCleanupRun = 0;
   const tick = async () => {
     // Automatische Aktionen erscheinen im Systemprotokoll (nur wenn tatsaechlich etwas passiert ist),
     // ebenso jeder Fehlschlag eines Jobs.
@@ -286,6 +305,12 @@ export function startMaintenanceScheduler(deps: MaintenanceDeps, intervalMs = 5 
       ['Wiederkehrende Aufgaben', 'system.recurring_todos_created', async () => ({ count: Number(await runRecurringAdminTodos(deps)) || 0 })],
       ['Warten-auf-Benutzer', 'system.waiting_processed', async () => await runWaitingTickets(deps)],
       ['PassLink', 'system.secrets_expired', async () => ({ count: await runSecretCleanup(deps) })],
+      // Security-Audit R-55: abgelaufene Kopien, alte Geraete und angefangene Uploads einmal pro Stunde entfernen.
+      ['Datenreste', 'system.stale_data_removed', async () => {
+        if (Date.now() - lastStaleCleanupRun < 3_600_000) return {};
+        lastStaleCleanupRun = Date.now();
+        return await runStaleDataCleanup(deps);
+      }],
       // Werte im Altformat bzw. mit alter Schluesselversion schrittweise neu verschluesseln
       // (hoechstens 20 s je Durchlauf, setzt beim naechsten Durchlauf fort).
       ['Neuverschlüsselung', 'system.reencrypted', async () => {

@@ -14,11 +14,14 @@ Contributors: see CONTRIBUTORS.md and CHANGES.md.
 import { randomUUID } from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
+import type { Kysely } from 'kysely';
+import type { Database } from '../../db/types.js';
 import type { Env } from '../../config/env.js';
 import type { KeyProvider } from '../../crypto/keyProvider.js';
 import { requireAdmin, requireSession, type SessionContext } from './session.js';
 import { routeError } from './routeError.js';
-import { loadSecurityPolicy } from '../../domain/securityPolicy.js';
+import { loadSecurityPolicy, mfaStrength } from '../../domain/securityPolicy.js';
+import { checkLdapAccountActive, type LdapResult } from '../../auth/ldap.js';
 import { isAccountExpired } from '../../domain/accountValidity.js';
 import {
   MOBILE_CHALLENGE_TTL_MS, MOBILE_DEVICE_IDLE_DAYS, MOBILE_DEVICE_LIMIT, MOBILE_DEVICE_MAX_DAYS, MOBILE_PLATFORMS, MOBILE_REGISTRATION_WINDOW_MS,
@@ -58,6 +61,15 @@ const pushBody = z.object({
 
 const millis = (value: Date | string | null | undefined) => value ? new Date(value).getTime() : 0;
 
+// Security-Audit R-51: Verlangt die aktuelle Richtlinie fuer diese Rolle einen zweiten Faktor? Beruecksichtigt beide
+// Schalter (force2FA und mfaMode/mfaRoles), damit die Verlaengerung dieselbe Antwort gibt wie der Login.
+async function secondFactorRequired(db: Kysely<Database>, role: string): Promise<boolean> {
+  const row = await db.selectFrom('app_settings').select('config_json').where('id', '=', 1).executeTakeFirst();
+  let sec: Record<string, unknown> | undefined;
+  try { sec = JSON.parse(row?.config_json || '{}')?.securityConfig; } catch { sec = undefined; }
+  return mfaStrength(sec)[role === 'user' ? 'user' : 'admin'] > 0;
+}
+
 export function registerMobileRoutes(app: FastifyInstance, deps: MobileRouteDeps): void {
   const pushDeps = () => ({ db: app.db, env: deps.env, keyProvider: deps.keyProvider });
   const audit = (actor: { uid: string | null; username: string }, action: string, targetId: string | null, detail?: Record<string, unknown>) =>
@@ -81,7 +93,7 @@ export function registerMobileRoutes(app: FastifyInstance, deps: MobileRouteDeps
       const sid = session.sid;
       if (!sid) return reply.code(401).send({ error: 'unauthorized' });
       const result = await app.db.transaction().execute(async trx => {
-        const user = await trx.selectFrom('users').select(['id', 'password_hash']).where('id', '=', session.uid).forUpdate().executeTakeFirst();
+        const user = await trx.selectFrom('users').select(['id', 'password_hash', 'totp_enabled', 'ldap_login_enabled']).where('id', '=', session.uid).forUpdate().executeTakeFirst();
         const row = await trx.selectFrom('sessions').select(['created_at', 'mobile_device_id']).where('id', '=', sid).where('user_id', '=', session.uid).executeTakeFirst();
         if (!user || !row) return { error: 401 as const, code: 'unauthorized' };
         if (row.mobile_device_id) return { error: 409 as const, code: 'session_already_bound' };
@@ -95,6 +107,10 @@ export function registerMobileRoutes(app: FastifyInstance, deps: MobileRouteDeps
         const now = new Date();
         const device = { id: randomUUID(), user_id: session.uid, public_key: key.der, key_thumbprint: key.thumbprint, platform: parsed.data.platform,
           label: parsed.data.label, credential_version: credentialVersion(user.password_hash), challenge_hash: null, challenge_expires_at: null,
+          // Security-Audit R-51: Anmeldelage festhalten. Ein zweiter Faktor am Konto bedeutet, dass die Sitzung, die
+          // dieses Geraet bindet, mit ihm zustande kam -- der Login laesst es ohne ihn nicht zu.
+          registered_with_mfa: user.totp_enabled || !!(await trx.selectFrom('user_passkeys').select('id').where('user_id', '=', session.uid).limit(1).execute()).length,
+          auth_source: user.ldap_login_enabled ? 'ldap' : 'local',
           created_at: now, last_renewed_at: now, revoked_at: null };
         await trx.insertInto('mobile_devices').values(device).execute();
         await trx.updateTable('sessions').set({ mobile_device_id: device.id }).where('id', '=', sid).execute();
@@ -166,24 +182,51 @@ export function registerMobileRoutes(app: FastifyInstance, deps: MobileRouteDeps
         await audit({ uid: device.user_id, username: '-' }, 'mobile_device.renewal_failed', deviceId, { reason: 'signature', ip: req.ip });
         return invalid();
       }
-      const user = await app.db.selectFrom('users')
-        .select(['id', 'username', 'role', 'password_hash', 'account_archived', 'locked_permanent', 'locked_until', 'account_valid_until'])
-        .where('id', '=', device.user_id).executeTakeFirst();
-      const locked = !!user && (user.locked_permanent || millis(user.locked_until) > Date.now());
-      if (!user || user.account_archived || locked || isAccountExpired(user.account_valid_until)
-        || device.credential_version !== credentialVersion(user.password_hash)) {
-        await app.db.transaction().execute(trx => revokeMobileDevice(trx, deviceId));
-        await audit({ uid: device.user_id, username: user?.username ?? '-' }, 'mobile_device.renewal_failed', deviceId, { reason: 'account', ip: req.ip });
-        return invalid();
+      // Security-Audit R-51: Das Verzeichnis vor der Transaktion fragen (Netzwerkzugriff). Ein dort geloeschtes oder
+      // deaktiviertes Konto bliebe sonst bis zu MOBILE_DEVICE_MAX_DAYS am Geraet angemeldet.
+      let directory: LdapResult | null = null;
+      if (device.auth_source === 'ldap') {
+        const owner = await app.db.selectFrom('users').select(['username', 'ldap_login_enabled']).where('id', '=', device.user_id).executeTakeFirst();
+        if (owner?.ldap_login_enabled) directory = await checkLdapAccountActive({ db: app.db, env: deps.env, keyProvider: deps.keyProvider }, owner.username);
       }
       const policy = await loadSecurityPolicy(app.db);
-      const { sid, expiresAt } = await issueSession(app, deps, req, reply, user, policy, { mobileDeviceId: deviceId });
-      // Rotation: alle frueheren Sitzungen dieses Geraets enden mit der neuen.
-      await app.db.updateTable('sessions').set({ revoked_at: new Date() }).where('mobile_device_id', '=', deviceId)
-        .where('id', '!=', sid).where('revoked_at', 'is', null).execute();
-      await app.db.updateTable('mobile_devices').set({ last_renewed_at: new Date() }).where('id', '=', deviceId).execute();
+      // Security-Audit R-51: Pruefen und Ausstellen gemeinsam, mit gesperrter Benutzerzeile -- eine Verlaengerung im
+      // selben Moment wie ein Passwortwechsel oder eine Sperre darf keine gueltige Sitzung hinterlassen.
+      const outcome = await app.db.transaction().execute(async trx => {
+        const user = await trx.selectFrom('users')
+          .select(['id', 'username', 'role', 'password_hash', 'account_archived', 'locked_permanent', 'locked_until', 'account_valid_until', 'totp_enabled', 'ldap_login_enabled'])
+          .where('id', '=', device.user_id).forUpdate().executeTakeFirst();
+        const live = await trx.selectFrom('mobile_devices').select(['revoked_at', 'credential_version', 'auth_source', 'registered_with_mfa'])
+          .where('id', '=', deviceId).forUpdate().executeTakeFirst();
+        const locked = !!user && (user.locked_permanent || millis(user.locked_until) > Date.now());
+        if (!user || !live || live.revoked_at || user.account_archived || locked || isAccountExpired(user.account_valid_until)
+          || live.credential_version !== credentialVersion(user.password_hash)) return { revoke: true, reason: 'account' as const };
+        // Dieselbe Regel wie beim Login: Ohne zweiten Faktor kein Zugang, sobald die Richtlinie ihn verlangt. Das gilt
+        // auch, wenn die Pflicht erst nach dem Binden kam oder das Konto inzwischen Admin ist.
+        if (await secondFactorRequired(trx, user.role)) {
+          const passkeys = await trx.selectFrom('user_passkeys').select('id').where('user_id', '=', user.id).limit(1).execute();
+          if (!live.registered_with_mfa || (!user.totp_enabled && !passkeys.length)) return { revoke: true, reason: 'mfa_required' as const };
+        }
+        // Im Verzeichnis geloescht oder deaktiviert: Geraet widerrufen. Verzeichnis nicht erreichbar: diesmal nicht
+        // verlaengern, aber das Geraet behalten -- die Person kann sich mit Passwort anmelden, ein Ausfall sperrt nicht aus.
+        if (live.auth_source === 'ldap' && user.ldap_login_enabled && directory !== 'not_configured') {
+          if (directory === 'user_not_found' || directory === 'user_bind') return { revoke: true, reason: 'directory' as const };
+          if (directory !== 'ok') return { revoke: false, reason: 'directory_unavailable' as const };
+        }
+        const session = await issueSession({ db: trx }, deps, req, reply, user, policy, { mobileDeviceId: deviceId });
+        // Rotation: alle frueheren Sitzungen dieses Geraets enden mit der neuen.
+        await trx.updateTable('sessions').set({ revoked_at: new Date() }).where('mobile_device_id', '=', deviceId)
+          .where('id', '!=', session.sid).where('revoked_at', 'is', null).execute();
+        await trx.updateTable('mobile_devices').set({ last_renewed_at: new Date() }).where('id', '=', deviceId).execute();
+        return { session, username: user.username };
+      });
+      if (!('session' in outcome)) {
+        if (outcome.revoke) await app.db.transaction().execute(trx => revokeMobileDevice(trx, deviceId));
+        await audit({ uid: device.user_id, username: '-' }, 'mobile_device.renewal_failed', deviceId, { reason: outcome.reason, ip: req.ip });
+        return invalid();
+      }
       reply.header('cache-control', 'no-store');
-      return { success: true, session_expires_at: expiresAt, device: deviceView({ ...device, last_renewed_at: new Date() }, deviceId) };
+      return { success: true, session_expires_at: outcome.session.expiresAt, device: deviceView({ ...device, last_renewed_at: new Date() }, deviceId) };
     } catch (error) { return routeError(app, reply, error); }
   });
 

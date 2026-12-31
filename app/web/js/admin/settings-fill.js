@@ -354,6 +354,42 @@ async function fillMailServers({ isSuper, modal }) {
     q('#sys-ldap-enabled').checked = !!ldap?.enabled;
     q('#sys-ldap-url').value = ldap?.url || '';
     q('#sys-ldap-ca').value = ldap?.caPem || '';
+    // Stammzertifikat auch als Datei statt nur als eingefuegter Text: PEM wird uebernommen, DER (Windows exportiert
+    // .cer meist so) hier umgewandelt. Mehrere Dateien haengen aneinander, damit Zwischenzertifikate hineinpassen.
+    // Gespeichert wird weiterhin nur der Inhalt des Textfelds; der Server prueft ihn mit normalizeLdapCa.
+    const caField = q('#sys-ldap-ca');
+    const caState = q('#sys-ldap-ca-state');
+    const certCount = (text) => (text.match(/-----BEGIN CERTIFICATE-----/g) || []).length;
+    const showCaState = () => {
+        const count = certCount(caField.value);
+        caState.textContent = count ? Lang.format('ldapCaLoaded', { count }) : '';
+    };
+    const derToPem = (bytes) => {
+        let binary = '';
+        for (let i = 0; i < bytes.length; i += 8192) binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
+        return `-----BEGIN CERTIFICATE-----\n${(btoa(binary).match(/.{1,64}/g) || []).join('\n')}\n-----END CERTIFICATE-----`;
+    };
+    q('#sys-ldap-ca-file').onchange = async (event) => {
+        const files = [...event.target.files];
+        event.target.value = ''; // dieselbe Datei laesst sich danach erneut waehlen
+        if (!files.length) return;
+        const blocks = [];
+        for (const file of files) {
+            if (file.size > 100000) return UI.toast(Lang.t('ldapCaInvalid'));
+            const bytes = new Uint8Array(await file.arrayBuffer());
+            const pem = new TextDecoder('latin1').decode(bytes)
+                .match(/-----BEGIN CERTIFICATE-----[A-Za-z0-9+/=\s]+?-----END CERTIFICATE-----/g);
+            if (pem) blocks.push(...pem.map(block => block.trim()));
+            else if (bytes[0] === 0x30) blocks.push(derToPem(bytes)); // DER beginnt mit einer SEQUENCE
+            else return UI.toast(Lang.t('ldapCaInvalid'));
+        }
+        caField.value = blocks.join('\n');
+        showCaState();
+        UI.toast(Lang.format('ldapCaLoaded', { count: blocks.length }));
+    };
+    q('#sys-ldap-ca-clear').onclick = () => { caField.value = ''; showCaState(); };
+    caField.oninput = showCaState;
+    showCaState();
     // Die Adresse bestimmt die Verbindungsart (ldaps:// oder ldap:// mit StartTLS); Auswahl und Adresse bleiben im Gleichschritt.
     const ldapMode = q('#sys-ldap-mode');
     const ldapUrl = q('#sys-ldap-url');

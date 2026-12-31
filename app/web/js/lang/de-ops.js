@@ -119,6 +119,7 @@ export const deOps = {
     ldapModeStarttls: 'LDAP mit StartTLS (Port 389)',
     ldapModeHint: 'Beide Arten sind verschlüsselt. Bei LDAP wechselt die Verbindung vor der Anmeldung per StartTLS auf TLS; unterstützt der Server das nicht, wird abgebrochen und kein Passwort gesendet.',
     ldapCaHint: 'Nur nötig, wenn das Zertifikat des LDAP-Servers von einer eigenen Zertifizierungsstelle stammt, zum Beispiel bei Active Directory. Der Name in der Server-URL muss im Zertifikat stehen.',
+    ldapCaLoaded: '{count} Zertifikat(e) hinterlegt.',
     ldapCaInvalid: 'Das Stammzertifikat ist kein gültiges Zertifikat im PEM-Format.',
     ldapUrlInvalid: 'Bitte eine Adresse mit ldaps:// oder ldap:// eintragen, zum Beispiel ldaps://dc.example.com:636.',
     ldapFilterInvalid: 'Der Benutzer-Filter muss den Platzhalter {username} enthalten.',

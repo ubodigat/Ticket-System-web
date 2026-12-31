@@ -2,7 +2,16 @@
 // Berechtigungs-, Sicherheits- und Integrationstests gegen die Routen mit dem In-Memory-Doppel der Datenbank.
 import Fastify from 'fastify';
 import cookie from '@fastify/cookie';
-import { describe, expect, it, beforeEach } from 'vitest';
+import { describe, expect, it, beforeEach, vi } from 'vitest';
+import type { LdapResult } from '../src/auth/ldap.js';
+
+// Security-Audit R-51: Die Verlaengerung fragt bei LDAP-Konten das Verzeichnis. Hier steht statt eines Servers eine
+// steuerbare Antwort; alles andere aus auth/ldap.ts bleibt echt.
+let directoryAnswer: LdapResult = 'ok';
+vi.mock('../src/auth/ldap.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../src/auth/ldap.js')>()),
+  checkLdapAccountActive: async () => directoryAnswer
+}));
 import { createDecipheriv, createECDH, createPublicKey, generateKeyPairSync, hkdfSync, sign, verify, type KeyObject } from 'node:crypto';
 import { registerMobileRoutes } from '../src/http/routes/mobile.js';
 import { appFeatures } from '../src/http/routes/appInfo.js';
@@ -43,7 +52,7 @@ async function fixture(options: { sessionAgeMs?: number; config?: Record<string,
     ],
     sessions: [{ id: sid, user_id: uid, created_at: new Date(Date.now() - (options.sessionAgeMs ?? 1000)), mobile_device_id: null, revoked_at: null }],
     app_settings: [{ id: 1, config_json: JSON.stringify(options.config ?? {}) }],
-    mobile_devices: [], mobile_push_endpoints: [], global_audit_log: []
+    mobile_devices: [], mobile_push_endpoints: [], global_audit_log: [], user_passkeys: []
   };
   const app = Fastify();
   await app.register(cookie, { secret });
@@ -485,5 +494,77 @@ describe('offline sync policy', () => {
       expect((await f.inject('GET', '/api/v2/mobile/push/config')).statusCode).toBe(401);
       expect((await f.inject('GET', '/api/v2/mobile/devices')).statusCode).toBe(401);
     } finally { await f.app.close(); }
+  });
+});
+
+// Security-Audit R-51 (31.12.2026): Die Geraete-Verlaengerung beachtete weder eine spaeter eingefuehrte 2FA-Pflicht
+// noch das Verzeichnis. Wer das Unternehmen verliess und nur im AD gesperrt wurde, behielt den Zugang bis zu 180 Tage.
+describe('R-51: Verlaengerung beachtet die Anmelderegeln', () => {
+  const MFA_FOR_ALL = { securityConfig: { mfaMode: 'either', mfaRoles: 'all' } };
+  const renew = async (f: Awaited<ReturnType<typeof fixture>>, id: string, key: ReturnType<typeof deviceKey>) => {
+    const { challenge } = (await f.inject('POST', '/api/mobile/session/challenge', { device_id: id })).json();
+    return f.inject('POST', '/api/mobile/session/renew', { device_id: id, challenge, signature: signChallenge(key.privateKey, id, challenge) });
+  };
+
+  it('haelt ein ohne zweiten Faktor gebundenes Geraet an, sobald 2FA Pflicht wird', async () => {
+    const f = await fixture();
+    try {
+      const { id, key } = await f.register();
+      expect(f.tables.mobile_devices![0].registered_with_mfa).toBeFalsy();
+      f.anonymous();
+      // Nachgestellt wie im Bericht: Pflicht erst nach der Registrierung -- vorher kam hier 200 zurueck.
+      f.tables.app_settings![0].config_json = JSON.stringify(MFA_FOR_ALL);
+      const response = await renew(f, id, key);
+      expect(response.statusCode, response.body).toBe(401);
+      expect(f.tables.mobile_devices![0].revoked_at, 'Geraet muss enden').toBeTruthy();
+      expect(f.tables.global_audit_log!.some(row => row.action === 'mobile_device.renewal_failed'
+        && JSON.parse(row.detail_json).reason === 'mfa_required')).toBe(true);
+    } finally { await f.app.close(); }
+  });
+
+  it('verlaengert weiter, wenn das Konto beim Binden und jetzt einen zweiten Faktor hat', async () => {
+    const f = await fixture();
+    try {
+      f.tables.users![0].totp_enabled = true;
+      const { id, key } = await f.register();
+      expect(f.tables.mobile_devices![0].registered_with_mfa).toBe(true);
+      f.anonymous();
+      f.tables.app_settings![0].config_json = JSON.stringify(MFA_FOR_ALL);
+      expect((await renew(f, id, key)).statusCode).toBe(200);
+      // Faellt der zweite Faktor spaeter weg, endet auch das Geraet.
+      f.tables.users![0].totp_enabled = false;
+      expect((await renew(f, id, key)).statusCode).toBe(401);
+    } finally { await f.app.close(); }
+  });
+
+  it('fragt bei LDAP-Konten das Verzeichnis und beendet gesperrte Konten dort', async () => {
+    const f = await fixture();
+    try {
+      f.tables.users![0].ldap_login_enabled = true;
+      const { id, key } = await f.register();
+      expect(f.tables.mobile_devices![0].auth_source).toBe('ldap');
+      f.anonymous();
+      directoryAnswer = 'ok';
+      expect((await renew(f, id, key)).statusCode).toBe(200);
+      // Verzeichnis nicht erreichbar: diesmal nicht verlaengern, aber das Geraet behalten.
+      directoryAnswer = 'connection';
+      expect((await renew(f, id, key)).statusCode).toBe(401);
+      expect(f.tables.mobile_devices![0].revoked_at ?? null, 'Ausfall darf nicht aussperren').toBeNull();
+      // Im Verzeichnis deaktiviert: Geraet beenden.
+      directoryAnswer = 'user_bind';
+      expect((await renew(f, id, key)).statusCode).toBe(401);
+      expect(f.tables.mobile_devices![0].revoked_at).toBeTruthy();
+    } finally { directoryAnswer = 'ok'; await f.app.close(); }
+  });
+
+  it('laesst rein lokale Konten ohne Verzeichnisabfrage verlaengern', async () => {
+    const f = await fixture();
+    try {
+      const { id, key } = await f.register();
+      expect(f.tables.mobile_devices![0].auth_source).toBe('local');
+      f.anonymous();
+      directoryAnswer = 'user_not_found'; // wuerde ein LDAP-Konto beenden, darf hier nichts bewirken
+      expect((await renew(f, id, key)).statusCode).toBe(200);
+    } finally { directoryAnswer = 'ok'; await f.app.close(); }
   });
 });

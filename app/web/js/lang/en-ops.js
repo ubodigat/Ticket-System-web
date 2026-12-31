@@ -119,6 +119,7 @@ export const enOps = {
     ldapModeStarttls: 'LDAP with StartTLS (port 389)',
     ldapModeHint: 'Both are encrypted. With LDAP, the connection switches to TLS via StartTLS before signing in; if the server does not support this, the attempt is aborted and no password is sent.',
     ldapCaHint: 'Only needed if the LDAP server certificate comes from your own certificate authority, for example with Active Directory. The name in the server URL must be in the certificate.',
+    ldapCaLoaded: '{count} certificate(s) stored.',
     ldapCaInvalid: 'The root certificate is not a valid certificate in PEM format.',
     ldapUrlInvalid: 'Please enter an address starting with ldaps:// or ldap://, for example ldaps://dc.example.com:636.',
     ldapFilterInvalid: 'The user filter must contain the placeholder {username}.',

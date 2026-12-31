@@ -19,3 +19,6 @@ app/recovery-kit-*
 release-assets/
 .DS_Store
 Thumbs.db
+
+# Projektdateien der IDE (Security-Audit C.2: enthalten lokale Pfade und Geraetekennungen)
+.idea/

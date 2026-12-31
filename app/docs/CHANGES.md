@@ -1,5 +1,28 @@
 # Änderungen
 
+## 31.12.2026 – Sicherheitsprüfung: sieben Befunde behoben
+
+Behoben sind alle sieben Befunde der Prüfung am Web-System. Die Befunde zur Handy-App (A-1 bis A-8) gehören in das
+Repository der App.
+
+- **Mobil-API (R-51, mittel):** Die Geräte-Verlängerung beachtet jetzt dieselben Anmelderegeln wie der Login. Wird die
+  Zwei-Faktor-Pflicht erst nach dem Binden eingeführt oder ein Konto zum Admin befördert, verlängert ein ohne zweiten
+  Faktor gebundenes Gerät nicht mehr. Bei Konten mit LDAP-Freigabe wird das Verzeichnis per Dienstkonto gefragt; ein dort
+  gelöschtes oder deaktiviertes Konto beendet das Gerät. Ist das Verzeichnis nicht erreichbar, wird nicht verlängert, das
+  Gerät bleibt aber bestehen. Prüfung und Ausstellen laufen in einer Transaktion mit gesperrter Benutzerzeile.
+- **Anhänge (R-52, mittel):** Der ältere Upload prüft die Anmeldung, bevor er den bis zu 21 MB großen Inhalt liest. Je
+  Konto wird eine solche Anfrage gleichzeitig verarbeitet, insgesamt drei. Das Tageskontingent wird mit gesperrter
+  Benutzerzeile geprüft und der Anhang in derselben Transaktion gespeichert.
+- **Gruppen (R-53, mittel):** Das Recht „Benutzerverwaltung“ öffnet keine abgeschotteten Gruppen mehr. Mitgliedschaften
+  von Admin- und Superadmin-Konten – auch die eigene – ändert nur ein Superadmin, ebenso das Verschieben einer Gruppe.
+- **Einstellungen (R-54):** Lesen und Schreiben der Systemeinstellungen laufen in einer Transaktion mit gesperrter Zeile.
+  Ein gleichzeitiges Speichern kann eine frisch verschärfte Sicherheitsvorgabe nicht mehr zurücksetzen.
+- **Datenreste (R-55):** Der Wartungslauf entfernt stündlich abgelaufene Antwortkopien (24 Stunden), seit 90 Tagen
+  widerrufene Geräte und angefangene, nie beendete Uploads.
+- **Protokoll (R-56):** Zusatzrechte, LDAP-Freigabe und Gruppenwechsel erzeugen einen eigenen Eintrag mit vorher und
+  nachher; bei Gruppen mit Kontokennungen statt nur einer Anzahl.
+- **Sperre (R-57):** Sperren und Archivieren beenden Sitzungen und gebundene Geräte, wie der Kontoablauf.
+
 ## 31.12.2026 – Schnittstellen für die Android- und iOS-App
 
 Alle Erweiterungen sind rückwärtskompatibel; Browser und ältere Apps verhalten sich wie bisher. Vertrag:

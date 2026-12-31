@@ -254,7 +254,12 @@ export const settingsMarkup = () => `
                                 <div class="field"><label for="sys-ldap-url">${Lang.t('serverUrl')}</label><input id="sys-ldap-url" type="text" maxlength="255" autocomplete="off" spellcheck="false" placeholder="ldaps://dc.example.com:636"></div>
                             </div>
                             <p class="hint">${Lang.t('ldapModeHint')}</p>
-                            <div class="field"><label for="sys-ldap-ca">${Lang.t('siemCa')}</label><textarea id="sys-ldap-ca" rows="3" maxlength="60000" class="mono" spellcheck="false" placeholder="-----BEGIN CERTIFICATE-----"></textarea><p class="hint">${Lang.t('ldapCaHint')}</p></div>
+                            <div class="field"><label for="sys-ldap-ca">${Lang.t('siemCa')}</label><textarea id="sys-ldap-ca" rows="3" maxlength="60000" class="mono" spellcheck="false" placeholder="-----BEGIN CERTIFICATE-----"></textarea>
+                                <div class="setting-row">
+                                    <input id="sys-ldap-ca-file" class="file-input-visible" type="file" multiple accept=".pem,.crt,.cer,.cert,.der,application/x-pem-file,application/x-x509-ca-cert">
+                                    <button class="btn-ghost btn-sm" id="sys-ldap-ca-clear" type="button">${Icon('trash-2', 15)}${Lang.t('remove')}</button>
+                                </div>
+                                <p class="hint">${Lang.t('ldapCaHint')}</p><p class="hint" id="sys-ldap-ca-state" aria-live="polite"></p></div>
                             <div class="field"><label>${Lang.t('searchBaseDn')}</label><input id="sys-ldap-base-dn" type="text" placeholder="dc=example,dc=com"></div>
                             <div class="field"><label>${Lang.t('userFilter')}</label><input id="sys-ldap-filter" type="text" placeholder="(uid={username})"></div>
                             <div class="settings-section-title">${Lang.t('serviceAccountForPersonSearch')}</div>

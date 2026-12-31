@@ -50,6 +50,15 @@ export function registerGroupRoutes(app: FastifyInstance, helpers: UserHelpers):
       if (!(await app.db.selectFrom('groups').select('id').where('id', '=', id).executeTakeFirst())) return reply.code(404).send({ error: 'not_found' });
       const add = [...new Set(parsed.data.add)];
       const remove = [...new Set(parsed.data.remove)].filter(userId => !add.includes(userId));
+      // Security-Audit R-53: Gruppen entscheiden, welche Tickets ein Admin sieht. Ohne diese Pruefung konnte jede
+      // Person mit "Benutzerverwaltung" sich selbst in jede Gruppe eintragen, etwa "Personal", und den Schutz fremder
+      // Admin-Konten umgehen, den der Weg ueber das Konto (accounts.ts) bereits mit 403 ablehnt.
+      if (session.role !== 'superadmin') {
+        const ids = [...add, ...remove];
+        const privileged = ids.length ? await app.db.selectFrom('users').select('id')
+          .where('id', 'in', ids).where('role', '!=', 'user').execute() : [];
+        if (privileged.length) return reply.code(403).send({ error: 'privileged_account_superadmin_only' });
+      }
       if (add.length) {
         const known = await app.db.selectFrom('users').select('id').where('id', 'in', add).execute();
         if (known.length !== add.length) return reply.code(400).send({ error: 'invalid_user' });
@@ -60,7 +69,9 @@ export function registerGroupRoutes(app: FastifyInstance, helpers: UserHelpers):
       if (remove.length) await app.db.deleteFrom('user_groups').where('group_id', '=', id).where('user_id', 'in', remove).execute();
       await app.db.insertInto('global_audit_log').values({
         id: randomUUID(), actor_user_id: session.uid, actor_username: session.username,
-        action: 'group.members_updated', target_type: 'group', target_id: id, detail_json: JSON.stringify({ added: add.length, removed: remove.length })
+        // Security-Audit R-56: Wer wann in welche Gruppe kam, muss belegbar sein -- nur Zahlen genuegen nicht.
+        action: 'group.members_updated', target_type: 'group', target_id: id,
+        detail_json: JSON.stringify({ added: add.slice(0, 100), removed: remove.slice(0, 100), added_count: add.length, removed_count: remove.length })
       }).execute();
       return reply.send({ success: true });
     } catch (e: any) {
@@ -115,6 +126,8 @@ export function registerGroupRoutes(app: FastifyInstance, helpers: UserHelpers):
       if (parsed.data.name !== undefined) updates.name = parsed.data.name;
       if (parsed.data.is_default !== undefined) updates.is_default = parsed.data.is_default;
       if (parsed.data.parent_id !== undefined) {
+        // Security-Audit R-53: Eine Gruppe unter die eigene zu haengen verschafft Einblick in ihre Tickets.
+        if (session.role !== 'superadmin') return reply.code(403).send({ error: 'group_move_superadmin_only' });
         const groups = await app.db.selectFrom('groups').select(['id', 'parent_id']).execute();
         if (!groups.some(group => group.id === id)) return reply.code(404).send({ error: 'not_found' });
         const problem = validateGroupParent(id, parsed.data.parent_id, groups);

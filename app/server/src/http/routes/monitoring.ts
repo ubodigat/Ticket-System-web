@@ -109,8 +109,15 @@ export function registerMonitoringRoutes(app: FastifyInstance, deps: { env: Env;
         .where('id', '=', next.imageUploadId).where('purpose', '=', MONITORING_BACKGROUND_PURPOSE).where('completed', '=', true).executeTakeFirst())) {
         return reply.code(400).send({ error: 'invalid_background' });
       }
-      config.monitoringConfig = next;
-      await app.db.updateTable('app_settings').set({ config_json: JSON.stringify(config) }).where('id', '=', 1).execute();
+      // Security-Audit R-54: Nur den eigenen Abschnitt schreiben, auf dem Stand im Moment des Schreibens und mit
+      // gesperrter Zeile -- sonst setzt ein gleichzeitiges Speichern der Systemeinstellungen einander zurueck.
+      await app.db.transaction().execute(async trx => {
+        const live = await trx.selectFrom('app_settings').select('config_json').where('id', '=', 1).forUpdate().executeTakeFirstOrThrow();
+        let fresh: Record<string, any> = {};
+        try { fresh = live.config_json ? JSON.parse(live.config_json) : {}; } catch { fresh = {}; }
+        fresh.monitoringConfig = next;
+        await trx.updateTable('app_settings').set({ config_json: JSON.stringify(fresh) }).where('id', '=', 1).execute();
+      });
       if (previous.imageUploadId && previous.imageUploadId !== next.imageUploadId) {
         await app.db.deleteFrom('file_uploads').where('id', '=', previous.imageUploadId).where('purpose', '=', MONITORING_BACKGROUND_PURPOSE).execute();
       }
