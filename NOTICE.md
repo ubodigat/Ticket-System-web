@@ -2,7 +2,7 @@
 
 - Originalprojekt: Ticket-System-web
 - Originalentwickler: U:Bodigat
-- Copyright (c) 2026 U:Bodigat
+- Copyright (c) 2026-2027 U:Bodigat
 - Ursprung: https://github.com/ubodigat/Ticket-System-web
 - Lizenz der entsprechend neu veröffentlichten Fassung: CPAL-1.0
 

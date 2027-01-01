@@ -31,6 +31,8 @@ cp "$ROOT/app/scripts/updater/ticket-system-updater.sh" "$REPO/app/scripts/updat
 printf "export const APP_RELEASE = '2026.11.30.1';\n" >"$REPO/app/server/src/version.ts"
 cp "$ROOT/install/install.sh" "$REPO/install/install.sh"
 cp "$ROOT/app/scripts/create-install-manifest.mjs" "$REPO/app/scripts/create-install-manifest.mjs"
+# create-release.sh manifest erneuert zuerst die Jahresangaben im Copyright und danach die Pruefsummen.
+cp "$ROOT/app/scripts/update-copyright.mjs" "$REPO/app/scripts/update-copyright.mjs"
 cp "$ROOT/app/scripts/create-release.sh" "$REPO/app/scripts/create-release.sh"
 grep '^bash -c ' "$ROOT/README.md" >"$REPO/README.md"
 cp "$ROOT/.gitignore" "$REPO/.gitignore"
